@@ -1125,3 +1125,35 @@ async fn a_password_reset_ends_the_sessions_and_keeps_the_role(db: PgPool) {
     let me: Me = again.get("/api/me").await.json().await.unwrap();
     assert!(!me.is_admin);
 }
+
+/// PostgreSQL cannot store a NUL character in text or JSON. A request carrying one is the
+/// client's mistake (400 with a reason), not a server error (found by API fuzzing).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn text_with_a_nul_character_is_refused_not_a_server_error(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let admin = Browser::admin(&addr).await;
+    let res = admin
+        .post("/api/networks", json!({ "name": "Кабинет\u{0}12" }))
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["error"], "text must not contain the NUL character");
+
+    let network = admin.create_network("Кабинет 12").await;
+    let res = admin
+        .patch(
+            &format!("/api/networks/{}", network.id),
+            json!({ "name": "\u{0}" }),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // In JSON (jsonb) too: the error PostgreSQL itself raises becomes the same 400.
+    let e = sqlx::query("SELECT $1::jsonb")
+        .bind(json!({ "name": "a\u{0}b" }))
+        .execute(&db)
+        .await
+        .unwrap_err();
+    let res = axum::response::IntoResponse::into_response(coordinator::api::AppError::from(e));
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}

@@ -34,6 +34,15 @@ pub enum AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        // PostgreSQL stores no NUL character in text (22021) or JSON (22P05): whatever
+        // field carried it, that is the request's fault, not the server's.
+        if let Self::Database(e) = &self
+            && let Some(code) = e.as_database_error().and_then(|d| d.code())
+            && matches!(code.as_ref(), "22021" | "22P05")
+        {
+            return Self::BadRequest("text must not contain the NUL character".into())
+                .into_response();
+        }
         let status = match &self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
