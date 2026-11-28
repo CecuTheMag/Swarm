@@ -267,6 +267,13 @@
 		.verdict {
 			flex-wrap: wrap;
 		}
+		.verdict-text {
+			flex: 1 1 12rem;
+		}
+		/* The button gets a row of its own, so the verdict keeps a readable width. */
+		.again {
+			flex: 1 1 100%;
+		}
 	}
 	@media (max-width: 760px) {
 		.eyebrow {
