@@ -13,6 +13,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/coordinator target/release/sim-worker /usr/local/bin/
 
 FROM debian:trixie-slim
+# sim-worker's HTTP client loads the system's root certificates when it starts, even
+# for a ws:// coordinator; without them every simulated worker of `just fleet` exits.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/coordinator /usr/local/bin/sim-worker /usr/local/bin/
 USER nobody
 ENV COORDINATOR_ADDR=0.0.0.0:7700 RUST_LOG=info
