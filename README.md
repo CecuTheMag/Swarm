@@ -131,7 +131,7 @@ docs/         спецификации, измервания, тестове, д
 | | |
 |---|---|
 | [Документация](%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D0%B51.pdf) | описанието на проекта по Приложение 1 на регламента, пет страници, с тестови профили за всяка роля |
-| [Презентация](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F.pdf) | защитата, 17 слайда; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
+| [Презентация](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F.pdf) | защитата: 13 слайда и 12 резервни за въпросите; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
 | [Диплянка](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf) | A4, сгъване на три, за печат (виж [PRINT.md](docs/competition/brochure/PRINT.md)) |
 | [Ръководство](https://swarmrelay.duckdns.org/guide) · [REST API](https://swarmrelay.duckdns.org/docs/api) | как се използва за всяка роля; описание на API с възможност за проба |
 | [Регистрация](docs/competition/registration.md) · [Пътна карта](docs/roadmap.md) · [Спецификации](docs/specs/) | анотацията към формуляра, какво следва, всяка функция със своя спецификация |

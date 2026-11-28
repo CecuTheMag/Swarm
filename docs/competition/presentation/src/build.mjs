@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import pptxgen from "pptxgenjs";
 import { buildAssets, iconData, SIZES } from "./assets.mjs";
 import { animate } from "./animate.mjs";
-import { SLIDES as SCRIPT, INTRO, OUTRO } from "./script.mjs";
+import { SLIDES as SCRIPT, MAIN, INTRO, OUTRO } from "./script.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(here, "..");
@@ -94,6 +94,7 @@ function newSlide(layout, { transition = { type: "morph", dur: 1400 }, hidden = 
   const s = pres.addSlide({ masterName: layout, sectionTitle: section });
   const plan = { transition, groups: [], hidden };
   plans.push(plan);
+  const number = plans.length;
   const counters = {};
   const groupNames = {};
   const name = (g) => {
@@ -149,12 +150,24 @@ function newSlide(layout, { transition = { type: "morph", dur: 1400 }, hidden = 
       }
       plan.groups.push({ trigger, items: expanded });
     },
-    notes(i) {
-      const part = SCRIPT[i];
+    reserveEyebrow() {
+      ctx.eyebrow(`РЕЗЕРВ · ${number}`, C.muted);
+    },
+    notes() {
+      const part = SCRIPT[number - 1];
       s.addNotes(`[${part.time}]\n${part.say}`);
       notes.push(part);
     },
   };
+  // The talk's progress: a hairline along the bottom edge that Morph grows from slide
+  // to slide, and the section's name beside the slide number.
+  if (!hidden && number > 1) {
+    s.addShape(pres.ShapeType.rect, { objectName: "!!track", x: 0, y: 7.46, w: 13.333, h: 0.04, fill: { color: "1C1C21" }, line: { type: "none" } });
+    s.addShape(pres.ShapeType.rect, { objectName: "!!progress", x: 0, y: 7.46, w: (13.333 * number) / MAIN, h: 0.04, fill: { color: C.amber }, line: { type: "none" } });
+    if (layout.startsWith("Content-")) {
+      s.addText(section, { objectName: "section", x: 8.6, y: 6.89, w: 3.2, h: 0.28, margin: 0, fontFace: F.m, fontSize: 11, color: C.faint, align: "right", valign: "middle" });
+    }
+  }
   return ctx;
 }
 // No line break inside "1 240", "70 s" or "75 %": a no-break space keeps them together.
@@ -237,7 +250,7 @@ setSection("Откриване");
     { g: "tag", fx: "float", dur: 900, delay: 900 },
     { g: "url", fx: "fade", dur: 900, delay: 1300 },
   ]);
-  x.notes(0);
+  x.notes();
 }
 
 // 2 — Hook: the cells scatter into the devices of the room
@@ -264,7 +277,7 @@ setSection("Откриване");
     { g: "l1", fx: "float", dur: 1000, delay: 200 },
     { g: "l2", fx: "float", dur: 1000, delay: 1500 },
   ]);
-  x.notes(1);
+  x.notes();
 }
 
 // 3 — The problem: the cells go dark, a row of idle machines
@@ -284,7 +297,7 @@ setSection("Откриване");
     x.text(`col${i}`, small, { x: cx, y: 4.05, w: 3.55, h: 1.4, size: 17, color: C.muted, lineSpacingMultiple: 1.08 });
   });
   x.anim("auto", [0, 1, 2].map((i) => ({ g: `col${i}`, fx: "float", dur: 900, delay: 400 + i * 260 })));
-  x.notes(2);
+  x.notes();
 }
 
 // 4 — The idea
@@ -310,7 +323,7 @@ setSection("Откриване");
     { g: "arrow1", fx: "left", dur: 500, delay: 1300 },
     { g: "step2", fx: "float", dur: 800, delay: 1400 },
   ]);
-  x.notes(3);
+  x.notes();
 }
 
 // 5 — Join now: the cells ring the phone
@@ -347,7 +360,7 @@ setSection("Откриване");
     { g: "lead", fx: "float", dur: 900, delay: 750 },
     ...[0, 1, 2].map((i) => ({ g: `row${i}`, fx: "left", dur: 700, delay: 1100 + i * 200 })),
   ]);
-  x.notes(4);
+  x.notes();
 }
 
 // ================================================================= SECTION: Демонстрация
@@ -375,7 +388,7 @@ setSection("Демонстрация");
   });
   x.anim("auto", [{ g: "shot", fx: "zoom", dur: 1000, delay: 200 }]);
   for (let i = 0; i < 3; i++) x.anim("click", [{ g: `ev${i}`, fx: "right", dur: 700, delay: 0 }]);
-  x.notes(5);
+  x.notes();
 }
 
 // 7 — Demo 2: a school's timetable
@@ -402,7 +415,7 @@ setSection("Демонстрация");
     { g: "lead", fx: "fade", dur: 800, delay: 400 },
     ...[0, 1, 2].map((i) => ({ g: `st${i}`, fx: "left", dur: 700, delay: 700 + i * 220 })),
   ]);
-  x.notes(6);
+  x.notes();
 }
 
 // ================================================================= SECTION: Как работи
@@ -430,7 +443,7 @@ setSection("Как работи");
   x.shape("co", pres.ShapeType.roundRect, { x: 5.4, y: 2.2, w: 3.95, h: 3.45, rectRadius: 0.16, fill: { color: "18140D" }, line: { color: C.amber, width: 1.5 } });
   x.text("co", "Координатор", { x: 5.7, y: 2.42, w: 3.4, h: 0.45, size: 22, bold: true });
   x.text("co", "Rust · tokio · axum", { x: 5.7, y: 2.9, w: 3.4, h: 0.3, size: 13, color: C.muted });
-  const mods = ["Опашка с наеми", "Проверка", "Обединяване", "REST · JSON"];
+  const mods = ["Опашка с наеми", "Проверка", "Обединяване", "REST API"];
   mods.forEach((m, i) => {
     const mx = 5.7 + (i % 2) * 1.72, my = 3.45 + Math.floor(i / 2) * 0.98;
     x.shape(`mod${i}`, pres.ShapeType.roundRect, { x: mx, y: my, w: 1.6, h: 0.82, rectRadius: 0.1, fill: { color: C.card2 }, line: { color: "3A3328", width: 1 } });
@@ -456,13 +469,275 @@ setSection("Как работи");
     { g: "con", fx: "float", dur: 800, delay: 3000 },
     { g: "note", fx: "fade", dur: 800, delay: 3400 },
   ]);
-  x.notes(7);
+  x.notes();
 }
 
-// 9 — Determinism
+// 9 — Verification
+{
+  const x = newSlide(L("red"), { transition: { type: "morph", dur: 1200 } });
+  x.eyebrow("ПРОВЕРКА");
+  x.title("Всеки може да се включи.\nЗатова всеки резултат се проверява.");
+  const layers = [
+    ["copy", "Две копия", "Всяка част се изчислява от две различни устройства."],
+    ["target", "Контролни части", "Части с известен отговор, неразличими от останалите."],
+    ["users", "Репутация", "На доказалите се устройства се вярва. Измамниците се блокират."],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const y = 2.6 + i * 1.3;
+    x.shape(`ly${i}`, pres.ShapeType.roundRect, { x: 0.75, y, w: 5.75, h: 1.15, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+    x.text(`ly${i}`, String(i + 1), { x: 0.98, y, w: 0.4, h: 1.15, size: 26, font: F.l, color: C.amber, valign: "middle" });
+    await x.icon(`ly${i}`, layers[i][0], { x: 1.45, y: y + 0.4, size: 0.34 });
+    x.text(`ly${i}`, layers[i][1], { x: 2.0, y: y + 0.14, w: 4.3, h: 0.36, size: 18, bold: true });
+    x.text(`ly${i}`, layers[i][2], { x: 2.0, y: y + 0.5, w: 4.35, h: 0.6, size: 13.5, color: C.muted, lineSpacingMultiple: 1.0 });
+  }
+  x.text("s1", "3,4 s", { x: 7.0, y: 2.6, w: 2.7, h: 0.95, size: 58, font: F.l, color: C.red });
+  x.text("s1", "до блокиране на измамник", { x: 7.0, y: 3.55, w: 2.7, h: 0.6, size: 14.5, color: C.muted });
+  x.text("s2", "~70 s", { x: 9.9, y: 2.6, w: 2.7, h: 0.95, size: 58, font: F.l, color: C.red });
+  x.text("s2", "за двама в сговор; 49 части — преизчислени за 11 s", { x: 9.9, y: 3.55, w: 2.7, h: 0.65, size: 14.5, color: C.muted });
+  x.chart("cost", pres.ChartType.bar, [{ name: "Изчисления на част", labels: ["Наивно двойно", "Рояк"], values: [2.0, 1.26] }], {
+    x: 6.85, y: 4.45, w: 5.8, h: 1.75, barDir: "bar", chartColors: [C.faint, C.amber], catAxisOrientation: "maxMin",
+    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h, dataLabelFormatCode: "0.00",
+    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisLineShow: false,
+    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 2.4, valGridLine: { style: "none" }, catGridLine: { style: "none" },
+    barGapWidthPct: 45, showLegend: false, showTitle: true, title: "Изчисления на част (по-малко е по-евтино)", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
+    varyColors: true,
+  });
+  x.text("src", "Подход: D. P. Anderson, BOINC (2020); L. F. G. Sarmenta (2002). Рояк: 1,20–1,26 при 400 части.", { x: 6.85, y: 6.3, w: 5.8, h: 0.4, size: 11, color: C.faint });
+  x.anim("auto", [
+    ...[0, 1, 2].map((i) => ({ g: `ly${i}`, fx: "left", dur: 800, delay: 300 + i * 250 })),
+    { g: "s1", fx: "float", dur: 800, delay: 1200 },
+    { g: "s2", fx: "float", dur: 800, delay: 1450 },
+    { g: "cost", fx: "wipe", dur: 1100, delay: 1800 },
+    { g: "src", fx: "fade", dur: 600, delay: 2300 },
+  ]);
+  x.notes();
+}
+
+// ================================================================= SECTION: Доказателства
+setSection("Доказателства");
+
+const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
+
+// 10 — Speedup: the same job on 1 to 8 identical devices
 {
   const x = newSlide(L("blue"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("ДЕТЕРМИНИЗЪМ");
+  x.eyebrow("МАЩАБ");
+  x.title("Осем устройства.\nСъщата задача 7,8 пъти по-бързо.");
+  const labels = ["1", "2", "4", "6", "8"];
+  x.chart("curve", pres.ChartType.line, [
+    { name: "Идеално", labels, values: [1, 2, 4, 6, 8] },
+    { name: "π", labels, values: [1, 2.0, 3.95, 5.89, 7.82] },
+    { name: "Картина (проследяване на лъчи)", labels, values: [1, 1.98, 3.86, 5.81, 7.35] },
+  ], {
+    x: 0.55, y: 2.3, w: 7.3, h: 4.2, chartColors: ["6A6A72", C.amber, C.blue], lineSize: 3, lineDash: ["dash", "solid", "solid"],
+    lineDataSymbol: "circle", lineDataSymbolSize: 9,
+    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "устройства", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12, catAxisTitleFontFace: F.h,
+    valAxisLabelColor: C.muted, valAxisLabelFontSize: 12, valAxisLabelFontFace: F.h, valAxisMinVal: 0, valAxisMaxVal: 8, valAxisMajorUnit: 2, valAxisLabelFormatCode: '0"×"',
+    valGridLine: { color: "26262B", size: 0.75 }, catGridLine: { style: "none" },
+    showLegend: true, legendPos: "t", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
+  });
+  x.text("cap", "Еднакви устройства, всяко на свое ядро на процесора; сървърът на други ядра. 3 повторения, разлика под 1 %.", { x: 0.75, y: 6.5, w: 7.0, h: 0.3, size: 11, color: C.faint });
+  const big = [
+    ["7,8×", C.amber, "π на 8 устройства: 98 % от идеалното"],
+    ["7,4×", C.blue, "картина на 8 устройства: 92 %, плочките са с различна трудност"],
+  ];
+  big.forEach(([n, color, l], i) => {
+    const y = 2.25 + i * 1.45;
+    x.text(`b${i}`, n, { x: 8.4, y, w: 4.2, h: 0.9, size: 58, font: F.l, color });
+    x.text(`b${i}`, l, { x: 8.4, y: y + 0.98, w: 4.2, h: 0.45, size: 14.5, color: C.muted });
+  });
+  x.shape("lab", pres.ShapeType.line, { x: 8.4, y: 5.25, w: 4.2, h: 0, line: { color: C.line, width: 1 } });
+  for (let i = 0; i < 13; i++) x.hex(PC(i), { cx: 8.5 + i * 0.25, cy: 5.55, r: 0.1, fill: C.blue, t: 10 });
+  x.text("lab", [{ text: "В кабинета: " , options: { bold: true, color: C.text } }, { text: "13 компютъра от 2011 г. изчисляват картина 1920×1080 с 2,1 млрд. светлинни пътя за 70 s, без разминаване.", options: { color: C.muted } }], { x: 8.4, y: 5.8, w: 4.2, h: 0.95, size: 13.5, lineSpacingMultiple: 1.05 });
+  x.anim("auto", [
+    { g: "curve", fx: "wipe", dur: 1400, delay: 300 },
+    { g: "cap", fx: "fade", dur: 600, delay: 900 },
+    { g: "b0", fx: "float", dur: 800, delay: 1000 },
+    { g: "b1", fx: "float", dur: 800, delay: 1250 },
+  ]);
+  x.anim("click", [{ g: "lab", fx: "fade", dur: 700, delay: 0 }, ...Array.from({ length: 13 }, (_, i) => ({ name: PC(i), fx: "pop", dur: 450, delay: 100 + i * 50 }))]);
+  x.notes();
+}
+
+// 11 — AI on the swarm
+{
+  const x = newSlide(L("center"), { transition: { type: "morph", dur: 1200 } });
+  x.eyebrow("ИЗКУСТВЕН ИНТЕЛЕКТ");
+  x.title("Езиков модел във всеки браузър.\nБез облак.");
+  const flow = [
+    ["file", "Файл с въпроси", "разделен на части"],
+    ["phone", "Всяко устройство с видеокарта", "изпълнява целия модел: SmolLM2, 360 млн. параметъра"],
+    ["copy", "Две устройства на въпрос", "отговорите се сравняват"],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const y = 2.65 + i * 0.86;
+    x.shape(`fl${i}`, pres.ShapeType.ellipse, { x: 0.75, y, w: 0.56, h: 0.56, fill: { color: C.amber, transparency: 84 }, line: { type: "none" } });
+    await x.icon(`fl${i}`, flow[i][0], { x: 0.87, y: y + 0.12, size: 0.32 });
+    x.text(`fl${i}`, [{ text: flow[i][1], options: { bold: true, breakLine: true } }, { text: flow[i][2], options: { color: C.muted, fontSize: 14 } }], { x: 1.55, y: y - 0.04, w: 5.2, h: 0.7, size: 17, lineSpacingMultiple: 1.0 });
+    if (i < 2) x.shape(`fl${i}`, pres.ShapeType.line, { x: 1.03, y: y + 0.6, w: 0, h: 0.22, line: { color: C.amber, width: 1.25, transparency: 40 } });
+  }
+  x.text("s1", "30 от 30", { x: 7.3, y: 2.5, w: 5.3, h: 0.95, size: 60, font: F.l, color: C.amber });
+  x.text("s1", "отговора на телефона съвпадат с тези на лаптопа", { x: 7.3, y: 3.45, w: 5.3, h: 0.4, size: 15, color: C.muted });
+  x.text("s2", [{ text: "~66" }, { text: " токена/s", options: { fontSize: 26, color: C.muted } }], { x: 7.3, y: 4.0, w: 5.3, h: 0.85, size: 48, font: F.l, color: C.text });
+  x.text("s2", "на лаптопа: 50 въпроса за около 24 s", { x: 7.3, y: 4.85, w: 5.3, h: 0.4, size: 15, color: C.muted });
+  x.shape("story", pres.ShapeType.roundRect, { x: 0.75, y: 5.45, w: 11.85, h: 1.15, rectRadius: 0.12, fill: { color: "1F1A10" }, line: { color: "5A4419", width: 1 } });
+  await x.icon("story", "alert", { x: 1.0, y: 5.82, size: 0.4 });
+  x.text("story", [
+    { text: "Телефонът отговаряше с безсмислици. ", options: { bold: true, color: C.text } },
+    { text: "Причината: слято изчислително ядро в ONNX Runtime смята грешно на видеокартата Adreno. Сега всяко устройство първо решава задача с известен отговор — ако сгреши, не получава работа.", options: { color: C.muted } },
+  ], { x: 1.6, y: 5.45, w: 10.8, h: 1.15, size: 15, valign: "middle", lineSpacingMultiple: 1.05 });
+  x.anim("auto", [
+    ...[0, 1, 2].map((i) => ({ g: `fl${i}`, fx: "left", dur: 700, delay: 300 + i * 230 })),
+    { g: "s1", fx: "float", dur: 900, delay: 1100 },
+    { g: "s2", fx: "float", dur: 900, delay: 1350 },
+  ]);
+  x.anim("click", [{ g: "story", fx: "float", dur: 800, delay: 0 }]);
+  x.notes();
+}
+
+// 12 — Safety and engineering quality
+{
+  const x = newSlide(L("topRight"), { transition: { type: "morph", dur: 1200 } });
+  x.eyebrow("СИГУРНОСТ И КАЧЕСТВО");
+  x.title("Безопасно за доброволеца.\nДоказано с тестове.");
+  const safe = [
+    ["gauge", "75 % мощност по подразбиране", "Пауза при скрита страница и под 30 % батерия."],
+    ["stop", "„Спри“ спира всичко", "Частта се връща в опашката и се изчислява от друг."],
+    ["lock", "Само известен код", "Ядра с проверен хеш; програми без мрежа и файлове."],
+    ["key", "Защитен сървър", "Argon2id, ограничени опити за вход, CSP, HSTS, роли."],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const y = 2.62 + i * 0.9;
+    const [icon, head, body] = safe[i];
+    const color = i >= 2 ? C.green : C.amber;
+    x.shape(`sf${i}`, pres.ShapeType.ellipse, { x: 0.75, y, w: 0.52, h: 0.52, fill: { color, transparency: 84 }, line: { type: "none" } });
+    await x.icon(`sf${i}`, icon, { x: 0.86, y: y + 0.11, size: 0.3, color });
+    x.text(`sf${i}`, head, { x: 1.5, y: y - 0.02, w: 5.2, h: 0.36, size: 17, bold: true });
+    x.text(`sf${i}`, body, { x: 1.5, y: y + 0.36, w: 5.2, h: 0.4, size: 13.5, color: C.muted });
+  }
+  x.shape("div", pres.ShapeType.line, { x: 6.9, y: 2.65, w: 0, h: 3.3, line: { color: C.line, width: 1 } });
+  const stats = [
+    ["300", "теста на Rust, много срещу истинска PostgreSQL"],
+    ["147", "модулни теста на интерфейса (Vitest)"],
+    ["3", "браузърни двигателя в тестовете от край до край"],
+    ["20", "спецификации с критерии за приемане"],
+  ];
+  stats.forEach(([n, l], i) => {
+    const cx = 7.35 + (i % 2) * 2.75, cy = 2.5 + Math.floor(i / 2) * 1.75;
+    x.text(`q${i}`, n, { x: cx, y: cy, w: 2.6, h: 0.95, size: 56, font: F.l, color: i === 0 ? C.amber : C.text });
+    x.text(`q${i}`, l, { x: cx, y: cy + 0.95, w: 2.5, h: 0.7, size: 13.5, color: C.muted, lineSpacingMultiple: 1.04 });
+  });
+  const pills = ["CI при всяко качване", "нощна проверка на живия сайт", "одит на зависимостите", "нощни архиви с проверка", "OpenAPI 3.1"];
+  let px = 0.75;
+  pills.forEach((t) => {
+    const w = 0.4 + t.length * 0.088;
+    x.shape("pills", pres.ShapeType.roundRect, { x: px, y: 6.2, w, h: 0.4, rectRadius: 0.2, fill: { color: C.card2 }, line: { color: C.line, width: 1 } });
+    x.text("pills", t, { x: px, y: 6.2, w, h: 0.4, size: 12, font: F.m, color: C.text, align: "center", valign: "middle" });
+    px += w + 0.14;
+  });
+  if (px > 12.65) fail(`pills overflow: ${px}`);
+  x.anim("auto", [
+    ...[0, 1, 2, 3].map((i) => ({ g: `sf${i}`, fx: "left", dur: 700, delay: 300 + i * 160 })),
+    { g: "div", fx: "fade", dur: 600, delay: 900 },
+    ...[0, 1, 2, 3].map((i) => ({ g: `q${i}`, fx: "float", dur: 800, delay: 1000 + i * 160 })),
+    { g: "pills", fx: "fade", dur: 800, delay: 1700 },
+  ]);
+  x.notes();
+}
+
+// ================================================================= SECTION: Край
+setSection("Край");
+
+// 13 — Closing: the swarm lights up
+{
+  const x = newSlide("Hero", { transition: { type: "fade", dur: 1200 } });
+  x.image("glow", { path: A["glow-amber"], x: 6.25, y: 0.25, w: 7, h: 7, transparency: 15 });
+  swarm(x, patchXY(9.75, 3.75, 0.74), { r: 0.69, mono: C.amber, monoT: (i) => (i === 0 ? 0 : i <= 6 ? 8 : 22) });
+  x.text("kicker", "БЛАГОДАРЯ", { x: 0.75, y: 1.15, w: 6, h: 0.32, size: 12.5, bold: true, color: C.amber, charSpacing: 2.5 });
+  x.text("l1", "Всяко училище вече\nима суперкомпютър.", { x: 0.72, y: 1.6, w: 6.05, h: 1.5, size: 37, bold: true, lineSpacingMultiple: 0.95 });
+  x.text("l2", "Просто още не го е включило.", { x: 0.75, y: 3.35, w: 6.4, h: 0.6, size: 28, font: F.l, color: C.amber });
+  x.shape("qr", pres.ShapeType.roundRect, { x: 0.75, y: 4.6, w: 1.65, h: 1.65, rectRadius: 0.12, fill: { color: "FFFFFF" }, line: { type: "none" } });
+  x.image("qr", { path: A.qr, x: 0.83, y: 4.68, w: 1.49, h: 1.49, altText: "QR код към swarmrelay.duckdns.org" });
+  x.text("qr", [{ text: "Опитайте сами", options: { bold: true, breakLine: true, color: C.text } }, { text: "swarmrelay.duckdns.org", options: { color: C.amber, breakLine: true } }, { text: "Отворен код · GPL-3.0", options: { color: C.muted } }], { x: 2.65, y: 4.75, w: 4.4, h: 1.3, size: 17, lineSpacingMultiple: 1.25 });
+  x.anim("auto", [
+    { g: "glow", fx: "fade", dur: 1800, delay: 0 },
+    ...ringOrder(100, 120),
+    { g: "kicker", fx: "fade", dur: 700, delay: 400 },
+    { g: "l1", fx: "float", dur: 1000, delay: 550 },
+    { g: "l2", fx: "float", dur: 1000, delay: 1500 },
+    { g: "qr", fx: "float", dur: 900, delay: 2200 },
+  ]);
+  x.notes();
+}
+
+// ================================================================= SECTION: Резерв за въпросите
+setSection("Резерв за въпросите");
+
+const RESERVE = [
+  "Защо не BOINC?",
+  "Еднакъв ли е резултатът навсякъде?",
+  "Помагат ли устройствата на разписанието?",
+  "Колко устройства издържа координаторът?",
+  "Изпитано ли е в истински кабинет?",
+  "Колко бързо е едно устройство?",
+  "Не прегряват ли телефоните?",
+  "Как се сравняват отговори на езиков модел?",
+  "REST програмният интерфейс",
+  "Какво следва?",
+  "Какво още не е готово? Разхищение ли е?",
+];
+
+// 14 — Reserve index
+{
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.eyebrow("РЕЗЕРВ", C.muted);
+  x.title("Въпроси");
+  RESERVE.forEach((q, i) => {
+    const cx = 0.75 + (i % 2) * 6.05, cy = 2.25 + Math.floor(i / 2) * 0.72;
+    x.shape(`r${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 0.6, rectRadius: 0.1, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+    x.text(`r${i}`, String(MAIN + 2 + i), { x: cx + 0.22, y: cy, w: 0.7, h: 0.6, size: 20, font: F.l, color: C.amber, valign: "middle" });
+    x.text(`r${i}`, q, { x: cx + 0.9, y: cy, w: 4.75, h: 0.6, size: 15, valign: "middle" });
+  });
+  x.text("hint", "Въведете номера на слайда и натиснете Enter.", { x: 0.75, y: 6.6, w: 8, h: 0.3, size: 12, color: C.faint });
+  x.notes();
+}
+
+// 15 — Why not BOINC
+{
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Защо не BOINC?");
+  const rows = [
+    ["Включване", "Отваряне на страница или QR код", "Инсталиране с права на администратор"],
+    ["Устройства", "Всеки браузър: заключени училищни компютри, телефони", "Устройства, на които може да се инсталира"],
+    ["Изчисляване", "WebGPU и WebAssembly в браузъра", "Собствен клиент за процесор и видеокарта"],
+    ["Задачи", "На самото училище: разписание, обучение, собствени програми", "Големи научни проекти"],
+    ["Проверка", "Две копия, контролни части, репутация", "Повтаряне и репутация (Anderson, 2020)"],
+  ];
+  const tbl = [
+    [
+      { text: "", options: { fill: { color: C.bg } } },
+      { text: "Рояк", options: { bold: true, color: C.amber, fill: { color: C.bg } } },
+      { text: "BOINC, Folding@home", options: { bold: true, color: C.muted, fill: { color: C.bg } } },
+    ],
+    ...rows.map((r) => [
+      { text: r[0], options: { bold: true, color: C.text } },
+      { text: r[1], options: { color: C.text } },
+      { text: r[2], options: { color: C.muted } },
+    ]),
+  ];
+  x.s.addTable(tbl, {
+    x: 0.75, y: 2.3, w: 11.85, colW: [2.2, 4.85, 4.8], rowH: 0.68, fontFace: F.h, fontSize: 15,
+    fill: { color: C.card }, border: { type: "solid", pt: 0.75, color: C.line }, valign: "middle", margin: [0.06, 0.15, 0.06, 0.15],
+    objectName: "tbl",
+  });
+  x.notes();
+}
+
+// 16 — Determinism
+{
+  const x = newSlide(L("blue"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
   x.title("Еднакво до последния бит.\nНа всяка видеокарта.");
   const browsers = [["Chrome", "Tint"], ["Edge", "Tint"], ["Safari", "WebKit"], ["Firefox", "naga"]];
   browsers.forEach(([b, c], i) => {
@@ -502,59 +777,60 @@ setSection("Как работи");
     { g: "rng1", fx: "float", dur: 700, delay: 2150 },
     { g: "rng2", fx: "float", dur: 700, delay: 2450 },
   ]);
-  x.notes(8);
+  x.notes();
 }
 
-// 10 — Verification
+// 17 — Timetable: more searches, better timetables
 {
-  const x = newSlide(L("red"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("ПРОВЕРКА");
-  x.title("Всеки може да се включи.\nЗатова всеки резултат се проверява.");
-  const layers = [
-    ["copy", "Две копия", "Всяка част се изчислява от две различни устройства."],
-    ["target", "Контролни части", "Части с известен отговор, неразличими от останалите."],
-    ["users", "Репутация", "На доказалите се устройства се вярва. Измамниците се блокират."],
-  ];
-  for (let i = 0; i < 3; i++) {
-    const y = 2.6 + i * 1.3;
-    x.shape(`ly${i}`, pres.ShapeType.roundRect, { x: 0.75, y, w: 5.75, h: 1.15, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-    x.text(`ly${i}`, String(i + 1), { x: 0.98, y, w: 0.4, h: 1.15, size: 26, font: F.l, color: C.amber, valign: "middle" });
-    await x.icon(`ly${i}`, layers[i][0], { x: 1.45, y: y + 0.4, size: 0.34 });
-    x.text(`ly${i}`, layers[i][1], { x: 2.0, y: y + 0.14, w: 4.3, h: 0.36, size: 18, bold: true });
-    x.text(`ly${i}`, layers[i][2], { x: 2.0, y: y + 0.5, w: 4.35, h: 0.6, size: 13.5, color: C.muted, lineSpacingMultiple: 1.0 });
-  }
-  x.text("s1", "3,4 s", { x: 7.0, y: 2.6, w: 2.7, h: 0.95, size: 58, font: F.l, color: C.red });
-  x.text("s1", "до блокиране на измамник", { x: 7.0, y: 3.55, w: 2.7, h: 0.6, size: 14.5, color: C.muted });
-  x.text("s2", "~70 s", { x: 9.9, y: 2.6, w: 2.7, h: 0.95, size: 58, font: F.l, color: C.red });
-  x.text("s2", "за двама в сговор; 49 части — преизчислени за 11 s", { x: 9.9, y: 3.55, w: 2.7, h: 0.65, size: 14.5, color: C.muted });
-  x.chart("cost", pres.ChartType.bar, [{ name: "Изчисления на част", labels: ["Наивно двойно", "Рояк"], values: [2.0, 1.26] }], {
-    x: 6.85, y: 4.45, w: 5.8, h: 1.75, barDir: "bar", chartColors: [C.faint, C.amber], catAxisOrientation: "maxMin",
-    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h, dataLabelFormatCode: "0.00",
-    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisLineShow: false,
-    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 2.4, valGridLine: { style: "none" }, catGridLine: { style: "none" },
-    barGapWidthPct: 45, showLegend: false, showTitle: true, title: "Изчисления на част (по-малко е по-евтино)", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
-    varyColors: true,
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Повече търсения — по-добро разписание");
+  x.chart("tt", pres.ChartType.line, [
+    { name: "40 паралелки", labels: ["1", "2", "4", "8", "16", "32"], values: [60, 35, 35, 35, 35, 35] },
+    { name: "60 паралелки", labels: ["1", "2", "4", "8", "16", "32"], values: [150, 150, 150, 125, 125, 125] },
+  ], {
+    x: 0.6, y: 2.2, w: 8.2, h: 4.4, chartColors: [C.amber, C.blue], lineSize: 3, lineDataSymbol: "circle", lineDataSymbolSize: 9,
+    showValue: true, dataLabelPosition: "t", dataLabelColor: C.text, dataLabelFontSize: 12, dataLabelFontFace: F.h,
+    catAxisLabelColor: C.muted, catAxisLabelFontSize: 12, catAxisLabelFontFace: F.h, catAxisTitle: "брой търсения (по едно на устройство)", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
+    valAxisLabelColor: C.muted, valAxisLabelFontSize: 11, valAxisLabelFontFace: F.h, valAxisMinVal: 0, valAxisMaxVal: 175,
+    valGridLine: { color: "26262B", size: 0.75 }, catGridLine: { style: "none" },
+    showLegend: true, legendPos: "t", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
+    showTitle: true, title: "Най-добра цена (по-малко е по-добре), 2 милиона стъпки на търсене", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
   });
-  x.text("src", "Подход: D. P. Anderson, BOINC (2020); L. F. G. Sarmenta (2002). Рояк: 1,20–1,26 при 400 части.", { x: 6.85, y: 6.3, w: 5.8, h: 0.4, size: 11, color: C.faint });
-  x.anim("auto", [
-    ...[0, 1, 2].map((i) => ({ g: `ly${i}`, fx: "left", dur: 800, delay: 300 + i * 250 })),
-    { g: "s1", fx: "float", dur: 800, delay: 1200 },
-    { g: "s2", fx: "float", dur: 800, delay: 1450 },
-    { g: "cost", fx: "wipe", dur: 1100, delay: 1800 },
-    { g: "src", fx: "fade", dur: 600, delay: 2300 },
-  ]);
-  x.notes(9);
+  x.text("side", "Всяко търсене е различно, а координаторът пази най-доброто. Цената брои меките правила (прозорци, желания); всички намерени разписания са валидни.", { x: 9.2, y: 2.5, w: 3.4, h: 2.4, size: 16, color: C.muted, lineSpacingMultiple: 1.1 });
+  x.text("side2", "Едно търсене на 40 паралелки: 0,40 s на едно ядро (0,49 s на M1 Max) — с еднакви цени.", { x: 9.2, y: 5.0, w: 3.4, h: 1.2, size: 14, color: C.faint, lineSpacingMultiple: 1.1 });
+  x.notes();
 }
 
-// ================================================================= SECTION: Доказателства
-setSection("Доказателства");
-
-const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
-
-// 11 — The school lab
+// 18 — Coordinator capacity
 {
-  const x = newSlide(L("bottomLeft"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("ИЗПИТАНО В УЧИЛИЩЕ");
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Капацитет на координатора");
+  x.chart("cap", pres.ChartType.bar, [{ name: "Резултата в секунда", labels: ["10", "100", "300", "1 000"], values: [508, 564, 718, 841] }], {
+    x: 0.6, y: 2.2, w: 7.2, h: 4.3, chartColors: [C.amber], barGapWidthPct: 60,
+    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h,
+    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "устройства, които отговарят веднага (най-тежкият случай)", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
+    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 1000, valGridLine: { style: "none" }, catGridLine: { style: "none" },
+    showLegend: false, showTitle: true, title: "Резултата в секунда, 0 отпаднали при всяко натоварване", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
+  });
+  const facts = [
+    ["930–980", "резултата/s при 1 000 устройства с части от 1 s (идеално: 1 000)"],
+    ["1 000–1 100", "резултата/s при насищане"],
+    ["Таван", "заключването на реда на задачата при всяко завършване, не процесорът — затова частите носят секунди работа"],
+  ];
+  facts.forEach(([n, l], i) => {
+    const y = 2.4 + i * 1.35;
+    x.text(`f${i}`, n, { x: 8.3, y, w: 4.3, h: 0.6, size: 30, font: F.l, color: i === 2 ? C.text : C.amber });
+    x.text(`f${i}`, l, { x: 8.3, y: y + 0.6, w: 4.3, h: 0.7, size: 13.5, color: C.muted });
+  });
+  x.notes();
+}
+
+// 19 — The school lab
+{
+  const x = newSlide(L("bottomLeft"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
   x.title("13 стари компютъра.\nЕдин училищен кабинет.");
   for (let i = 0; i < 13; i++) x.hex(PC(i), { cx: 0.97 + i * 0.5, cy: 2.75, r: 0.2, fill: C.blue, t: 10 });
   x.text("sub", "Intel i3 от 2011–2012 г., без WebGPU — изчисляват на процесора. 4 ноември 2026 г.", { x: 7.65, y: 2.6, w: 5.0, h: 0.6, size: 14, color: C.muted });
@@ -572,13 +848,13 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
     { g: "sub", fx: "fade", dur: 700, delay: 300 },
     ...[0, 1, 2].map((i) => ({ g: `st${i}`, fx: "float", dur: 900, delay: 600 + i * 260 })),
   ]);
-  x.notes(10);
+  x.notes();
 }
 
-// 12 — Scale: the 13 cells sink into a field of a thousand
+// 20 — Scale: the 13 cells sink into a field of a thousand
 {
-  const x = newSlide(L("blue"), { transition: { type: "morph", dur: 1600 } });
-  x.eyebrow("МАЩАБ");
+  const x = newSlide(L("blue"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
   x.title("От един телефон до хиляда устройства.");
   x.chart("bench", pres.ChartType.bar, [{
     name: "Милиарда проби за π в секунда",
@@ -603,112 +879,82 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
     { g: "big", fx: "float", dur: 900, delay: 1100 },
     { g: "net", fx: "fade", dur: 700, delay: 1600 },
   ]);
-  x.notes(11);
+  x.notes();
 }
 
-// 13 — Safety and security
+// 21 — Contributor power, measured on a phone
 {
-  const x = newSlide(L("topRight"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("БЕЗОПАСНОСТ");
-  x.title("Устройството остава на доброволеца.");
-  const cards = [
-    ["gauge", "75 % мощност", "По подразбиране. Доброволецът избира от 25 до 100 %."],
-    ["eyeOff", "Пауза при скрита страница", "Освен ако е отворена изрично за работа във фонов режим."],
-    ["battery", "Пауза под 30 % батерия", "В Chrome и Edge, които съобщават заряда на батерията."],
-    ["stop", "„Спри“ спира всичко", "Частта се връща в опашката без резултат и се изчислява от друг."],
-    ["lock", "Само известен код", "Ядрата се проверяват по хеш. Програмите нямат мрежа, файлове и часовник."],
-    ["key", "Защитен сървър", "Пароли с Argon2id, ограничени опити за вход, CSP и HSTS, роли и покани."],
-  ];
-  for (let i = 0; i < 6; i++) {
-    const cx = 0.75 + (i % 3) * 4.05, cy = 2.35 + Math.floor(i / 3) * 2.15;
-    const [icon, head, body] = cards[i];
-    x.shape(`c${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 3.75, h: 1.95, rectRadius: 0.14, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-    x.shape(`c${i}`, pres.ShapeType.ellipse, { x: cx + 0.28, y: cy + 0.28, w: 0.54, h: 0.54, fill: { color: i >= 4 ? C.green : C.amber, transparency: 84 }, line: { type: "none" } });
-    await x.icon(`c${i}`, icon, { x: cx + 0.39, y: cy + 0.39, size: 0.32, color: i >= 4 ? C.green : C.amber });
-    x.text(`c${i}`, head, { x: cx + 0.98, y: cy + 0.33, w: 2.6, h: 0.45, size: 17, bold: true, valign: "middle" });
-    x.text(`c${i}`, body, { x: cx + 0.28, y: cy + 1.0, w: 3.25, h: 0.8, size: 14, color: C.muted, lineSpacingMultiple: 1.04 });
-  }
-  x.anim("auto", [0, 1, 2, 3, 4, 5].map((i) => ({ g: `c${i}`, fx: "float", dur: 800, delay: 300 + i * 140 })));
-  x.notes(12);
-}
-
-// 14 — AI on the swarm
-{
-  const x = newSlide(L("center"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("ИЗКУСТВЕН ИНТЕЛЕКТ");
-  x.title("Езиков модел във всеки браузър.\nБез облак.");
-  const flow = [
-    ["file", "Файл с въпроси", "разделен на части"],
-    ["phone", "Всяко устройство с видеокарта", "изпълнява целия модел: SmolLM2, 360 млн. параметъра"],
-    ["copy", "Две устройства на въпрос", "отговорите се сравняват"],
-  ];
-  for (let i = 0; i < 3; i++) {
-    const y = 2.65 + i * 0.86;
-    x.shape(`fl${i}`, pres.ShapeType.ellipse, { x: 0.75, y, w: 0.56, h: 0.56, fill: { color: C.amber, transparency: 84 }, line: { type: "none" } });
-    await x.icon(`fl${i}`, flow[i][0], { x: 0.87, y: y + 0.12, size: 0.32 });
-    x.text(`fl${i}`, [{ text: flow[i][1], options: { bold: true, breakLine: true } }, { text: flow[i][2], options: { color: C.muted, fontSize: 14 } }], { x: 1.55, y: y - 0.04, w: 5.2, h: 0.7, size: 17, lineSpacingMultiple: 1.0 });
-    if (i < 2) x.shape(`fl${i}`, pres.ShapeType.line, { x: 1.03, y: y + 0.6, w: 0, h: 0.22, line: { color: C.amber, width: 1.25, transparency: 40 } });
-  }
-  x.text("s1", "30 от 30", { x: 7.3, y: 2.5, w: 5.3, h: 0.95, size: 60, font: F.l, color: C.amber });
-  x.text("s1", "отговора на телефона съвпадат с тези на лаптопа", { x: 7.3, y: 3.45, w: 5.3, h: 0.4, size: 15, color: C.muted });
-  x.text("s2", [{ text: "~66" }, { text: " токена/s", options: { fontSize: 26, color: C.muted } }], { x: 7.3, y: 4.0, w: 5.3, h: 0.85, size: 48, font: F.l, color: C.text });
-  x.text("s2", "на лаптопа: 50 въпроса за около 24 s", { x: 7.3, y: 4.85, w: 5.3, h: 0.4, size: 15, color: C.muted });
-  x.shape("story", pres.ShapeType.roundRect, { x: 0.75, y: 5.45, w: 11.85, h: 1.15, rectRadius: 0.12, fill: { color: "1F1A10" }, line: { color: "5A4419", width: 1 } });
-  await x.icon("story", "alert", { x: 1.0, y: 5.82, size: 0.4 });
-  x.text("story", [
-    { text: "Телефонът отговаряше с безсмислици. ", options: { bold: true, color: C.text } },
-    { text: "Причината: слято изчислително ядро в ONNX Runtime смята грешно на видеокартата Adreno. Сега всяко устройство първо решава задача с известен отговор — ако сгреши, не получава работа.", options: { color: C.muted } },
-  ], { x: 1.6, y: 5.45, w: 10.8, h: 1.15, size: 15, valign: "middle", lineSpacingMultiple: 1.05 });
-  x.anim("auto", [
-    ...[0, 1, 2].map((i) => ({ g: `fl${i}`, fx: "left", dur: 700, delay: 300 + i * 230 })),
-    { g: "s1", fx: "float", dur: 900, delay: 1100 },
-    { g: "s2", fx: "float", dur: 900, delay: 1350 },
-  ]);
-  x.anim("click", [{ g: "story", fx: "float", dur: 800, delay: 0 }]);
-  x.notes(13);
-}
-
-// 15 — Engineering quality
-{
-  const x = newSlide(L("topRight"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("КАЧЕСТВО");
-  x.title("Доказано с тестове и измервания.");
-  const stats = [
-    ["287", "теста на Rust, много от тях срещу истинска PostgreSQL"],
-    ["120", "модулни теста на интерфейса (Vitest)"],
-    ["3", "браузърни двигателя в тестовете от край до край: Chromium, Firefox, WebKit"],
-    ["17", "спецификации преди кода, всяка с критерии за приемане"],
-  ];
-  stats.forEach(([n, l], i) => {
-    const cx = 0.75 + i * 3.05;
-    x.text(`q${i}`, n, { x: cx, y: 2.35, w: 2.8, h: 1.15, size: 72, font: F.l, color: i === 0 ? C.amber : C.text });
-    x.text(`q${i}`, l, { x: cx, y: 3.5, w: 2.7, h: 1.0, size: 14.5, color: C.muted, lineSpacingMultiple: 1.05 });
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Мощността, измерена на телефон");
+  x.chart("pw", pres.ChartType.bar, [{ name: "Дял от времето в изчисление", labels: ["25 %", "50 %", "75 % (по подразбиране)", "100 %"], values: [25, 50, 79, 98] }], {
+    x: 0.6, y: 2.2, w: 7.4, h: 4.3, chartColors: [C.amber], barGapWidthPct: 60,
+    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h, dataLabelFormatCode: '0" %"',
+    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "избрана мощност", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
+    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 110, valGridLine: { style: "none" }, catGridLine: { style: "none" },
+    showLegend: false, showTitle: true, title: "Дял от времето, в което телефонът изчислява (Nothing Phone (1))", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
   });
-  const stack = ["Rust", "tokio · axum", "PostgreSQL", "WebGPU · WGSL", "WebAssembly", "TypeScript", "SvelteKit", "Docker", "GitHub Actions", "Caddy · TLS", "GPL-3.0"];
-  let px = 0.75, py = 4.9;
-  stack.forEach((t) => {
-    const w = 0.42 + t.length * 0.105;
-    if (px + w > 12.6) { px = 0.75; py += 0.58; }
-    x.shape("stack", pres.ShapeType.roundRect, { x: px, y: py, w, h: 0.44, rectRadius: 0.22, fill: { color: C.card2 }, line: { color: C.line, width: 1 } });
-    x.text("stack", t, { x: px, y: py, w, h: 0.44, size: 13, font: F.m, align: "center", valign: "middle" });
-    px += w + 0.15;
+  const facts = [
+    ["10,6 min", "под пълно натоварване, без забавяне: 332 ms на част от първата до последната минута"],
+    ["36–37 °C", "видеокартата през цялото време (на зарядно)"],
+    ["< 30 %", "батерия: устройството спира само (Chrome и Edge)"],
+  ];
+  facts.forEach(([n, l], i) => {
+    const y = 2.4 + i * 1.35;
+    x.text(`f${i}`, n, { x: 8.5, y, w: 4.1, h: 0.6, size: 30, font: F.l, color: C.amber });
+    x.text(`f${i}`, l, { x: 8.5, y: y + 0.6, w: 4.1, h: 0.7, size: 13.5, color: C.muted });
   });
-  x.text("foot", "≈ 22 000 реда на Rust · ≈ 20 000 на TypeScript и Svelte · CI при всяко качване · всяко число от тази презентация е в docs/measurements.md", { x: 0.75, y: 6.2, w: 11.85, h: 0.4, size: 12.5, color: C.faint });
-  x.anim("auto", [
-    ...[0, 1, 2, 3].map((i) => ({ g: `q${i}`, fx: "float", dur: 800, delay: 300 + i * 180 })),
-    { g: "stack", fx: "fade", dur: 900, delay: 1200 },
-    { g: "foot", fx: "fade", dur: 700, delay: 1600 },
-  ]);
-  x.notes(14);
+  x.notes();
 }
 
-// ================================================================= SECTION: Напред
-setSection("Напред");
-
-// 16 — Roadmap
+// 22 — Comparing language-model answers
 {
-  const x = newSlide(L("bottomLeft"), { transition: { type: "morph", dur: 1200 } });
-  x.eyebrow("НАПРЕД");
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Как се сравняват отговори на езиков модел");
+  const nums = [
+    ["50 / 50", "еднакви отговора: Chrome и Edge (един компилатор)"],
+    ["34 / 50", "еднакви: Chrome и Safari на същата видеокарта"],
+    ["≤ 0,31", "разликата при всяко разделяне: почти равен избор, никога на първия токен"],
+  ];
+  nums.forEach(([n, l], i) => {
+    const cx = 0.75 + i * 4.05;
+    x.text(`n${i}`, n, { x: cx, y: 2.35, w: 3.8, h: 0.95, size: 50, font: F.l, color: C.amber });
+    x.text(`n${i}`, l, { x: cx, y: 3.3, w: 3.6, h: 0.8, size: 15, color: C.muted });
+  });
+  x.shape("rule", pres.ShapeType.roundRect, { x: 0.75, y: 4.45, w: 11.85, h: 1.9, rectRadius: 0.14, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+  x.text("rule", [
+    { text: "Правилото: ", options: { bold: true, color: C.text } },
+    { text: "два отговора са еднакви до токен, който и двете устройства са избрали с разлика под 0,5 между първия и втория вариант — но не на първия токен. С точно съвпадение честен iPhone и честен телефон с Android щяха да се разминават в една трета от въпросите. При това правило и 150-те честни двойки съвпадат, а телефонът и лаптопът — в 30 от 30.", options: { color: C.muted } },
+  ], { x: 1.05, y: 4.6, w: 11.25, h: 1.6, size: 15.5, valign: "middle", lineSpacingMultiple: 1.1 });
+  x.notes();
+}
+
+// 23 — The REST API
+{
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("REST програмен интерфейс");
+  const groups = [
+    ["Задачи", ["POST /api/jobs", "GET  /api/jobs/{id}", "POST /api/jobs/{id}/cancel", "GET  /api/stats"]],
+    ["Мрежи", ["GET  /api/networks", "GET  /api/networks/{id}/devices", "POST /api/networks/{id}/invites", "GET  /api/networks/{id}/members"]],
+    ["Профили и администрация", ["POST  /api/auth/login", "GET   /api/me", "GET   /api/admin/flags", "PATCH /api/admin/flags/{key}"]],
+    ["WebSocket", ["/ws/worker", "/ws/networks/{id}/live", "/ws/join/{code}/summary", "/ws/dashboard"]],
+  ];
+  groups.forEach(([head, lines], i) => {
+    const cx = 0.75 + (i % 2) * 6.05, cy = 2.2 + Math.floor(i / 2) * 2.05;
+    x.shape(`g${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 1.9, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+    x.text(`g${i}`, head, { x: cx + 0.28, y: cy + 0.2, w: 5.2, h: 0.35, size: 15, bold: true, color: i === 3 ? C.blue : C.amber });
+    x.text(`g${i}`, lines.join("\n"), { x: cx + 0.28, y: cy + 0.62, w: 5.3, h: 1.25, size: 13.5, font: "Menlo", color: C.text, lineSpacingMultiple: 1.12 });
+  });
+  x.text("foot", "OpenAPI 3.1 от самия код на /docs/api: 55 маршрута, с проба от браузъра. Тест проверява, че всеки е описан.", { x: 0.75, y: 6.45, w: 11.85, h: 0.3, size: 12.5, color: C.faint });
+  x.notes();
+}
+
+// 24 — Roadmap
+{
+  const x = newSlide(L("bottomLeft"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
   x.title("Следващите стъпки");
   x.shape("line", pres.ShapeType.line, { x: 0.89, y: 3.0, w: 11.4, h: 0, line: { color: C.line, width: 2 } });
   x.shape("done", pres.ShapeType.line, { x: 0.89, y: 3.0, w: 3.05, h: 0, line: { color: C.amber, width: 2.5 } });
@@ -730,214 +976,16 @@ setSection("Напред");
     { g: "done", fx: "wipe", dur: 900, delay: 700 },
     ...[0, 1, 2, 3].map((i) => ({ g: `n${i}`, fx: "float", dur: 800, delay: 600 + i * 300 })),
   ]);
-  x.notes(15);
-}
-
-// 17 — Closing: the swarm lights up
-{
-  const x = newSlide("Hero", { transition: { type: "fade", dur: 1200 } });
-  x.image("glow", { path: A["glow-amber"], x: 6.25, y: 0.25, w: 7, h: 7, transparency: 15 });
-  swarm(x, patchXY(9.75, 3.75, 0.74), { r: 0.69, mono: C.amber, monoT: (i) => (i === 0 ? 0 : i <= 6 ? 8 : 22) });
-  x.text("kicker", "БЛАГОДАРЯ", { x: 0.75, y: 1.15, w: 6, h: 0.32, size: 12.5, bold: true, color: C.amber, charSpacing: 2.5 });
-  x.text("l1", "Всяко училище вече\nима суперкомпютър.", { x: 0.72, y: 1.6, w: 5.95, h: 1.5, size: 40, bold: true, lineSpacingMultiple: 0.95 });
-  x.text("l2", "Просто още не го е включило.", { x: 0.75, y: 3.35, w: 6.4, h: 0.6, size: 28, font: F.l, color: C.amber });
-  x.shape("qr", pres.ShapeType.roundRect, { x: 0.75, y: 4.6, w: 1.65, h: 1.65, rectRadius: 0.12, fill: { color: "FFFFFF" }, line: { type: "none" } });
-  x.image("qr", { path: A.qr, x: 0.83, y: 4.68, w: 1.49, h: 1.49, altText: "QR код към swarmrelay.duckdns.org" });
-  x.text("qr", [{ text: "Опитайте сами", options: { bold: true, breakLine: true, color: C.text } }, { text: "swarmrelay.duckdns.org", options: { color: C.amber, breakLine: true } }, { text: "Отворен код · GPL-3.0", options: { color: C.muted } }], { x: 2.65, y: 4.75, w: 4.4, h: 1.3, size: 17, lineSpacingMultiple: 1.25 });
-  x.anim("auto", [
-    { g: "glow", fx: "fade", dur: 1800, delay: 0 },
-    ...ringOrder(100, 120),
-    { g: "kicker", fx: "fade", dur: 700, delay: 400 },
-    { g: "l1", fx: "float", dur: 1000, delay: 550 },
-    { g: "l2", fx: "float", dur: 1000, delay: 1500 },
-    { g: "qr", fx: "float", dur: 900, delay: 2200 },
-  ]);
-  x.notes(16);
-}
-
-// ================================================================= SECTION: Резерв
-setSection("Резерв за въпросите");
-
-const RESERVE = [
-  [19, "Защо не BOINC?"],
-  [20, "Помагат ли повече устройства на разписанието?"],
-  [21, "Колко устройства издържа координаторът?"],
-  [22, "Не прегряват ли телефоните?"],
-  [23, "Как се сравняват отговори на езиков модел?"],
-  [24, "REST програмният интерфейс"],
-  [25, "Какво още не е готово? Разхищение на ток ли е?"],
-];
-
-// 18 — Reserve index
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ", C.muted);
-  x.title("Въпроси");
-  RESERVE.forEach(([n, q], i) => {
-    const cx = 0.75 + (i % 2) * 6.05, cy = 2.4 + Math.floor(i / 2) * 1.0;
-    x.shape(`r${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 0.8, rectRadius: 0.1, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-    x.text(`r${i}`, String(n), { x: cx + 0.25, y: cy, w: 0.7, h: 0.8, size: 24, font: F.l, color: C.amber, valign: "middle" });
-    x.text(`r${i}`, q, { x: cx + 1.0, y: cy, w: 4.6, h: 0.8, size: 16, valign: "middle" });
-  });
-  x.text("hint", "Въведете номера на слайда и натиснете Enter.", { x: 0.75, y: 6.45, w: 8, h: 0.3, size: 12, color: C.faint });
-  x.notes(17);
-}
-
-// 19 — Why not BOINC
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 19", C.muted);
-  x.title("Защо не BOINC?");
-  const rows = [
-    ["Включване", "Отваряне на страница или QR код", "Инсталиране с права на администратор"],
-    ["Устройства", "Всеки браузър: заключени училищни компютри, телефони", "Устройства, на които може да се инсталира"],
-    ["Изчисляване", "WebGPU и WebAssembly в браузъра", "Собствен клиент за процесор и видеокарта"],
-    ["Задачи", "На самото училище: разписание, обучение, собствени програми", "Големи научни проекти"],
-    ["Проверка", "Две копия, контролни части, репутация", "Повтаряне и репутация (Anderson, 2020)"],
-  ];
-  const tbl = [
-    [
-      { text: "", options: { fill: { color: C.bg } } },
-      { text: "Рояк", options: { bold: true, color: C.amber, fill: { color: C.bg } } },
-      { text: "BOINC, Folding@home", options: { bold: true, color: C.muted, fill: { color: C.bg } } },
-    ],
-    ...rows.map((r) => [
-      { text: r[0], options: { bold: true, color: C.text } },
-      { text: r[1], options: { color: C.text } },
-      { text: r[2], options: { color: C.muted } },
-    ]),
-  ];
-  x.s.addTable(tbl, {
-    x: 0.75, y: 2.3, w: 11.85, colW: [2.2, 4.85, 4.8], rowH: 0.68, fontFace: F.h, fontSize: 15,
-    fill: { color: C.card }, border: { type: "solid", pt: 0.75, color: C.line }, valign: "middle", margin: [0.06, 0.15, 0.06, 0.15],
-    objectName: "tbl",
-  });
-  x.notes(18);
-}
-
-// 20 — Timetable: more searches, better timetables
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 20", C.muted);
-  x.title("Повече търсения — по-добро разписание");
-  x.chart("tt", pres.ChartType.line, [
-    { name: "40 паралелки", labels: ["1", "2", "4", "8", "16", "32"], values: [60, 35, 35, 35, 35, 35] },
-    { name: "60 паралелки", labels: ["1", "2", "4", "8", "16", "32"], values: [150, 150, 150, 125, 125, 125] },
-  ], {
-    x: 0.6, y: 2.2, w: 8.2, h: 4.4, chartColors: [C.amber, C.blue], lineSize: 3, lineDataSymbol: "circle", lineDataSymbolSize: 9,
-    showValue: true, dataLabelPosition: "t", dataLabelColor: C.text, dataLabelFontSize: 12, dataLabelFontFace: F.h,
-    catAxisLabelColor: C.muted, catAxisLabelFontSize: 12, catAxisLabelFontFace: F.h, catAxisTitle: "брой търсения (по едно на устройство)", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
-    valAxisLabelColor: C.muted, valAxisLabelFontSize: 11, valAxisLabelFontFace: F.h, valAxisMinVal: 0, valAxisMaxVal: 175,
-    valGridLine: { color: "26262B", size: 0.75 }, catGridLine: { style: "none" },
-    showLegend: true, legendPos: "t", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
-    showTitle: true, title: "Най-добра цена (по-малко е по-добре), 2 милиона стъпки на търсене", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
-  });
-  x.text("side", "Всяко търсене е различно, а координаторът пази най-доброто. Цената брои меките правила (прозорци, желания); всички намерени разписания са валидни.", { x: 9.2, y: 2.5, w: 3.4, h: 2.4, size: 16, color: C.muted, lineSpacingMultiple: 1.1 });
-  x.text("side2", "Едно търсене на 40 паралелки: 0,40 s на едно ядро (0,49 s на M1 Max) — с еднакви цени.", { x: 9.2, y: 5.0, w: 3.4, h: 1.2, size: 14, color: C.faint, lineSpacingMultiple: 1.1 });
-  x.notes(19);
-}
-
-// 21 — Coordinator capacity
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 21", C.muted);
-  x.title("Капацитет на координатора");
-  x.chart("cap", pres.ChartType.bar, [{ name: "Резултата в секунда", labels: ["10", "100", "300", "1 000"], values: [508, 564, 718, 841] }], {
-    x: 0.6, y: 2.2, w: 7.2, h: 4.3, chartColors: [C.amber], barGapWidthPct: 60,
-    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h,
-    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "устройства, които отговарят веднага (най-тежкият случай)", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
-    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 1000, valGridLine: { style: "none" }, catGridLine: { style: "none" },
-    showLegend: false, showTitle: true, title: "Резултата в секунда, 0 отпаднали при всяко натоварване", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
-  });
-  const facts = [
-    ["930–980", "резултата/s при 1 000 устройства с части от 1 s (идеално: 1 000)"],
-    ["1 000–1 100", "резултата/s при насищане"],
-    ["Таван", "заключването на реда на задачата при всяко завършване, не процесорът — затова частите носят секунди работа"],
-  ];
-  facts.forEach(([n, l], i) => {
-    const y = 2.4 + i * 1.35;
-    x.text(`f${i}`, n, { x: 8.3, y, w: 4.3, h: 0.6, size: 30, font: F.l, color: i === 2 ? C.text : C.amber });
-    x.text(`f${i}`, l, { x: 8.3, y: y + 0.6, w: 4.3, h: 0.7, size: 13.5, color: C.muted });
-  });
-  x.notes(20);
-}
-
-// 22 — Contributor power, measured on a phone
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 22", C.muted);
-  x.title("Мощността, измерена на телефон");
-  x.chart("pw", pres.ChartType.bar, [{ name: "Дял от времето в изчисление", labels: ["25 %", "50 %", "75 % (по подразбиране)", "100 %"], values: [25, 50, 79, 98] }], {
-    x: 0.6, y: 2.2, w: 7.4, h: 4.3, chartColors: [C.amber], barGapWidthPct: 60,
-    showValue: true, dataLabelPosition: "outEnd", dataLabelColor: C.text, dataLabelFontSize: 13, dataLabelFontFace: F.h, dataLabelFormatCode: '0" %"',
-    catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "избрана мощност", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
-    valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 110, valGridLine: { style: "none" }, catGridLine: { style: "none" },
-    showLegend: false, showTitle: true, title: "Дял от времето, в което телефонът изчислява (Nothing Phone (1))", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
-  });
-  const facts = [
-    ["10,6 min", "под пълно натоварване, без забавяне: 332 ms на част от първата до последната минута"],
-    ["36–37 °C", "видеокартата през цялото време (на зарядно)"],
-    ["< 30 %", "батерия: устройството спира само (Chrome и Edge)"],
-  ];
-  facts.forEach(([n, l], i) => {
-    const y = 2.4 + i * 1.35;
-    x.text(`f${i}`, n, { x: 8.5, y, w: 4.1, h: 0.6, size: 30, font: F.l, color: C.amber });
-    x.text(`f${i}`, l, { x: 8.5, y: y + 0.6, w: 4.1, h: 0.7, size: 13.5, color: C.muted });
-  });
-  x.notes(21);
-}
-
-// 23 — Comparing language-model answers
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 23", C.muted);
-  x.title("Как се сравняват отговори на езиков модел");
-  const nums = [
-    ["50 / 50", "еднакви отговора: Chrome и Edge (един компилатор)"],
-    ["34 / 50", "еднакви: Chrome и Safari на същата видеокарта"],
-    ["≤ 0,31", "разликата при всяко разделяне: почти равен избор, никога на първия токен"],
-  ];
-  nums.forEach(([n, l], i) => {
-    const cx = 0.75 + i * 4.05;
-    x.text(`n${i}`, n, { x: cx, y: 2.35, w: 3.8, h: 0.95, size: 50, font: F.l, color: C.amber });
-    x.text(`n${i}`, l, { x: cx, y: 3.3, w: 3.6, h: 0.8, size: 15, color: C.muted });
-  });
-  x.shape("rule", pres.ShapeType.roundRect, { x: 0.75, y: 4.45, w: 11.85, h: 1.9, rectRadius: 0.14, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-  x.text("rule", [
-    { text: "Правилото: ", options: { bold: true, color: C.text } },
-    { text: "два отговора са еднакви до токен, който и двете устройства са избрали с разлика под 0,5 между първия и втория вариант — но не на първия токен. С точно съвпадение честен iPhone и честен телефон с Android щяха да се разминават в една трета от въпросите. При това правило и 150-те честни двойки съвпадат, а телефонът и лаптопът — в 30 от 30.", options: { color: C.muted } },
-  ], { x: 1.05, y: 4.6, w: 11.25, h: 1.6, size: 15.5, valign: "middle", lineSpacingMultiple: 1.1 });
-  x.notes(22);
-}
-
-// 24 — The REST API
-{
-  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 24", C.muted);
-  x.title("REST програмен интерфейс");
-  const groups = [
-    ["Задачи", ["POST /api/jobs", "GET  /api/jobs/{id}", "POST /api/jobs/{id}/cancel", "GET  /api/jobs/{id}/image.png"]],
-    ["Мрежи", ["GET  /api/networks", "GET  /api/networks/{id}/devices", "POST /api/networks/{id}/invites", "GET  /api/networks/{id}/members"]],
-    ["Профили и програми", ["POST /api/auth/login", "GET  /api/me", "GET  /api/programs/approved", "POST /api/admin/programs"]],
-    ["WebSocket", ["/ws/worker", "/ws/networks/{id}/live", "/ws/join/{code}/summary", "/ws/dashboard"]],
-  ];
-  groups.forEach(([head, lines], i) => {
-    const cx = 0.75 + (i % 2) * 6.05, cy = 2.2 + Math.floor(i / 2) * 2.05;
-    x.shape(`g${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 1.9, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-    x.text(`g${i}`, head, { x: cx + 0.28, y: cy + 0.2, w: 5.2, h: 0.35, size: 15, bold: true, color: i === 3 ? C.blue : C.amber });
-    x.text(`g${i}`, lines.join("\n"), { x: cx + 0.28, y: cy + 0.62, w: 5.3, h: 1.25, size: 13.5, font: "Menlo", color: C.text, lineSpacingMultiple: 1.12 });
-  });
-  x.text("foot", "JSON навсякъде. Типовете се генерират от Rust към TypeScript (ts-rs), а CI пада, ако са остарели.", { x: 0.75, y: 6.45, w: 11.85, h: 0.3, size: 12.5, color: C.faint });
-  x.notes(23);
+  x.notes();
 }
 
 // 25 — Honest limits and energy
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
-  x.eyebrow("РЕЗЕРВ · 25", C.muted);
+  x.reserveEyebrow();
   x.title("Какво още предстои");
   const todo = [
-    ["Кривата на ускорението", "спрямо един компютър в кабинета: имаме времена, не още базата"],
+    ["Кривата на ускорението в кабинета", "измерена е с 8 еднакви виртуални устройства (7,8×); в кабинета предстои"],
     ["iPhone", "Safari с WebGPU на истински телефон"],
     ["Данни на истинско училище", "разписанието върху плана на заместник-директор и върху XHSTT"],
     ["Свободното време на кабинета", "сега е оценка по разписанието; ще бъде измерено от самите компютри"],
@@ -951,18 +999,20 @@ const RESERVE = [
   await x.icon("en", "leaf", { x: 8.05, y: 2.65, size: 0.42, color: C.green });
   x.text("en", "Разхищение на ток ли е?", { x: 8.05, y: 3.25, w: 4.3, h: 0.45, size: 19, bold: true });
   x.text("en", "Рояк използва компютри, които вече са включени: по подразбиране на 75 % мощност и само в работното време, което мрежата е задала. Телефонът спира сам под 30 % батерия.", { x: 8.05, y: 3.8, w: 4.3, h: 2.0, size: 15, color: C.muted, lineSpacingMultiple: 1.1 });
-  x.notes(24);
+  x.notes();
 }
 
 // ---------------------------------------------------------------- write
 if (notes.length !== SCRIPT.length) throw new Error(`script has ${SCRIPT.length} parts, deck has ${notes.length} slides`);
+if (plans.length !== MAIN + 1 + RESERVE.length) throw new Error(`${plans.length} slides, expected ${MAIN} + 1 + ${RESERVE.length}`);
+if (plans.slice(0, MAIN).some((p) => p.hidden) || plans.slice(MAIN).some((p) => !p.hidden)) throw new Error("slides 1–MAIN show, the rest are hidden");
 const raw = await pres.write({ outputType: "nodebuffer" });
 fs.writeFileSync(DECK, await animate(raw, plans, THEME));
 
 // The script, from the same text as the speaker notes.
 let md = INTRO;
 SCRIPT.forEach((p, i) => {
-  if (i === 17) md += `\n## Резерв за въпросите\n`;
+  if (i === MAIN) md += `\n## Резерв за въпросите\n`;
   md += `\n### ${i + 1}. [${p.time}]\n\n${p.say.replace(/\[ДЕЙСТВИЕ([^\]]*)\]/g, "**[ДЕЙСТВИЕ$1]**").replace(/\n/g, "\n\n")}\n`;
 });
 md += OUTRO;
