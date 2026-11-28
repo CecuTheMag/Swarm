@@ -37,6 +37,16 @@ check "API reference" 200 /docs/api
 check "OpenAPI description" 200 /api/openapi.json '"openapi"'
 check "feature flags" 200 /api/flags "ai_jobs"
 check "totals" 200 /api/stats "units_decided"
+check "check-it-yourself page" 200 /verify
+# A unit to recompute exists once the public network has finished a π or network job;
+# before that the answer is 404 (spec 0021). Anything else is a fault.
+audit="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/api/audit/sample" || echo 000)"
+if [ "$audit" = 200 ] || [ "$audit" = 404 ]; then
+  echo "ok   audit sample ($audit)"
+else
+  echo "FAIL audit sample: /api/audit/sample answered $audit, not 200 or 404"
+  failed=1
+fi
 
 if [ -n "${JURY_ACCOUNTS:-}" ]; then
   while read -r email password; do
