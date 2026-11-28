@@ -95,6 +95,31 @@ network, so no network delay and no device slower than the others. The school la
 (13 real PCs, below) and the phone through the public address measure those; a curve on
 the lab's PCs is still to be done.
 
+## Test coverage (Rust)
+
+2026-11-28, MacBook Pro (Apple M1 Max), `cargo llvm-cov nextest --workspace --summary-only
+--ignore-filename-regex '(/tests/|/examples/|main\.rs|sim-worker)'`: the 303 Rust tests
+run against a real PostgreSQL, instrumented, and every source file of the workspace is
+counted except the tests themselves, the examples, the binaries' `main.rs` and the
+simulated worker.
+
+| Measure | Covered |
+|---|---|
+| Lines | **92.4 %** (9 003 of 9 744) |
+| Regions | 91.5 % |
+| Functions | 90.3 % |
+
+`crates/kernels-wasm` (224 lines) shows 0 %: it is the WebAssembly build of the kernels,
+which only the browser tests load. Without it the line coverage is 94.6 %. The files that
+decide results are the best covered: the reference kernels 99–100 %, the timetable search
+99–100 %, the templates 96–100 %, the queue and verification in `db.rs` 97 % of lines,
+`auth.rs` 99 %. The least covered are `chaos.rs` (78 %, the panel's failure paths) and
+`networks.rs` (84 %).
+
+This measures what the Rust tests execute, not that every behaviour is asserted. The
+web interface is covered by 151 unit tests and the Playwright runs in four engines, which
+are not part of this figure.
+
 ## School lab idle time
 
 | Date | Lab | PCs | Observed idle hours | Method |
