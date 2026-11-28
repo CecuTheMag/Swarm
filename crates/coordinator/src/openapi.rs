@@ -81,6 +81,7 @@ use utoipa::{
         api::create_job,
         api::list_jobs,
         api::stats,
+        api::audit_sample,
         api::get_job,
         api::cancel_job,
         api::job_image,

@@ -42,6 +42,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(api::healthz))
         .route("/api/openapi.json", get(openapi::spec))
         .route("/api/stats", get(api::stats))
+        .route("/api/audit/sample", get(api::audit_sample))
         .route("/api/flags", get(flags::states))
         .route("/api/admin/flags", get(flags::list))
         .route("/api/admin/flags/{key}", patch(flags::update))

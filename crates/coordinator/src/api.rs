@@ -4,6 +4,7 @@ use crate::{
     auth::{self, PUBLIC_NETWORK},
     db, networks,
     state::AppState,
+    templates,
 };
 use axum::{
     Json,
@@ -11,7 +12,9 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use protocol::{ApiError, CreateJob, DashboardEvent, JobSummary, PlatformStats, api::Role};
+use protocol::{
+    ApiError, AuditSample, CreateJob, DashboardEvent, JobSummary, PlatformStats, api::Role,
+};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -240,6 +243,73 @@ pub async fn stats(State(state): State<AppState>) -> Result<Response, AppError> 
             units_decided,
             jobs_done,
             devices,
+        }),
+    )
+        .into_response())
+}
+
+/// Templates whose accepted answers can be recomputed exactly by anyone: integer-only,
+/// the same on every device (spec 0021). Floating-point and private data stay out.
+const AUDITABLE: [&str; 2] = ["pi", "nn"];
+
+/// A random accepted unit of the public network, for a visitor's device to recompute.
+#[utoipa::path(
+    operation_id = "public_audit_sample",
+    get,
+    path = "/api/audit/sample",
+    tag = "public jobs",
+    responses(
+        (status = 200, description = "An accepted unit, its parameters and the kernel's hash", body = AuditSample),
+        (status = 404, description = "No finished job of an auditable template yet", body = protocol::ApiError)
+    ),
+    security(())
+)]
+pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, AppError> {
+    // Only jobs computed by the kernel the site ships today: a visitor's browser runs
+    // that kernel, so a unit from an older one could not be compared.
+    let (ids, hashes): (Vec<String>, Vec<String>) = AUDITABLE
+        .iter()
+        .filter_map(|id| {
+            let hash = templates::get(id)?.sha256.clone()?;
+            Some(((*id).to_owned(), hash))
+        })
+        .unzip();
+    let job: Option<(Uuid, String, i32, String, i32)> = sqlx::query_as(concat!(
+        "SELECT id, template, template_version, template_sha256, units_total FROM jobs ",
+        "WHERE network_id = $3 AND status = 'done' AND owner_network_id IS NULL ",
+        "AND (template, template_sha256) IN (SELECT * FROM unnest($1::text[], $2::text[])) ",
+        "ORDER BY random() LIMIT 1"
+    ))
+    .bind(&ids)
+    .bind(&hashes)
+    .bind(PUBLIC_NETWORK)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((job_id, template, version, sha256, units_total)) = job else {
+        return Err(AppError::NotFound);
+    };
+    let unit: Option<(Uuid, serde_json::Value, serde_json::Value)> = sqlx::query_as(concat!(
+        "SELECT id, params, output FROM units ",
+        "WHERE job_id = $1 AND status = 'done' AND output IS NOT NULL AND seq >= $2 ",
+        "ORDER BY seq LIMIT 1"
+    ))
+    .bind(job_id)
+    .bind(fastrand::i32(0..units_total.max(1)))
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((unit_id, params, output)) = unit else {
+        return Err(AppError::NotFound);
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(AuditSample {
+            job_id,
+            unit_id,
+            template,
+            version: version.max(0) as u32,
+            sha256,
+            params,
+            output,
         }),
     )
         .into_response())

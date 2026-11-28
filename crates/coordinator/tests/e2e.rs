@@ -3,8 +3,8 @@
 use coordinator::{Config, State};
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    CoordinatorMessage, DashboardEvent, JobStatus, JobSummary, PROTOCOL_VERSION, PlatformStats,
-    templates::pi,
+    AuditSample, CoordinatorMessage, DashboardEvent, JobStatus, JobSummary, PROTOCOL_VERSION,
+    PlatformStats, templates::pi,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -1207,6 +1207,50 @@ async fn a_network_sweep_is_trained_verified_and_ranked(db: PgPool) {
     );
     let accuracy = model["accuracy"].as_f64().unwrap();
     assert!(best.min <= accuracy && accuracy <= best.max);
+}
+
+/// Anyone can fetch an accepted unit of the public network and recompute it (spec 0021):
+/// the answer is the kernel's own, and a unit of a kernel the site no longer ships is not
+/// offered, because a visitor's browser could not reproduce it.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn an_accepted_unit_can_be_fetched_and_recomputed(db: PgPool) {
+    let addr = serve(db.clone(), unverified()).await;
+    let url = format!("http://{addr}/api/audit/sample");
+    assert_eq!(reqwest::get(&url).await.unwrap().status(), 404);
+
+    let job = create_pi_job(&addr, 6, 1024, 3).await;
+    for _ in 0..50 {
+        sim_worker::run(sim(&addr)).await.unwrap();
+        if get_job(&addr, job.id).await.status == JobStatus::Done {
+            break;
+        }
+    }
+    assert_eq!(get_job(&addr, job.id).await.status, JobStatus::Done);
+
+    let res = reqwest::get(&url).await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    let sample: AuditSample = res.json().await.unwrap();
+    assert_eq!(sample.job_id, job.id);
+    assert_eq!(sample.template, "pi");
+    assert_eq!(
+        Some(sample.sha256.clone()),
+        coordinator::templates::get("pi").unwrap().sha256.clone()
+    );
+    let params: pi::UnitParams = serde_json::from_value(sample.params).unwrap();
+    let accepted: pi::UnitOutput = serde_json::from_value(sample.output).unwrap();
+    let recomputed = kernels::pi::count_inside(kernels::pi::UnitParams {
+        seed: params.seed,
+        unit_index: params.unit_index,
+        samples: params.samples,
+    });
+    assert_eq!(accepted.inside, recomputed);
+
+    sqlx::query("UPDATE jobs SET template_sha256 = 'an older kernel'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(reqwest::get(&url).await.unwrap().status(), 404);
 }
 
 /// The home page's totals when no device is online: decided units and finished jobs of

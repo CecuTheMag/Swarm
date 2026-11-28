@@ -487,6 +487,23 @@ pub struct PlatformStats {
     pub devices: i64,
 }
 
+/// One accepted unit of the public network, handed to anyone who wants to recompute it
+/// themselves (spec 0021). Only templates whose answers agree to the last bit are offered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct AuditSample {
+    pub job_id: Uuid,
+    pub unit_id: Uuid,
+    pub template: String,
+    pub version: u32,
+    /// Hex SHA-256 of the kernel that computed it: the one the site ships today.
+    pub sha256: String,
+    pub params: Value,
+    /// The answer the coordinator accepted.
+    pub output: Value,
+}
+
 /// Error body returned by the REST API.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

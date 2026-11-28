@@ -400,6 +400,14 @@
 				>
 			</li>
 			<li>
+				<a href={resolve('/verify')}
+					><Icon name="check" size={20} /><span>Провери сам</span><Icon
+						name="chevron"
+						size={18}
+					/></a
+				>
+			</li>
+			<li>
 				<a href={resolve('/app')}
 					><Icon name="grid" size={20} /><span>Конзола</span><Icon name="chevron" size={18} /></a
 				>

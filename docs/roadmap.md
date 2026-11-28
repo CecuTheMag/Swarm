@@ -102,8 +102,9 @@ Scheduling:
 
 Trust:
 - Signed templates: Ed25519 manifests verified in the browser (today: hash pinning).
-- Verification audit trail per unit, and "check it yourself": a judge's device
-  recomputes a random verified unit.
+- ~~"Check it yourself"~~ — done (spec 0021): a visitor's device recomputes a random accepted
+  π or neural-network unit of the public network and compares it bit for bit. Next: a
+  verification audit trail per unit.
 
 Templates:
 - 2D Ising model temperature sweep (phase-transition plot).
