@@ -44,7 +44,7 @@ back = f"""
   </div>
   <div style="margin-top:auto;margin-bottom:6mm">{small2}</div>
   <div><div class="rule" style="margin-bottom:2.6mm"></div>
-  <p class="small">Числата са от измервания в документацията на проекта; 75 % е оценка по разписанието на кабинета.</p></div>
+  <p class="small">Числата са от измервания в документацията на проекта; 75 % е отчетеното свободно време, различно за всеки кабинет.</p></div>
 </div>
 """
 flap = f"""
@@ -74,7 +74,7 @@ Wm, Hm, small = mosaic(R=5.4, gap=0.45, radius=2, drop=(), seed=5, pre="in")
 idea = f"""
 <div class="in" style="left:8mm;width:85mm">
   <h2 style="margin-top:2mm;max-width:70mm">Всеки екран е клетка</h2>
-  <p class="lead" style="margin-top:4mm">Кабинетите стоят празни по-голямата част от седмицата – в нашия около три четвърти от времето по разписанието му (оценка). Всеки ученик носи графичен процесор в джоба си.</p>
+  <p class="lead" style="margin-top:4mm">Кабинетите стоят празни по-голямата част от седмицата – около три четвърти от времето, според кабинета. Всеки ученик носи графичен процесор в джоба си.</p>
   <p style="margin-top:3.5mm">Рояк ги събира в един общ изчислителен ресурс. Нужен е само браузър.</p>
   <div style="margin-top:7mm;display:grid;gap:2.4mm;justify-items:start">
     <div class="glass tag">{mini_cell()}Без инсталиране</div>

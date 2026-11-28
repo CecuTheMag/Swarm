@@ -51,7 +51,7 @@ green) if you want to show data entry; otherwise the 40-class example school is 
 
 | Min | Block | On the projector | Say |
 |---|---|---|---|
-| 0–2 | The problem | README's first screen | Labs idle about 75 % of the week by their timetable; every student has a GPU in their pocket; BOINC needs an install a school PC cannot have |
+| 0–2 | The problem | README's first screen | Labs idle about 75 % of the week, depending on the lab; every student has a GPU in their pocket; BOINC needs an install a school PC cannot have |
 | 2–3 | Join | „На живо“ with the QR code | "Please join." Count the honeycomb cells out loud as they appear |
 | 3–8 | Render and chaos | A render job's live view | The table below: the image fills in, a device switched off, a cheater caught |
 | 8–12 | A school's timetable | **Задачи** → „Разписание“ → „Примерно училище“, 40 classes → „Пусни“, then the job's timetable (or **Училища** → the school → „Търси разписание“) | "Each of your phones is searching this school's timetable right now. The coordinator checks every timetable you send, so a phone cannot lie about its score." Show the best timetable per class, move one hour by hand: the cost of the move shows before it is made. „Печат на паралелката“ |

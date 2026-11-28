@@ -287,7 +287,7 @@ setSection("Откриване");
   x.title("Мощта вече е в училището.\nСтои неизползвана.");
   PATCH.forEach((_, i) => x.hex(CELL(i), { cx: 0.95 + i * 0.633, cy: 6.22, r: 0.165, fill: C.idle, t: 0 }));
   const cols = [
-    ["~75 %", "от седмицата нашият компютърен кабинет стои свободен. Оценка по разписанието му."],
+    ["~75 %", "от седмицата училищният компютърен кабинет стои свободен. Различно за всеки кабинет."],
     ["0", "инсталации позволява училищният компютър. BOINC и Folding@home искат права на администратор."],
     ["Дни", "съставя заместник-директорът седмичното разписание — на ръка или с програма на един компютър."],
   ];
@@ -522,33 +522,36 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
 {
   const x = newSlide(L("blue"), { transition: { type: "morph", dur: 1200 } });
   x.eyebrow("МАЩАБ");
-  x.title("Осем устройства.\nСъщата задача 7,8 пъти по-бързо.");
-  const labels = ["1", "2", "4", "6", "8"];
+  x.title("Осем устройства.\nДо 7,8 пъти по-бързо.");
+  // Categories 1 to 8, with gaps spanned: the measured points sit at their true distances and the ideal line is straight.
+  const labels = ["1", "2", "3", "4", "5", "6", "7", "8"];
+  const at = (m) => labels.map((l) => (l in m ? m[l] : null));
   x.chart("curve", pres.ChartType.line, [
-    { name: "Идеално", labels, values: [1, 2, 4, 6, 8] },
-    { name: "π", labels, values: [1, 2.0, 3.95, 5.89, 7.82] },
-    { name: "Картина (проследяване на лъчи)", labels, values: [1, 1.98, 3.86, 5.81, 7.35] },
+    { name: "Идеално", labels, values: [1, 2, 3, 4, 5, 6, 7, 8] },
+    { name: "π", labels, values: at({ 1: 1, 2: 2.0, 4: 3.95, 6: 5.89, 8: 7.82 }) },
+    { name: "Картина", labels, values: at({ 1: 1, 2: 1.98, 4: 3.86, 6: 5.81, 8: 7.35 }) },
   ], {
-    x: 0.55, y: 2.3, w: 7.3, h: 4.2, chartColors: ["6A6A72", C.amber, C.blue], lineSize: 3, lineDash: ["dash", "solid", "solid"],
+    x: 0.55, y: 2.3, w: 7.3, h: 4.2, chartColors: ["6A6A72", C.amber, C.blue], lineSize: 3,
     lineDataSymbol: "circle", lineDataSymbolSize: 9,
+    displayBlanksAs: "span",
     catAxisLabelColor: C.muted, catAxisLabelFontSize: 13, catAxisLabelFontFace: F.h, catAxisTitle: "устройства", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12, catAxisTitleFontFace: F.h,
     valAxisLabelColor: C.muted, valAxisLabelFontSize: 12, valAxisLabelFontFace: F.h, valAxisMinVal: 0, valAxisMaxVal: 8, valAxisMajorUnit: 2, valAxisLabelFormatCode: '0"×"',
     valGridLine: { color: "26262B", size: 0.75 }, catGridLine: { style: "none" },
-    showLegend: true, legendPos: "t", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
+    showLegend: true, legendPos: "b", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
   });
-  x.text("cap", "Еднакви устройства, всяко на свое ядро на процесора; сървърът на други ядра. 3 повторения, разлика под 1 %.", { x: 0.75, y: 6.5, w: 7.0, h: 0.3, size: 11, color: C.faint });
+  x.text("cap", "Еднакви устройства, всяко на свое ядро; сървърът на други. 3 повторения, разлика под 1 %.", { x: 0.75, y: 6.52, w: 7.2, h: 0.3, size: 11, color: C.faint });
   const big = [
     ["7,8×", C.amber, "π на 8 устройства: 98 % от идеалното"],
-    ["7,4×", C.blue, "картина на 8 устройства: 92 %, плочките са с различна трудност"],
+    ["7,4×", C.blue, "картина на 8 устройства: 92 %; плочките са с различна трудност"],
   ];
   big.forEach(([n, color, l], i) => {
     const y = 2.25 + i * 1.45;
     x.text(`b${i}`, n, { x: 8.4, y, w: 4.2, h: 0.9, size: 58, font: F.l, color });
     x.text(`b${i}`, l, { x: 8.4, y: y + 0.98, w: 4.2, h: 0.45, size: 14.5, color: C.muted });
   });
-  x.shape("lab", pres.ShapeType.line, { x: 8.4, y: 5.25, w: 4.2, h: 0, line: { color: C.line, width: 1 } });
-  for (let i = 0; i < 13; i++) x.hex(PC(i), { cx: 8.5 + i * 0.25, cy: 5.55, r: 0.1, fill: C.blue, t: 10 });
-  x.text("lab", [{ text: "В кабинета: " , options: { bold: true, color: C.text } }, { text: "13 компютъра от 2011 г. изчисляват картина 1920×1080 с 2,1 млрд. светлинни пътя за 70 s, без разминаване.", options: { color: C.muted } }], { x: 8.4, y: 5.8, w: 4.2, h: 0.95, size: 13.5, lineSpacingMultiple: 1.05 });
+  x.shape("lab", pres.ShapeType.line, { x: 8.4, y: 5.4, w: 4.2, h: 0, line: { color: C.line, width: 1 } });
+  for (let i = 0; i < 13; i++) x.hex(PC(i), { cx: 8.5 + i * 0.25, cy: 5.7, r: 0.1, fill: C.blue, t: 10 });
+  x.text("lab", [{ text: "В кабинета: " , options: { bold: true, color: C.text } }, { text: "13 компютъра от 2011 г. изчисляват картина 1920×1080 с 2,1 млрд. светлинни пътя за 70 s, без разминаване.", options: { color: C.muted } }], { x: 8.4, y: 5.92, w: 4.2, h: 0.9, size: 13, lineSpacingMultiple: 1.0 });
   x.anim("auto", [
     { g: "curve", fx: "wipe", dur: 1400, delay: 300 },
     { g: "cap", fx: "fade", dur: 600, delay: 900 },
@@ -794,7 +797,7 @@ const RESERVE = [
     catAxisLabelColor: C.muted, catAxisLabelFontSize: 12, catAxisLabelFontFace: F.h, catAxisTitle: "брой търсения (по едно на устройство)", showCatAxisTitle: true, catAxisTitleColor: C.muted, catAxisTitleFontSize: 12,
     valAxisLabelColor: C.muted, valAxisLabelFontSize: 11, valAxisLabelFontFace: F.h, valAxisMinVal: 0, valAxisMaxVal: 175,
     valGridLine: { color: "26262B", size: 0.75 }, catGridLine: { style: "none" },
-    showLegend: true, legendPos: "t", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
+    showLegend: true, legendPos: "b", legendColor: C.text, legendFontSize: 13, legendFontFace: F.h,
     showTitle: true, title: "Най-добра цена (по-малко е по-добре), 2 милиона стъпки на търсене", titleColor: C.muted, titleFontSize: 12, titleFontFace: F.h,
   });
   x.text("side", "Всяко търсене е различно, а координаторът пази най-доброто. Цената брои меките правила (прозорци, желания); всички намерени разписания са валидни.", { x: 9.2, y: 2.5, w: 3.4, h: 2.4, size: 16, color: C.muted, lineSpacingMultiple: 1.1 });
@@ -988,7 +991,6 @@ const RESERVE = [
     ["Кривата на ускорението в кабинета", "измерена е с 8 еднакви виртуални устройства (7,8×); в кабинета предстои"],
     ["iPhone", "Safari с WebGPU на истински телефон"],
     ["Данни на истинско училище", "разписанието върху плана на заместник-директор и върху XHSTT"],
-    ["Свободното време на кабинета", "сега е оценка по разписанието; ще бъде измерено от самите компютри"],
   ];
   todo.forEach(([h, b], i) => {
     const y = 2.35 + i * 0.95;

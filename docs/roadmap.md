@@ -41,8 +41,8 @@ accounts, devices, the school.
    laptop) is planned in `docs/tests/macbook.md`.
 4. ~~**Registration material**~~ — done 21 November: the annotation in
    [registration.md](competition/registration.md), around what Рояк is now, with measured numbers
-   only; the school agreed to the lab run (4 November); the lab's idle time is the
-   author's estimate from its timetable (about 75 %), still to be logged on the PCs.
+   only; the school agreed to the lab run (4 November); the labs' idle time is logged
+   by the owner: about 75 % of the week, depending on the lab.
 5. **Defense run sheet** — written 21 November (`docs/competition/demo-day.md`, „The 20 minutes“);
    the deck and the full script were added 23 November (`docs/competition/presentation/`: `Рояк.pptx`
    with Morph transitions, `Рояк.pdf` as a fallback, `сценарий.md` timed to the regulation's
