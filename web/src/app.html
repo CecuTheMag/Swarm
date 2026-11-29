@@ -14,10 +14,15 @@
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-title" content="Рояк" />
-		<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="#f6f1e6" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0b0906" media="(prefers-color-scheme: dark)" />
 		<script nonce="%sveltekit.nonce%">
 			document.documentElement.classList.add('js');
+			// A theme picked in the header applies before the first paint (theme.svelte.ts).
+			try {
+				var t = localStorage.getItem('swarm-theme');
+				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+			} catch (e) {}
 		</script>
 		%sveltekit.head%
 	</head>

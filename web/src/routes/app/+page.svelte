@@ -5,6 +5,7 @@
 	import { account } from '#lib/account.svelte.ts';
 	import { networks } from '#lib/console/networks.svelte.ts';
 	import Icon from '#lib/ui/Icon.svelte';
+	import { spotlights } from '#lib/ui/interact.ts';
 	import type { NetworkView } from '#lib/protocol/NetworkView.ts';
 
 	let name = $state('');
@@ -43,9 +44,13 @@
 </header>
 
 {#if networks.list.length > 0}
-	<section class="nets">
+	<section class="nets" use:spotlights>
 		{#each networks.list as n (n.id)}
-			<a class="card net" href={resolve('/app/n/[id]', { id: n.id })} data-testid="network-tile">
+			<a
+				class="card spot net"
+				href={resolve('/app/n/[id]', { id: n.id })}
+				data-testid="network-tile"
+			>
 				<div class="net-top">
 					<span class="icon-tile"><Icon name={n.public ? 'globe' : 'chip'} size={20} /></span>
 					<span class="badge">{roleText[n.role]}</span>
@@ -120,23 +125,50 @@
 		gap: 6px;
 		flex-wrap: wrap;
 	}
+	.net {
+		overflow: hidden;
+	}
+	/* A faint comb in the corner of each network. */
+	.net::after {
+		opacity: 1 !important;
+		background: radial-gradient(
+			420px circle at var(--px, 120%) var(--py, -20%),
+			color-mix(in srgb, var(--brand) 9%, transparent),
+			transparent 65%
+		) !important;
+	}
 	.icon-tile {
 		display: inline-grid;
 		place-items: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 12px;
+		width: 42px;
+		height: 48.5px;
+		clip-path: var(--hex);
 		background: var(--brand-soft);
 		color: var(--brand-ink);
+		transition:
+			background-color var(--base) var(--ease),
+			color var(--base) var(--ease);
+	}
+	@media (hover: hover) {
+		.net:hover .icon-tile {
+			background: var(--brand);
+			color: var(--on-brand);
+		}
 	}
 	.online {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: rgb(118 118 128 / 0.4);
+		width: 9px;
+		height: 10.4px;
+		clip-path: var(--hex);
+		background: var(--border-strong);
 	}
 	.online.on {
 		background: var(--ok);
+	}
+	.create {
+		border-style: dashed;
+		border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+		background: transparent;
+		box-shadow: none;
 	}
 	.create h2 {
 		font-size: var(--text-lg);

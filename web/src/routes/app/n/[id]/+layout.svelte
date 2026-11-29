@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import Icon from '#lib/ui/Icon.svelte';
+	import { edgeFade } from '#lib/ui/interact.ts';
 	import { CurrentNetwork, can, provideNetwork } from '#lib/console/networks.svelte.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -78,7 +79,7 @@
 			</span>
 		</div>
 	</header>
-	<nav class="tabs" aria-label="Раздели на мрежата">
+	<nav class="tabs" aria-label="Раздели на мрежата" use:edgeFade>
 		{#each tabs as t (t.href)}
 			<a href={t.href} aria-current={current_(t.href) ? 'page' : undefined}>{t.label}</a>
 		{/each}
@@ -104,35 +105,58 @@
 		gap: var(--s-2);
 		flex-wrap: wrap;
 	}
+	.net-head h1 {
+		letter-spacing: -0.04em;
+	}
+	/* Sections: words on a hairline; the current one stands on a bar of honey. */
 	.tabs {
 		display: flex;
-		gap: 4px;
+		gap: 2px;
 		overflow-x: auto;
-		margin-bottom: var(--s-5);
-		padding: 4px;
-		border-radius: var(--pill);
-		background: rgb(118 118 128 / 0.12);
-		width: fit-content;
+		margin-bottom: var(--s-6);
+		border-bottom: 1px solid var(--border);
 		max-width: 100%;
 		scrollbar-width: none;
 	}
 	.tabs a {
+		position: relative;
 		flex: none;
-		padding: 8px 16px;
-		border-radius: var(--pill);
-		color: var(--text);
+		padding: 10px 11px 12px;
+		color: var(--muted);
 		text-decoration: none;
 		font-size: var(--text-sm);
-		font-weight: 500;
-		transition: background-color var(--base) var(--ease);
+		font-weight: 450;
+		transition: color var(--fast) var(--ease);
 	}
-	.tabs a:hover {
-		background: rgb(118 118 128 / 0.12);
+	.tabs a::after {
+		content: '';
+		position: absolute;
+		left: 8px;
+		right: 8px;
+		bottom: -1px;
+		height: 2px;
+		border-radius: 2px 2px 0 0;
+		background: var(--brand);
+		box-shadow: 0 0 12px var(--brand-glow);
+		transform: scaleX(0);
+		transition: transform var(--base) var(--ease);
+	}
+	@media (hover: hover) {
+		.tabs a:hover {
+			color: var(--text);
+		}
+		.tabs a:hover::after {
+			transform: scaleX(0.35);
+			opacity: 0.5;
+		}
 	}
 	.tabs a[aria-current='page'] {
-		background: var(--text);
-		color: var(--bg);
-		font-weight: 650;
+		color: var(--text);
+		font-weight: 560;
+	}
+	.tabs a[aria-current='page']::after {
+		transform: none;
+		opacity: 1;
 	}
 	.back {
 		display: none;
@@ -166,7 +190,7 @@
 			z-index: 10;
 			width: auto;
 			margin: 0 calc(-1 * var(--gutter)) var(--s-4);
-			padding: 6px var(--gutter);
+			padding: 2px var(--gutter) 0;
 			border-radius: 0;
 			background: color-mix(in srgb, var(--bg) 86%, transparent);
 			-webkit-backdrop-filter: blur(16px);

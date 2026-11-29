@@ -104,7 +104,11 @@
 							>
 								Одобри
 							</button>
-							<ConfirmButton label="Откажи" confirm="Сигурно?" onconfirm={() => remove(d.id)} />
+							<ConfirmButton
+								label="Откажи"
+								confirm="Сигурни ли сте?"
+								onconfirm={() => remove(d.id)}
+							/>
 						</div>
 					{/if}
 				</li>
@@ -221,7 +225,7 @@
 									</button>
 									<ConfirmButton
 										label="Премахни"
-										confirm="Премахни?"
+										confirm="Да се премахне ли?"
 										onconfirm={() => remove(d.id)}
 										testid="remove-device"
 									/>
@@ -252,14 +256,14 @@
 		margin-bottom: var(--s-3);
 	}
 	.acts,
+	/* A table cell, not a flex box: a flex cell stops stretching to the row's height and its
+	   hairline would sit above the others'. The buttons line up as inline boxes instead. */
 	.row-acts {
-		display: flex;
-		gap: var(--s-2);
-		align-items: center;
-		flex-wrap: wrap;
+		text-align: right;
+		white-space: nowrap;
 	}
-	.row-acts {
-		justify-content: flex-end;
+	.row-acts > :global(* + *) {
+		margin-left: var(--s-2);
 	}
 	.list {
 		list-style: none;
@@ -358,6 +362,13 @@
 			display: none;
 			flex-basis: 100%;
 			justify-content: flex-start;
+			align-items: center;
+			flex-wrap: wrap;
+			gap: var(--s-2);
+			white-space: normal;
+		}
+		td.row-acts > :global(* + *) {
+			margin-left: 0;
 		}
 		tr:has(td.check input:checked) td.row-acts {
 			display: flex;

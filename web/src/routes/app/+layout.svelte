@@ -71,7 +71,15 @@
 							<Icon name="shield" size={16} /> Администрация
 						</a>
 					{/if}
-					<span class="muted who">{account.me.name}<br /><small>{account.me.email}</small></span>
+					<span class="who">
+						<span class="avatar" aria-hidden="true"
+							>{account.me.name.slice(0, 1).toUpperCase()}</span
+						>
+						<span class="muted"
+							><span class="name">{account.me.name}</span><br /><small>{account.me.email}</small
+							></span
+						>
+					</span>
 					<button class="ghost sm" onclick={logout} data-testid="logout">Изход</button>
 				</div>
 			</aside>
@@ -97,54 +105,87 @@
 	}
 	.side {
 		position: sticky;
-		top: 88px;
+		top: 92px;
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-3);
-		padding: var(--s-4);
+		padding: var(--s-4) var(--s-3);
 		border-radius: var(--radius-lg);
+	}
+	.side-head {
+		padding: 0 10px;
 	}
 	.side-head .eyebrow {
 		margin: 0;
 	}
 	.nets {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 2px;
 	}
 	.nets a,
 	.me a {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 9px 10px;
-		border-radius: 10px;
-		color: var(--text);
+		min-width: 0;
+		padding: 10px 10px;
+		border-radius: 12px;
+		color: var(--muted);
 		text-decoration: none;
 		font-size: var(--text-sm);
-		font-weight: 500;
-		transition: background-color var(--fast) var(--ease);
+		font-weight: 450;
+		transition:
+			background-color var(--fast) var(--ease),
+			color var(--fast) var(--ease);
 	}
-	.nets a:hover,
-	.me a:hover {
-		background: rgb(118 118 128 / 0.1);
+	@media (hover: hover) {
+		.nets a:hover,
+		.me a:hover {
+			background: var(--fill);
+			color: var(--text);
+		}
 	}
 	.nets a[aria-current='page'],
 	.me a[aria-current='page'] {
-		background: rgb(118 118 128 / 0.16);
-		font-weight: 650;
+		background: var(--brand-soft);
+		color: var(--text);
+		font-weight: 560;
+	}
+	/* The current network: a honey bar at the edge. */
+	.nets a[aria-current='page']::before {
+		content: '';
+		position: absolute;
+		left: -12px;
+		top: 10px;
+		bottom: 10px;
+		width: 3px;
+		border-radius: 0 3px 3px 0;
+		background: var(--brand);
+		box-shadow: 0 0 10px var(--brand-glow);
 	}
 	.dot-wrap {
 		display: grid;
 		place-items: center;
-		width: 10px;
+		width: 12px;
+		flex: none;
 	}
 	.nets .dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: rgb(118 118 128 / 0.4);
+		width: 9px;
+		height: 10.4px;
+		border-radius: 0;
+		clip-path: var(--hex);
+		background: var(--border-strong);
 	}
 	.nets .dot.on {
 		background: var(--ok);
+		animation: alive 2.4s var(--ease-in-out) infinite;
+	}
+	@keyframes alive {
+		50% {
+			opacity: 0.45;
+		}
 	}
 	.net-name {
 		flex: 1;
@@ -154,27 +195,58 @@
 		white-space: nowrap;
 	}
 	.count {
+		flex: none;
+		min-width: 22px;
+		padding: 1px 7px;
+		border-radius: var(--pill);
+		background: var(--fill);
 		color: var(--muted);
+		text-align: center;
+		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
-		font-size: var(--text-xs);
+		font-size: 0.6875rem;
 	}
 	.new {
 		justify-self: start;
+		margin-left: 6px;
 	}
 	.me {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-2);
 		border-top: 1px solid var(--border);
 		padding-top: var(--s-3);
 		margin-top: var(--s-2);
 	}
 	.who {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
 		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
-		padding: 0 10px;
+		padding: 4px 10px;
+		line-height: 1.3;
+	}
+	.who .name {
+		color: var(--text);
+		font-weight: 560;
+	}
+	.avatar {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 34px;
+		height: 39.3px;
+		clip-path: var(--hex);
+		background: linear-gradient(170deg, var(--brand-strong), var(--brand-deep));
+		color: var(--on-brand);
+		font-weight: 700;
+		font-size: var(--text-sm);
 	}
 	.me button {
 		justify-self: start;
+		margin-left: 2px;
 	}
 	.content {
 		min-width: 0;
@@ -184,13 +256,13 @@
 		place-items: center;
 		min-height: 50vh;
 	}
+	/* Loading: a cell turning. */
 	.spinner {
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		border: 3px solid rgb(118 118 128 / 0.25);
-		border-top-color: var(--brand);
-		animation: turn 0.9s linear infinite;
+		width: 30px;
+		height: 34.6px;
+		clip-path: var(--hex);
+		background: conic-gradient(var(--brand) 0 25%, var(--fill-strong) 0);
+		animation: turn 1.1s linear infinite;
 	}
 	@keyframes turn {
 		to {

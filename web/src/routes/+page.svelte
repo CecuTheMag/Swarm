@@ -4,8 +4,11 @@
 	import { LiveDashboard } from '#lib/dashboard/live.svelte.ts';
 	import { caughtDevices, unitsPerSecond } from '#lib/dashboard/state.ts';
 	import LiveHive from '#lib/ui/LiveHive.svelte';
+	import Logo from '#lib/ui/Logo.svelte';
+	import Num from '#lib/ui/Num.svelte';
 	import Icon, { type IconName } from '#lib/ui/Icon.svelte';
 	import { reveal } from '#lib/ui/reveal.ts';
+	import { inview, magnetic, spotlights, tilt } from '#lib/ui/interact.ts';
 	import { rate as rateFormat, total } from '#lib/ui/format.ts';
 	import type { PlatformStats } from '#lib/protocol/PlatformStats.ts';
 
@@ -46,7 +49,6 @@
 	const caught = $derived(new Set(caughtDevices(live.state, live.now).map((c) => c.worker.id)));
 	const rate = $derived(unitsPerSecond(live.state, live.now));
 	const devicesText = (n: number) => (n === 1 ? '1 устройство' : `${n} устройства`);
-	const rateText = $derived(rate > 0 ? rateFormat(rate) : '—');
 	const quiet = $derived(devices === 0 && totals !== null && totals.units_decided > 0);
 	const statusText = $derived(
 		live.connected
@@ -56,11 +58,28 @@
 			: 'Свързване с мрежата…'
 	);
 
-	const proof = [
-		{ value: '1 000', label: 'устройства наведнъж в натоварващите тестове' },
-		{ value: '3 с', label: 'до хванат измамник на живо' },
-		{ value: '0', label: 'инсталации и лични данни' },
-		{ value: '1', label: 'докосване, за да се включите' }
+	// A clock on the instrument: the hive is live, and so is the panel.
+	let clock = $state('');
+	onMount(() => {
+		const tick = () =>
+			(clock = new Date().toLocaleTimeString('bg-BG', {
+				hour: '2-digit',
+				minute: '2-digit',
+				second: '2-digit'
+			}));
+		tick();
+		const id = setInterval(tick, 1000);
+		return () => clearInterval(id);
+	});
+
+	/** Thousands apart with a thin space, as the page always wrote „1 000“. */
+	const grouped = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+
+	const proof: { value: number; unit?: string; label: string }[] = [
+		{ value: 1000, label: 'устройства наведнъж в натоварващите тестове' },
+		{ value: 3, unit: 'с', label: 'до хванат измамник на живо' },
+		{ value: 0, label: 'инсталации и лични данни' },
+		{ value: 1, label: 'докосване, за да се включите' }
 	];
 
 	const steps: { icon: IconName; title: string; text: string }[] = [
@@ -81,24 +100,50 @@
 		}
 	];
 
-	const uses: { icon: IconName; title: string; text: string; soon?: boolean }[] = [
+	const uses: { kind: 'render' | 'pi' | 'nn'; title: string; text: string; soon?: boolean }[] = [
 		{
-			icon: 'image',
+			kind: 'render',
 			title: 'Реалистични изображения',
 			text: 'Проследяване на лъчи: всяко устройство изчислява парче от кадъра, а залата гледа как картината изплува.'
 		},
 		{
-			icon: 'atom',
+			kind: 'pi',
 			title: 'Научни симулации',
 			text: 'Метод Монте Карло с точен, повторим резултат — от числото π до физични модели.'
 		},
 		{
-			icon: 'chip',
+			kind: 'nn',
 			title: 'Обучение на невронни мрежи',
 			text: 'Търсене на най-добрите настройки за малки модели, по едно обучение на устройство.',
 			soon: true
 		}
 	];
+
+	// The Monte Carlo card: points from a fixed seed, and the estimate they really give.
+	function mulberry(seed: number) {
+		return () => {
+			seed |= 0;
+			seed = (seed + 0x6d2b79f5) | 0;
+			let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+	}
+	const rnd = mulberry(42);
+	const dots = Array.from({ length: 160 }, () => {
+		const x = rnd();
+		const y = rnd();
+		return { x, y, inside: x * x + y * y <= 1 };
+	});
+	const piEstimate = ((4 * dots.filter((d) => d.inside).length) / dots.length).toLocaleString(
+		'bg-BG',
+		{ minimumFractionDigits: 2, maximumFractionDigits: 2 }
+	);
+	// The render card: tiles of the frame, in the order a swarm happens to finish them.
+	const tiles = Array.from({ length: 40 }, (_, i) => ({
+		i,
+		at: Math.floor(mulberry(i + 7)() * 2400)
+	}));
 
 	const features: { icon: IconName; title: string; text: string }[] = [
 		{
@@ -109,7 +154,7 @@
 		{
 			icon: 'phone',
 			title: 'Устройства с един код',
-			text: 'Връзка или QR код. Може да изисквате одобрение за всяко ново устройство.'
+			text: 'Връзка или QR код. Можете да изисквате одобрение за всяко ново устройство.'
 		},
 		{
 			icon: 'pause',
@@ -129,9 +174,22 @@
 		{
 			icon: 'image',
 			title: 'На живо',
-			text: 'Всяко устройство и всяка задача в реално време, и изглед за голям екран.'
+			text: 'Всяко устройство и всяка задача в реално време и изглед за голям екран.'
 		}
 	];
+	let feature = $state(-1);
+	// The rosette: six cells round the mark, pointy-top, touching.
+	const R = 44;
+	const rosette = features.map((f, i) => {
+		const a = (Math.PI / 3) * i - Math.PI / 2 + Math.PI / 6;
+		const d = Math.sqrt(3) * R + 8;
+		return { ...f, x: Math.cos(a) * d, y: Math.sin(a) * d };
+	});
+	const hexD = (r: number) =>
+		Array.from({ length: 6 }, (_, k) => {
+			const a = (Math.PI / 3) * k + Math.PI / 6;
+			return `${k ? 'L' : 'M'}${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+		}).join(' ') + 'Z';
 
 	const safety: { icon: IconName; title: string; text: string }[] = [
 		{
@@ -165,14 +223,30 @@
 			text: 'Всичко е публично под лиценз GPL-3.0 — всеки може да провери как работи.'
 		}
 	];
+
+	// The school lab after the last bell: a day passing on a clock, desks waking at four.
+	let labHour = $state(13);
+	let labTimer: ReturnType<typeof setInterval> | undefined;
+	function runLab(on: boolean) {
+		clearInterval(labTimer);
+		if (!on) return;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			labHour = 20;
+			return;
+		}
+		labTimer = setInterval(() => (labHour = labHour >= 23 ? 13 : labHour + 1), 900);
+	}
+	onDestroy(() => clearInterval(labTimer));
+	const desks = Array.from({ length: 24 }, (_, i) => i);
+	const desksOn = $derived(labHour < 16 ? 0 : Math.min(24, (labHour - 15) * 4));
 </script>
 
 <svelte:head>
 	<title>Рояк — суперкомпютър от устройствата около нас</title>
 </svelte:head>
 
-<main class="home">
-	<!-- Hero -->
+<main class="home" use:spotlights>
+	<!-- ============ Hero ============ -->
 	<section class="hero">
 		<div class="hero-copy">
 			<span class="badge live tnum copy-status" data-testid="home-live">
@@ -180,22 +254,31 @@
 				{statusText}
 			</span>
 			<h1 class="display">
-				Суперкомпютър от устройствата <span class="accent">около нас</span>.
+				Суперкомпютър от устройствата <span class="serif honey-text accent">около нас</span>.
 			</h1>
 			<p class="lead">
 				Рояк събира свободната мощ на телефони и компютри направо в браузъра и я превръща в
 				изчисления за училища и учени. Включвате се с едно докосване — без инсталиране.
 			</p>
 			<div class="actions">
-				<a class="button lg" href={resolve('/worker')}>
+				<a class="button lg primary" href={resolve('/worker')} use:magnetic>
 					Включи това устройство <Icon name="arrow" size={18} />
 				</a>
 				<a class="button lg secondary" href="#organisations">За организации</a>
 			</div>
+			<p class="tech mono">
+				<span>WebGPU</span><i></i><span>WebAssembly</span><i></i><span>без инсталиране</span>
+			</p>
 		</div>
 
 		<figure class="hero-visual glass">
+			<div class="panel-head mono" aria-hidden="true">
+				<span><span class="rec"></span>Жива мрежа</span>
+				<span class="tnum">{clock}</span>
+			</div>
 			<div class="hive-wrap"><LiveHive {workers} {caught} /></div>
+			<span class="tick tl" aria-hidden="true"></span>
+			<span class="tick tr" aria-hidden="true"></span>
 			<!-- Phones: the status sits on the field itself (the copy's badge is hidden). -->
 			<span class="badge live tnum field-status">
 				<span class="dot pulse"></span>
@@ -219,37 +302,50 @@
 						<span class="muted">{devices === 1 ? 'устройство' : 'устройства'} на линия</span>
 					</div>
 					<div class="hero-stat">
-						<span class="num">{rateText}</span>
+						<span class="num">{rate > 0 ? rateFormat(rate) : '—'}</span>
 						<span class="muted">изчислени части в секунда</span>
 					</div>
 				{/if}
+				<ul class="legend mono" aria-label="Легенда">
+					<li><i class="k gpu"></i>видеокарта</li>
+					<li><i class="k cpu"></i>процесор</li>
+					<li><i class="k srv"></i>сървър</li>
+					<li><i class="k bad"></i>измамник</li>
+				</ul>
 			</figcaption>
 		</figure>
 	</section>
 
-	<!-- Proof -->
+	<!-- ============ Proof ============ -->
 	<section class="proof" aria-label="Измерено">
 		{#each proof as p, i (p.label)}
-			<div class="proof-item" use:reveal={i * 50}>
-				<span class="proof-value">{p.value}</span>
-				<span class="muted">{p.label}</span>
+			<div class="proof-item" use:reveal={i * 60}>
+				<span class="proof-value">
+					<Num value={p.value} format={grouped} />{#if p.unit}<small>{p.unit}</small>{/if}
+				</span>
+				<span class="proof-label">{p.label}</span>
 			</div>
 		{/each}
 	</section>
 
-	<!-- How -->
+	<!-- ============ How ============ -->
 	<section id="how" class="section">
 		<div class="section-head" use:reveal>
-			<h2>Три стъпки. Никакви настройки.</h2>
+			<span class="eyebrow">01 — Как работи</span>
+			<h2>Три стъпки. <span class="serif">Никакви</span> настройки.</h2>
 			<p class="muted">
 				Голямата задача се разделя на хиляди малки части. Всяко включено устройство взема по
 				няколко, изчислява ги и връща резултата.
 			</p>
 		</div>
-		<ol class="steps">
+		<ol class="steps" use:inview={{ once: true }}>
 			{#each steps as s, i (s.title)}
-				<li class="step" use:reveal={i * 70}>
-					<span class="step-no" aria-hidden="true">{i + 1}</span>
+				<li class="step" style:--i={i}>
+					<span class="node" aria-hidden="true">
+						<svg viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" /></svg>
+						<Icon name={s.icon} size={24} />
+					</span>
+					<span class="step-no mono" aria-hidden="true">0{i + 1}</span>
 					<h3>{s.title}</h3>
 					<p class="muted">{s.text}</p>
 				</li>
@@ -257,15 +353,62 @@
 		</ol>
 	</section>
 
-	<!-- Uses -->
+	<!-- ============ Uses ============ -->
 	<section class="section">
 		<div class="section-head" use:reveal>
-			<h2>Истинска работа, а не демонстрация.</h2>
+			<span class="eyebrow">02 — Приложения</span>
+			<h2>Истинска работа, а не <span class="serif">демонстрация</span>.</h2>
 		</div>
 		<div class="uses">
 			{#each uses as u, i (u.title)}
-				<article class="card use" use:reveal={i * 70}>
-					<Icon name={u.icon} size={22} />
+				<article class="card spot use" use:reveal={i * 80} use:inview>
+					<div class="art kind-{u.kind}" aria-hidden="true">
+						{#if u.kind === 'render'}
+							<div class="frame">
+								<div class="sphere"></div>
+								{#each tiles as t (t.i)}
+									<span class="tile" style:--d="{t.at}ms"></span>
+								{/each}
+							</div>
+						{:else if u.kind === 'pi'}
+							<svg viewBox="0 0 100 100" class="mc">
+								<rect x="0.5" y="0.5" width="99" height="99" class="sq" />
+								<path d="M0 100 A100 100 0 0 0 100 0" class="arc" transform="translate(0 0)" />
+								{#each dots as d, k (k)}
+									<circle
+										cx={d.x * 100}
+										cy={100 - d.y * 100}
+										r="1.5"
+										class:in={d.inside}
+										style:--d="{k * 14}ms"
+									/>
+								{/each}
+							</svg>
+							<span class="estimate mono">π ≈ {piEstimate}</span>
+						{:else}
+							<svg viewBox="0 0 120 80" class="nn">
+								{#each [20, 40, 60] as y1 (y1)}
+									{#each [12, 30, 50, 68] as y2 (y2)}
+										<line x1="14" {y1} x2="60" {y2} />
+									{/each}
+								{/each}
+								{#each [12, 30, 50, 68] as y1 (y1)}
+									{#each [28, 52] as y2 (y2)}
+										<line x1="60" {y1} x2="106" {y2} />
+									{/each}
+								{/each}
+								{#each [20, 40, 60] as y (y)}<circle cx="14" cy={y} r="5" />{/each}
+								{#each [12, 30, 50, 68] as y, k (y)}<circle
+										cx="60"
+										cy={y}
+										r="5"
+										class="hidden-unit"
+										style:--d="{k * 300}ms"
+									/>{/each}
+								{#each [28, 52] as y (y)}<circle cx="106" cy={y} r="5" class="out" />{/each}
+							</svg>
+						{/if}
+					</div>
 					<h3>
 						{u.title}
 						{#if u.soon}<span class="badge">скоро</span>{/if}
@@ -276,11 +419,15 @@
 		</div>
 	</section>
 
-	<!-- Safety -->
+	<!-- ============ Safety ============ -->
 	<section id="safety" class="section">
 		<div class="safety card" use:reveal>
+			<div class="safety-mark" aria-hidden="true">
+				<svg viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" /></svg>
+			</div>
 			<div class="section-head">
-				<h2>Вашето устройство остава ваше.</h2>
+				<span class="eyebrow">03 — Безопасност</span>
+				<h2>Вашето устройство остава <span class="serif honey-text">ваше</span>.</h2>
 				<p class="muted">
 					Рояк взема само толкова, колкото позволите, и спира в момента, в който поискате.
 				</p>
@@ -290,7 +437,7 @@
 					<li>
 						<details open={wide} ontoggle={keepOpen}>
 							<summary>
-								<Icon name={s.icon} size={20} />
+								<span class="hexicon"><Icon name={s.icon} size={18} /></span>
 								<h3>{s.title}</h3>
 								<span class="chev" aria-hidden="true"><Icon name="chevron" size={18} /></span>
 							</summary>
@@ -302,51 +449,89 @@
 		</div>
 	</section>
 
-	<!-- Trust -->
+	<!-- ============ Trust ============ -->
 	<section class="section split">
 		<div use:reveal>
-			<h2>Никой не може да подправи резултата.</h2>
+			<span class="eyebrow">04 — Проверка</span>
+			<h2>Никой не може да <span class="serif">подправи</span> резултата.</h2>
 			<p class="muted">
 				Всеки може да се включи — значи всеки може и да опита да мами. Затова всяка част се
 				изчислява от поне две независими устройства, понякога получават задачи с вече известен
 				отговор, а онези, които грешат, губят доверие и биват блокирани. Работата им се изчислява
 				наново.
 			</p>
+			<a class="more-link" href={resolve('/verify')}
+				>Проверете сами, на своето устройство <Icon name="arrow" size={16} /></a
+			>
 		</div>
-		<div class="card verdict" use:reveal={100}>
-			<div class="verdict-row">
+		<div class="card verdict" use:reveal={100} use:inview use:tilt={4}>
+			<div class="verdict-head mono" aria-hidden="true">
+				<span><i></i><i></i><i></i></span>
+				<span>кворум · част №4182</span>
+			</div>
+			<div class="verdict-row r1">
 				<span class="badge ok"><Icon name="check" size={14} /> съвпада</span>
 				<span>Телефон · Видеокарта</span>
+				<code class="hash">a3f9…e1</code>
 			</div>
-			<div class="verdict-row">
+			<div class="verdict-row r2">
 				<span class="badge ok"><Icon name="check" size={14} /> съвпада</span>
 				<span>Лаптоп · Процесор</span>
+				<code class="hash">a3f9…e1</code>
 			</div>
-			<div class="verdict-row caught">
+			<div class="verdict-row caught r3">
 				<span class="badge bad"><Icon name="close" size={14} /> блокиран</span>
 				<span>Измамник · 3 грешни резултата</span>
+				<code class="hash">07c2…9b</code>
 			</div>
 			<p class="muted small">Така изглежда проверката на живо по време на демонстрация.</p>
 		</div>
 	</section>
 
-	<!-- Organisations -->
+	<!-- ============ Organisations ============ -->
 	<section id="organisations" class="section">
 		<div class="section-head" use:reveal>
-			<h2>Вашата собствена мрежа от устройства.</h2>
+			<span class="eyebrow">05 — За организации</span>
+			<h2>Вашата собствена <span class="serif">мрежа</span> от устройства.</h2>
 			<p class="muted">
 				Училища, лаборатории и изследователски екипи създават своя мрежа, добавят устройства и ги
 				управляват от една конзола.
 			</p>
 		</div>
-		<ul class="features" use:reveal>
-			{#each features as f (f.title)}
-				<li>
-					<h3><Icon name={f.icon} size={18} /> {f.title}</h3>
-					<p class="muted">{f.text}</p>
-				</li>
-			{/each}
-		</ul>
+		<div class="org" use:reveal>
+			<svg class="rosette" viewBox="-150 -150 300 300" aria-hidden="true">
+				<g class="center">
+					<path d={hexD(R)} />
+					<g transform="translate(-20 -20)"><Logo size={40} /></g>
+				</g>
+				{#each rosette as c, i (c.title)}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<g
+						class="petal"
+						class:on={feature === i}
+						transform="translate({c.x.toFixed(1)} {c.y.toFixed(1)})"
+						style:--i={i}
+						onpointerenter={() => (feature = i)}
+						onpointerleave={() => (feature = -1)}
+					>
+						<path d={hexD(R)} />
+						<g transform="translate(-11 -11)"><Icon name={c.icon} size={22} /></g>
+					</g>
+				{/each}
+			</svg>
+			<ul class="features">
+				{#each features as f, i (f.title)}
+					<li
+						class:on={feature === i}
+						onpointerenter={() => (feature = i)}
+						onpointerleave={() => (feature = -1)}
+					>
+						<h3><Icon name={f.icon} size={18} /> {f.title}</h3>
+						<p class="muted">{f.text}</p>
+					</li>
+				{/each}
+			</ul>
+		</div>
 		<div class="org-cta" use:reveal>
 			<a class="button lg" href={resolve('/login')}
 				>Вход в конзолата <Icon name="arrow" size={18} /></a
@@ -355,30 +540,50 @@
 		</div>
 	</section>
 
-	<!-- Schools -->
+	<!-- ============ Schools ============ -->
 	<section class="section">
-		<div class="schools card" use:reveal>
-			<Icon name="school" size={26} />
-			<div>
+		<div class="schools card spot" use:reveal>
+			<div class="schools-copy">
+				<span class="eyebrow">06 — Училища</span>
 				<h2>Компютърният кабинет работи и след последния час.</h2>
 				<p class="muted">
 					Хиляди училищни компютри стоят изключени по-голямата част от денонощието. Рояк ги превръща
 					в обща изчислителна мрежа — без администраторски права и без да се инсталира нищо.
 				</p>
 			</div>
+			<div
+				class="lab"
+				aria-hidden="true"
+				use:inview={{ onenter: () => runLab(true), onleave: () => runLab(false) }}
+			>
+				<div class="lab-clock mono">
+					<span class="tnum">{String(labHour).padStart(2, '0')}:00</span>
+					<span class="lab-state">{labHour < 16 ? 'учебни часове' : 'кабинетът смята'}</span>
+				</div>
+				<div class="desks">
+					{#each desks as d (d)}
+						<span class="desk" class:on={d < desksOn} style:--d="{(d % 4) * 60}ms"></span>
+					{/each}
+				</div>
+			</div>
 		</div>
 	</section>
 
-	<!-- CTA -->
+	<!-- ============ CTA ============ -->
 	<section class="section">
 		<div class="cta" use:reveal>
-			<h2>Включете се сега.</h2>
+			<div class="cta-hex" aria-hidden="true">
+				<svg viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" /></svg>
+				<svg viewBox="0 0 64 64" class="h2"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" /></svg>
+			</div>
+			<h2>Включете се <span class="serif honey-text">сега</span>.</h2>
 			<p class="muted">Отнема секунда. Можете да спрете по всяко време.</p>
-			<a class="button lg" href={resolve('/worker')}>
+			<a class="button lg" href={resolve('/worker')} use:magnetic>
 				Включи това устройство <Icon name="arrow" size={18} />
 			</a>
 		</div>
 	</section>
+
 	<!-- Phones: what the footer holds elsewhere -->
 	<nav class="more" aria-label="Още">
 		<h2>Още</h2>
@@ -423,33 +628,62 @@
 <style>
 	.home {
 		padding-top: var(--s-5);
+		/* The turning hexagons behind the last call to action never widen the page. */
+		overflow-x: clip;
 	}
 
-	/* ---------- Hero ---------- */
+	/* ================= Hero ================= */
 	.hero {
 		display: grid;
 		gap: var(--s-7);
 		align-items: center;
-		grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
 		padding: var(--s-7) 0 var(--s-8);
+		min-height: min(78svh, 760px);
+	}
+	.hero-copy > * {
+		animation: rise var(--slower) var(--ease) both;
+	}
+	.hero-copy > :nth-child(2) {
+		animation-delay: 80ms;
+	}
+	.hero-copy > :nth-child(3) {
+		animation-delay: 160ms;
+	}
+	.hero-copy > :nth-child(4) {
+		animation-delay: 240ms;
+	}
+	.hero-copy > :nth-child(5) {
+		animation-delay: 320ms;
+	}
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(18px);
+			filter: blur(8px);
+		}
 	}
 	.hero-copy {
-		animation: enter var(--slow) var(--ease) both;
+		container-type: inline-size;
 	}
+	/* Sized to its column: „Суперкомпютър“ is about 9 em wide and must never break. */
 	.display {
-		font-size: var(--text-display);
-		line-height: 1.02;
-		letter-spacing: -0.04em;
-		margin: var(--s-4) 0 var(--s-5);
+		font-size: min(4.35rem, 10.4cqi);
+		line-height: 0.98;
+		letter-spacing: -0.045em;
+		font-weight: 650;
+		margin: var(--s-5) 0 var(--s-5);
 	}
 	.accent {
-		color: var(--grad-a);
+		font-weight: 520;
+		letter-spacing: -0.035em;
+		padding-right: 0.06em;
 	}
 	.lead {
 		font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3rem);
-		line-height: 1.5;
+		line-height: 1.55;
 		color: var(--muted);
-		max-width: 34em;
+		max-width: 33em;
 	}
 	.actions {
 		display: flex;
@@ -457,13 +691,95 @@
 		gap: var(--s-3);
 		margin-top: var(--s-6);
 	}
+	.tech {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin: var(--s-5) 0 0;
+		color: var(--faint);
+		font-size: 0.75rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.tech i {
+		width: 5.2px;
+		height: 6px;
+		clip-path: var(--hex);
+		background: var(--brand);
+		opacity: 0.7;
+	}
+
+	/* The instrument: a glass panel with corner marks, a live clock, and the hive. */
 	.hero-visual {
 		position: relative;
 		margin: 0;
-		aspect-ratio: 5 / 4;
+		aspect-ratio: 5 / 4.4;
 		border-radius: var(--radius-xl);
 		overflow: hidden;
-		animation: enter var(--slow) var(--ease) 80ms both;
+		animation: rise var(--slower) var(--ease) 140ms both;
+		background:
+			radial-gradient(
+				70% 60% at 50% 40%,
+				color-mix(in srgb, var(--brand) 7%, transparent),
+				transparent 70%
+			),
+			var(--glass);
+	}
+	.panel-head {
+		position: absolute;
+		z-index: 2;
+		top: 20px;
+		left: 34px;
+		right: 34px;
+		display: flex;
+		justify-content: space-between;
+		color: var(--faint);
+		font-size: 0.6875rem;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		pointer-events: none;
+	}
+	.panel-head > span:first-child {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--brand-ink);
+	}
+	.rec {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--bad);
+		box-shadow: 0 0 10px var(--bad);
+		animation: blink 1.6s steps(2, start) infinite;
+	}
+	@keyframes blink {
+		to {
+			opacity: 0.25;
+		}
+	}
+	.tick {
+		position: absolute;
+		z-index: 2;
+		width: 14px;
+		height: 14px;
+		border: 0 solid color-mix(in srgb, var(--brand) 60%, transparent);
+		pointer-events: none;
+	}
+	.tl {
+		top: 10px;
+		left: 10px;
+		border-top-width: 1.5px;
+		border-left-width: 1.5px;
+		border-top-left-radius: 6px;
+	}
+	.tr {
+		top: 10px;
+		right: 10px;
+		border-top-width: 1.5px;
+		border-right-width: 1.5px;
+		border-top-right-radius: 6px;
 	}
 	.hive-wrap {
 		position: absolute;
@@ -477,7 +793,7 @@
 		bottom: var(--s-4);
 		display: grid;
 		grid-template-columns: 1fr 1fr;
-		gap: var(--s-4);
+		gap: var(--s-3) var(--s-4);
 		padding: var(--s-4) var(--s-5);
 		border-radius: var(--radius);
 		background: var(--glass-strong);
@@ -485,6 +801,8 @@
 		box-shadow:
 			inset 0 1px 0 var(--glass-highlight),
 			var(--shadow-sm);
+		-webkit-backdrop-filter: blur(16px);
+		backdrop-filter: blur(16px);
 	}
 	.hero-stat {
 		display: grid;
@@ -493,57 +811,120 @@
 		font-size: var(--text-xs);
 	}
 	.num {
-		font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.25rem);
-		font-weight: 700;
-		letter-spacing: -0.03em;
+		font-family: var(--font-display);
+		font-size: clamp(1.7rem, 1.2rem + 1.5vw, 2.4rem);
+		font-weight: 600;
+		letter-spacing: -0.045em;
 		font-variant-numeric: tabular-nums;
 		line-height: 1.05;
+		font-variation-settings: 'SHRP' 60;
 	}
-	@keyframes enter {
-		from {
-			opacity: 0;
-			transform: translateY(12px);
-		}
+	.legend {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 16px;
+		margin: 0;
+		padding: var(--s-3) 0 0;
+		border-top: 1px solid var(--border);
+		list-style: none;
+		color: var(--faint);
+		font-size: 0.6875rem;
+		letter-spacing: 0.04em;
+	}
+	.legend li {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.k {
+		width: 9px;
+		height: 10.4px;
+		clip-path: var(--hex);
+	}
+	.k.gpu {
+		background: var(--brand);
+	}
+	.k.cpu {
+		background: color-mix(in srgb, var(--brand) 40%, transparent);
+	}
+	.k.srv {
+		background: color-mix(in srgb, var(--muted) 45%, transparent);
+	}
+	.k.bad {
+		background: var(--bad);
 	}
 
-	/* ---------- Proof ---------- */
+	/* ================= Proof ================= */
 	.proof {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: var(--s-5);
-		padding: var(--s-6) 0;
 		border-top: 1px solid var(--border);
 		border-bottom: 1px solid var(--border);
 	}
 	.proof-item {
+		position: relative;
 		display: grid;
 		align-content: start;
-		gap: 6px;
-		font-size: var(--text-sm);
+		gap: 8px;
+		padding: var(--s-6) var(--s-5);
 		line-height: 1.4;
 	}
+	.proof-item + .proof-item {
+		border-left: 1px solid var(--border);
+	}
+	.proof-item::before {
+		content: '';
+		position: absolute;
+		top: -5px;
+		left: var(--s-5);
+		width: 9px;
+		height: 10.4px;
+		clip-path: var(--hex);
+		background: var(--brand);
+	}
 	.proof-value {
-		font-size: var(--text-xl);
-		font-weight: 700;
-		letter-spacing: -0.03em;
-		line-height: 1.1;
+		font-family: var(--font-display);
+		font-size: clamp(2.25rem, 1.4rem + 2.4vw, 3.5rem);
+		font-weight: 600;
+		letter-spacing: -0.05em;
+		line-height: 1;
 		font-variant-numeric: tabular-nums;
+		font-variation-settings: 'SHRP' 60;
+	}
+	.proof-value small {
+		margin-left: 0.12em;
+		font-size: 0.5em;
+		color: var(--brand-ink);
+		letter-spacing: -0.02em;
+	}
+	.proof-label {
+		color: var(--muted);
+		font-size: var(--text-sm);
+		max-width: 22ch;
 	}
 
-	/* ---------- Sections ---------- */
+	/* ================= Sections ================= */
 	.section {
-		padding-top: var(--s-9);
+		padding-top: var(--s-10);
 	}
 	.section-head {
-		max-width: 640px;
-		margin-bottom: var(--s-6);
+		max-width: 680px;
+		margin-bottom: var(--s-7);
 	}
 	.section-head h2,
 	.split h2,
-	.cta h2 {
-		font-size: var(--text-2xl);
-		letter-spacing: -0.035em;
+	.cta h2,
+	.schools h2 {
+		font-size: clamp(2rem, 1.2rem + 3vw, 3.4rem);
+		letter-spacing: -0.045em;
+		line-height: 1.02;
 		margin-bottom: var(--s-4);
+	}
+	.section-head h2 .serif,
+	.split h2 .serif {
+		color: var(--brand-ink);
+		font-weight: 480;
 	}
 	.section-head p {
 		font-size: var(--text-lg);
@@ -551,35 +932,80 @@
 		margin: 0;
 	}
 
-	/* The three steps: a sequence on one rule, not three boxes. */
+	/* ---- Steps: three cells on a honey line that fills as it comes into view ---- */
 	.steps {
+		position: relative;
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: var(--s-6);
-		border-top: 1px solid var(--border-strong);
+	}
+	.steps::before,
+	.steps::after {
+		content: '';
+		position: absolute;
+		top: 32px;
+		left: 32px;
+		right: calc(33.3% - 32px);
+		height: 2px;
+		background: var(--border-strong);
+	}
+	.steps::after {
+		background: linear-gradient(90deg, var(--brand-deep), var(--brand), var(--brand-strong));
+		box-shadow: 0 0 14px var(--brand-glow);
+		transform-origin: left;
+		transform: scaleX(0);
+		transition: transform 1.6s var(--ease-in-out) 0.2s;
+	}
+	.steps:global(.inview)::after {
+		transform: scaleX(1);
 	}
 	.step {
 		position: relative;
-		padding-top: var(--s-6);
+		z-index: 1;
 	}
-	.step-no {
-		position: absolute;
-		top: -14px;
-		left: 0;
+	.node {
+		position: relative;
 		display: grid;
 		place-items: center;
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		background: var(--bg);
-		border: 1px solid var(--border-strong);
+		width: 64px;
+		height: 64px;
+		margin-bottom: var(--s-5);
+		color: var(--muted);
+		transition: color var(--slow) var(--ease) calc(0.3s + var(--i) * 0.55s);
+	}
+	.node svg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+	.node path {
+		fill: var(--bg-elevated);
+		stroke: var(--border-strong);
+		stroke-width: 1.5;
+		transition:
+			fill var(--slow) var(--ease) calc(0.3s + var(--i) * 0.55s),
+			stroke var(--slow) var(--ease) calc(0.3s + var(--i) * 0.55s);
+	}
+	.node > :global(svg:last-child) {
+		position: relative;
+	}
+	.steps:global(.inview) .node {
+		color: var(--on-brand);
+	}
+	.steps:global(.inview) .node path {
+		fill: var(--brand);
+		stroke: var(--brand-strong);
+	}
+	.step-no {
+		display: block;
+		margin-bottom: var(--s-2);
 		color: var(--brand-ink);
-		font-size: var(--text-xs);
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
+		font-size: 0.75rem;
+		letter-spacing: 0.1em;
 	}
 	.step h3 {
 		margin-bottom: var(--s-2);
@@ -589,6 +1015,7 @@
 		margin: 0;
 	}
 
+	/* ---- Uses: cards with a small working picture each ---- */
 	.uses {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -596,28 +1023,222 @@
 	}
 	.use {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		align-content: start;
 		gap: var(--s-2);
-		padding: var(--s-6) var(--s-5);
+		padding: var(--s-4) var(--s-4) var(--s-5);
+		overflow: hidden;
+		transition:
+			transform var(--slow) var(--ease),
+			box-shadow var(--slow) var(--ease);
 	}
-	.use > :global(svg),
-	.schools > :global(svg) {
-		color: var(--brand-ink);
-		margin-bottom: var(--s-3);
+	@media (hover: hover) {
+		.use:hover {
+			transform: translateY(-4px);
+			box-shadow:
+				inset 0 1px 0 var(--glass-highlight),
+				var(--shadow-lg);
+		}
+	}
+	.use h3,
+	.use p {
+		padding: 0 var(--s-2);
 	}
 	.use h3 {
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
 		flex-wrap: wrap;
-		margin: 0;
+		margin: var(--s-3) 0 0;
+	}
+	/* Full width in every card: a grid item with an aspect ratio would otherwise shrink to
+	   its content, and the headings below would no longer line up. */
+	.art {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 16 / 10;
+		border-radius: 14px;
+		overflow: hidden;
+		background:
+			radial-gradient(
+				80% 80% at 50% 30%,
+				color-mix(in srgb, var(--brand) 9%, transparent),
+				transparent
+			),
+			var(--surface-2);
+		border: 1px solid var(--border);
+		display: grid;
+		place-items: center;
+	}
+	/* Render: a sphere under tiles that clear in the order the swarm finishes them. */
+	.frame {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		grid-template-columns: repeat(8, 1fr);
+		grid-template-rows: repeat(5, 1fr);
+	}
+	.sphere {
+		position: absolute;
+		inset: 0;
+		background:
+			radial-gradient(
+				28% 44% at 38% 40%,
+				#fff6dc 0%,
+				#ffc14d 18%,
+				#e07b00 45%,
+				#5a2a00 75%,
+				transparent 77%
+			),
+			radial-gradient(60% 18% at 50% 88%, rgb(0 0 0 / 0.45), transparent 70%),
+			linear-gradient(180deg, #2a1d0e 0%, #3a2610 60%, #1c1309 61%, #120c06 100%);
+	}
+	.tile {
+		position: relative;
+		background: var(--surface-2);
+		border: 0.5px solid var(--border);
+		opacity: 1;
+	}
+	.use:global(.inview) .tile {
+		animation: clear 5.5s var(--ease) var(--d) infinite;
+	}
+	@keyframes clear {
+		0% {
+			opacity: 1;
+			background: var(--surface-2);
+		}
+		4% {
+			opacity: 1;
+			background: color-mix(in srgb, var(--brand) 60%, transparent);
+		}
+		12%,
+		78% {
+			opacity: 0;
+		}
+		92%,
+		100% {
+			opacity: 1;
+			background: var(--surface-2);
+		}
+	}
+	/* Monte Carlo: dots land; inside the quarter circle they are honey. */
+	/* The drawings sit in the frame's box, so their height is the frame's, not their own. */
+	.mc,
+	.nn {
+		position: absolute;
+		inset: 0;
+		margin: auto;
+	}
+	.mc {
+		height: 82%;
+		width: auto;
+		overflow: visible;
+	}
+	.mc .sq {
+		fill: none;
+		stroke: var(--border-strong);
+	}
+	.mc .arc {
+		fill: color-mix(in srgb, var(--brand) 7%, transparent);
+		stroke: var(--brand);
+		stroke-width: 0.8;
+	}
+	.mc circle {
+		fill: var(--faint);
+		opacity: 0;
+	}
+	.mc circle.in {
+		fill: var(--brand);
+	}
+	.use:global(.inview) .mc circle {
+		animation: land 6s var(--ease) var(--d) infinite;
+	}
+	@keyframes land {
+		0% {
+			opacity: 0;
+			transform: scale(2);
+		}
+		6%,
+		80% {
+			opacity: 0.9;
+			transform: none;
+		}
+		100% {
+			opacity: 0;
+		}
+	}
+	.mc circle {
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+	.estimate {
+		position: absolute;
+		right: 12px;
+		bottom: 10px;
+		padding: 3px 9px;
+		border-radius: var(--pill);
+		background: var(--glass-strong);
+		color: var(--brand-ink);
+		font-size: 0.75rem;
+	}
+	/* A small network: signals run along its edges. */
+	.nn {
+		width: 78%;
+		height: 82%;
+	}
+	.nn line {
+		stroke: var(--border-strong);
+		stroke-width: 0.8;
+		stroke-dasharray: 3 5;
+	}
+	.use:global(.inview) .nn line {
+		stroke: color-mix(in srgb, var(--brand) 45%, transparent);
+		animation: signal 1.4s linear infinite;
+	}
+	@keyframes signal {
+		to {
+			stroke-dashoffset: -16;
+		}
+	}
+	.nn circle {
+		fill: var(--bg-elevated);
+		stroke: var(--brand);
+		stroke-width: 1.4;
+	}
+	.nn .hidden-unit {
+		animation: fire 1.2s var(--ease) var(--d) infinite alternate;
+	}
+	.nn .out {
+		fill: var(--brand);
+	}
+	@keyframes fire {
+		to {
+			fill: var(--brand);
+		}
 	}
 
+	/* ---- Safety ---- */
 	.safety {
+		position: relative;
+		overflow: hidden;
 		padding: clamp(var(--s-5), 5vw, var(--s-8));
 		border-radius: var(--radius-xl);
 	}
+	.safety-mark {
+		position: absolute;
+		top: -60px;
+		right: -60px;
+		width: 340px;
+		opacity: 0.6;
+		pointer-events: none;
+	}
+	.safety-mark path {
+		fill: none;
+		stroke: color-mix(in srgb, var(--brand) 22%, transparent);
+		stroke-width: 0.5;
+	}
 	.safety-grid {
+		position: relative;
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -628,19 +1249,24 @@
 	.safety-grid summary {
 		display: flex;
 		gap: var(--s-3);
-		align-items: flex-start;
+		align-items: center;
 		list-style: none;
 	}
 	.safety-grid summary::-webkit-details-marker {
 		display: none;
 	}
-	.safety-grid summary > :global(svg) {
+	.hexicon {
 		flex: none;
-		margin-top: 2px;
+		display: grid;
+		place-items: center;
+		width: 38px;
+		height: 43.9px;
+		clip-path: var(--hex);
+		background: var(--brand-soft);
 		color: var(--brand-ink);
 	}
 	.safety-grid details > p {
-		padding-left: 32px;
+		padding-left: 50px;
 	}
 	.chev {
 		display: none;
@@ -658,8 +1284,8 @@
 	.safety-grid h3,
 	.features h3 {
 		font-size: var(--text-md);
-		letter-spacing: -0.01em;
-		margin-bottom: 4px;
+		letter-spacing: -0.015em;
+		margin: 0;
 	}
 	.safety-grid p,
 	.features p {
@@ -668,22 +1294,62 @@
 		line-height: 1.5;
 	}
 
+	/* ---- Trust: a verdict console that plays through ---- */
 	.split {
 		display: grid;
 		grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-		gap: var(--s-7);
+		gap: var(--s-8);
 		align-items: center;
 	}
 	.split p {
 		font-size: var(--text-lg);
 		line-height: 1.55;
 	}
+	.more-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: var(--s-2);
+		font-weight: 520;
+		text-decoration: none;
+	}
+	.more-link :global(svg) {
+		transition: transform var(--base) var(--ease);
+	}
+	@media (hover: hover) {
+		.more-link:hover :global(svg) {
+			transform: translateX(4px);
+		}
+	}
 	.verdict {
 		display: grid;
-		padding: var(--s-3) var(--s-5) var(--s-4);
+		padding: 0 var(--s-5) var(--s-4);
+		overflow: hidden;
+	}
+	.verdict-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin: 0 calc(-1 * var(--s-5));
+		padding: 12px var(--s-5);
+		border-bottom: 1px solid var(--border);
+		background: var(--fill);
+		color: var(--faint);
+		font-size: 0.6875rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.verdict-head i {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		margin-right: 5px;
+		border-radius: 50%;
+		background: var(--border-strong);
 	}
 	.verdict-row {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto 1fr auto;
 		align-items: center;
 		gap: var(--s-3);
 		padding: var(--s-4) 0;
@@ -691,8 +1357,49 @@
 		font-size: var(--text-sm);
 		font-weight: 500;
 	}
+	.hash {
+		color: var(--faint);
+		font-size: 0.75rem;
+	}
 	.verdict-row.caught {
 		color: var(--bad);
+	}
+	.verdict-row.caught .hash {
+		color: var(--bad);
+		text-decoration: line-through;
+	}
+	/* Played once each time it comes into view. */
+	:global(.js) .verdict .verdict-row {
+		opacity: 0;
+		transform: translateX(-10px);
+	}
+	.verdict:global(.inview) .verdict-row {
+		animation: row-in 600ms var(--ease) forwards;
+	}
+	.verdict:global(.inview) .r2 {
+		animation-delay: 500ms;
+	}
+	.verdict:global(.inview) .r3 {
+		animation:
+			row-in 600ms var(--ease) 1100ms forwards,
+			caught 520ms var(--ease) 1800ms;
+	}
+	@keyframes row-in {
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+	@keyframes caught {
+		20%,
+		60% {
+			transform: translateX(-5px);
+			background: var(--bad-soft);
+		}
+		40%,
+		80% {
+			transform: translateX(5px);
+		}
 	}
 	.verdict .small {
 		font-size: var(--text-xs);
@@ -700,23 +1407,85 @@
 		margin: var(--s-3) 0 0;
 	}
 
-	/* What an organisation gets: a list on hairlines. */
+	/* ---- Organisations: a rosette of cells and the list it stands for ---- */
+	.org {
+		display: grid;
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		gap: var(--s-7);
+		align-items: center;
+	}
+	.rosette {
+		width: 100%;
+		max-width: 420px;
+		justify-self: center;
+		overflow: visible;
+	}
+	.rosette path {
+		stroke-width: 1.2;
+		stroke-linejoin: round;
+	}
+	.center path {
+		fill: var(--surface-2);
+		stroke: color-mix(in srgb, var(--brand) 50%, transparent);
+	}
+	.petal {
+		color: var(--muted);
+		cursor: default;
+		transition: color var(--base) var(--ease);
+	}
+	.petal path {
+		fill: var(--bg-elevated);
+		stroke: var(--border-strong);
+		transition:
+			fill var(--base) var(--ease),
+			stroke var(--base) var(--ease),
+			transform var(--slow) var(--spring);
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+	.petal.on {
+		color: var(--on-brand);
+	}
+	.petal.on path {
+		fill: var(--brand);
+		stroke: var(--brand-strong);
+		transform: scale(1.08);
+		filter: drop-shadow(0 0 14px var(--brand-glow));
+	}
 	.features {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		column-gap: var(--s-6);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0 var(--s-5);
 	}
 	.features li {
-		padding: var(--s-5) 0;
+		position: relative;
+		padding: var(--s-4) 0 var(--s-4) var(--s-4);
 		border-top: 1px solid var(--border);
+		transition: background-color var(--base) var(--ease);
+	}
+	.features li::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: var(--s-4);
+		bottom: var(--s-4);
+		width: 2px;
+		border-radius: 2px;
+		background: var(--brand);
+		transform: scaleY(0);
+		transition: transform var(--base) var(--ease);
+	}
+	.features li.on::before {
+		transform: none;
 	}
 	.features h3 {
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
+		margin-bottom: 4px;
 	}
 	.features h3 :global(svg) {
 		flex: none;
@@ -728,56 +1497,173 @@
 		align-items: center;
 		gap: var(--s-4);
 		flex-wrap: wrap;
-		margin-top: var(--s-5);
+		margin-top: var(--s-6);
 	}
+
+	/* ---- Schools: the lab after the last bell ---- */
 	.schools {
-		display: flex;
-		gap: var(--s-5);
-		align-items: flex-start;
-		padding: clamp(var(--s-5), 5vw, var(--s-7));
+		display: grid;
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+		gap: var(--s-7);
+		align-items: center;
+		padding: clamp(var(--s-5), 5vw, var(--s-8));
 		border-radius: var(--radius-xl);
 	}
-	.schools > :global(svg) {
-		flex: none;
-		margin: 6px 0 0;
-	}
 	.schools h2 {
-		font-size: var(--text-xl);
+		font-size: clamp(1.75rem, 1.1rem + 2.2vw, 2.6rem);
 	}
 	.schools p {
 		margin: 0;
-		max-width: 60ch;
+		max-width: 56ch;
+	}
+	.lab {
+		display: grid;
+		gap: var(--s-4);
+		padding: var(--s-5);
+		border-radius: var(--radius-lg);
+		background: var(--surface-2);
+		border: 1px solid var(--border);
+	}
+	.lab-clock {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--s-3);
+	}
+	.lab-clock .tnum {
+		font-size: 2rem;
+		letter-spacing: -0.04em;
+		color: var(--text);
+	}
+	.lab-state {
+		font-size: 0.6875rem;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: var(--brand-ink);
+	}
+	/* Rows interlock like a comb: each row overlaps the one above by a quarter cell, and
+	   every other row is shifted half a cell. */
+	.desks {
+		display: grid;
+		grid-template-columns: repeat(8, 1fr);
+		gap: 0 6px;
+		padding-right: calc((100% - 42px) / 16 + 3px);
+	}
+	.desk {
+		aspect-ratio: 1 / 1.1547;
+		clip-path: var(--hex);
+		background: var(--fill-strong);
+		transition:
+			background-color var(--slow) var(--ease) var(--d),
+			box-shadow var(--slow) var(--ease);
+	}
+	.desk:nth-child(16n + 9),
+	.desk:nth-child(16n + 10),
+	.desk:nth-child(16n + 11),
+	.desk:nth-child(16n + 12),
+	.desk:nth-child(16n + 13),
+	.desk:nth-child(16n + 14),
+	.desk:nth-child(16n + 15),
+	.desk:nth-child(16n + 16) {
+		translate: calc(50% + 3px) 0;
+	}
+	.desk {
+		margin-bottom: calc(-28.87% + 5px);
+	}
+	.desk:nth-last-child(-n + 8) {
+		margin-bottom: 0;
+	}
+	.desk.on {
+		background: var(--brand);
 	}
 
+	/* ---- CTA ---- */
 	.cta {
+		position: relative;
+		isolation: isolate;
+		display: grid;
+		justify-items: center;
 		text-align: center;
-		padding: clamp(var(--s-6), 7vw, var(--s-9)) var(--s-5);
+		padding: clamp(var(--s-7), 9vw, var(--s-10)) var(--s-5);
+	}
+	.cta-hex {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		pointer-events: none;
+		z-index: -1;
+	}
+	.cta-hex svg {
+		position: absolute;
+		width: min(560px, 90vw);
+		height: auto;
+		animation: turn 60s linear infinite;
+	}
+	.cta-hex svg.h2 {
+		width: min(400px, 70vw);
+		animation-duration: 40s;
+		animation-direction: reverse;
+	}
+	.cta-hex path {
+		fill: none;
+		stroke: color-mix(in srgb, var(--brand) 22%, transparent);
+		stroke-width: 0.4;
+	}
+	.cta-hex::before {
+		content: '';
+		width: min(420px, 80vw);
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background: radial-gradient(
+			closest-side,
+			color-mix(in srgb, var(--brand) 16%, transparent),
+			transparent
+		);
+		filter: blur(10px);
+	}
+	@keyframes turn {
+		to {
+			rotate: 360deg;
+		}
 	}
 	.cta p {
 		font-size: var(--text-lg);
-		margin-bottom: var(--s-5);
+		margin-bottom: var(--s-6);
 	}
 
-	/* ---------- Narrow screens ---------- */
-	@media (max-width: 980px) {
+	/* ================= Narrow screens ================= */
+	@media (max-width: 1040px) {
 		.hero {
 			grid-template-columns: 1fr;
 			gap: var(--s-6);
 			padding-top: var(--s-5);
+			min-height: 0;
 		}
 		.hero-visual {
 			aspect-ratio: 4 / 3;
 		}
-		.split {
+		.split,
+		.org,
+		.schools {
 			grid-template-columns: 1fr;
-			gap: var(--s-5);
+			gap: var(--s-6);
 		}
-		.safety-grid,
-		.features {
+		.safety-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
+		.proof {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.proof-item:nth-child(3) {
+			border-left: 0;
+		}
+		.proof-item:nth-child(n + 3) {
+			border-top: 1px solid var(--border);
+		}
 	}
-	/* ---------- Phones: „Рояк в джоба“ (docs/design/design-system.md) ---------- */
+
+	/* ================= Phones: „Рояк в джоба“ (docs/design/design-system.md) ================= */
 	@media (max-width: 760px) {
 		.home {
 			padding-top: 0;
@@ -794,15 +1680,20 @@
 		.hero-visual {
 			order: -1;
 			aspect-ratio: auto;
-			height: min(56svh, 470px);
-			margin: 0 calc(-1 * var(--gutter));
+			height: min(60svh, 500px);
+			margin: calc(-1 * var(--s-6)) calc(-1 * var(--gutter)) 0;
+			padding-top: 60px;
 			border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 			border-top: 0;
 			border-left: 0;
 			border-right: 0;
 		}
+		.panel-head,
+		.tick {
+			display: none;
+		}
 		.hive-wrap {
-			mask-image: linear-gradient(#000 70%, transparent 100%);
+			mask-image: linear-gradient(transparent 4%, #000 22%, #000 70%, transparent 100%);
 		}
 		.copy-status {
 			display: none;
@@ -810,7 +1701,7 @@
 		.field-status {
 			display: inline-flex;
 			position: absolute;
-			top: var(--s-4);
+			top: 74px;
 			left: var(--gutter);
 			background: var(--glass-strong);
 			border: 1px solid var(--glass-border);
@@ -824,16 +1715,22 @@
 			padding: var(--s-4);
 			gap: var(--s-3);
 		}
+		.legend {
+			display: none;
+		}
 		.num {
 			font-size: 2.5rem;
 		}
 		.display {
-			font-size: 2.125rem;
-			margin: var(--s-3) 0 var(--s-3);
+			font-size: min(2.3rem, 10.4cqi);
+			margin: var(--s-2) 0 var(--s-3);
 		}
 		.lead {
 			font-size: var(--text-md);
 			margin: 0;
+		}
+		.tech {
+			display: none;
 		}
 		.actions {
 			margin-top: var(--s-5);
@@ -879,20 +1776,27 @@
 
 		.proof {
 			margin-top: var(--s-6);
-			padding-top: 0;
+			padding-top: 6px;
 			padding-bottom: var(--s-1);
 			border: 0;
 		}
-		.proof-item {
-			width: 9.5rem;
+		.proof-item,
+		.proof-item + .proof-item {
+			width: 10rem;
 			padding: var(--s-4);
 			border-radius: var(--radius);
 			background: var(--bg-elevated);
 			border: 1px solid var(--border);
 			font-size: var(--text-xs);
 		}
+		.proof-item::before {
+			left: var(--s-4);
+		}
 		.proof-value {
-			font-size: 1.75rem;
+			font-size: 2rem;
+		}
+		.proof-label {
+			font-size: var(--text-xs);
 		}
 
 		.section {
@@ -903,8 +1807,9 @@
 		}
 		.section-head h2,
 		.split h2,
-		.cta h2 {
-			font-size: 1.75rem;
+		.cta h2,
+		.schools h2 {
+			font-size: 1.85rem;
 			margin-bottom: var(--s-2);
 		}
 		.section-head p,
@@ -912,9 +1817,9 @@
 			font-size: var(--text-md);
 		}
 
-		.steps {
-			border: 0;
-			list-style: none;
+		.steps::before,
+		.steps::after {
+			display: none;
 		}
 		.step {
 			width: 80%;
@@ -924,25 +1829,22 @@
 			border: 1px solid var(--border);
 			box-shadow: var(--shadow-sm);
 		}
-		.step-no {
-			position: static;
-			width: 32px;
-			height: 32px;
-			margin-bottom: var(--s-6);
-			background: var(--brand);
-			border: 0;
-			color: var(--on-brand);
-			font-size: var(--text-sm);
+		.node {
+			width: 52px;
+			height: 52px;
+			margin-bottom: var(--s-4);
 		}
 		.uses .use {
-			width: 80%;
-			padding: var(--s-5);
+			width: 82%;
 		}
 
 		/* Safety: a grouped list; each promise opens on a tap. */
 		.safety {
 			padding: var(--s-5) 0 var(--s-2);
 			border-radius: var(--radius-lg);
+		}
+		.safety-mark {
+			display: none;
 		}
 		.safety .section-head {
 			padding: 0 var(--s-5);
@@ -954,22 +1856,21 @@
 			border-top: 1px solid var(--border);
 		}
 		.safety-grid summary {
-			align-items: center;
-			min-height: 56px;
-			padding: var(--s-3) var(--s-5);
+			min-height: 60px;
+			padding: var(--s-2) var(--s-5);
 			cursor: pointer;
 			-webkit-tap-highlight-color: transparent;
 			transition: background-color var(--fast) var(--ease);
 		}
 		.safety-grid summary:active {
-			background: rgb(118 118 128 / 0.1);
+			background: var(--fill);
 		}
-		.safety-grid summary > :global(svg) {
-			margin: 0;
+		.hexicon {
+			width: 32px;
+			height: 37px;
 		}
 		.safety-grid h3 {
 			flex: 1;
-			margin: 0;
 		}
 		.chev {
 			display: inline-flex;
@@ -980,14 +1881,22 @@
 			transform: rotate(90deg);
 		}
 		.safety-grid details > p {
-			padding: 0 var(--s-5) var(--s-4) calc(var(--s-5) + 32px);
+			padding: 0 var(--s-5) var(--s-4) calc(var(--s-5) + 44px);
 		}
 
 		.split {
-			grid-template-columns: 1fr;
 			gap: var(--s-4);
 		}
+		.verdict-row {
+			grid-template-columns: auto 1fr;
+		}
+		.hash {
+			display: none;
+		}
 
+		.rosette {
+			max-width: 260px;
+		}
 		/* What an organisation gets: an inset grouped list. */
 		.features {
 			display: block;
@@ -1001,20 +1910,19 @@
 		.features li:first-child {
 			border-top: 0;
 		}
+		.features li::before {
+			display: none;
+		}
 		.org-cta .button {
 			width: 100%;
 		}
 
 		.schools {
-			flex-direction: column;
-			gap: var(--s-2);
 			padding: var(--s-5);
-		}
-		.schools h2 {
-			font-size: var(--text-lg);
+			gap: var(--s-5);
 		}
 		.cta {
-			padding: var(--s-6) 0 0;
+			padding: var(--s-7) 0 var(--s-4);
 		}
 		.cta .button {
 			width: 100%;
@@ -1026,10 +1934,12 @@
 			padding-top: var(--s-7);
 		}
 		.more h2 {
-			font-size: var(--text-sm);
-			font-weight: 600;
-			letter-spacing: 0;
-			color: var(--muted);
+			font-family: var(--font-mono);
+			font-size: 0.75rem;
+			font-weight: 500;
+			letter-spacing: 0.12em;
+			text-transform: uppercase;
+			color: var(--faint);
 			margin: 0 0 var(--s-2) var(--s-4);
 		}
 		.rows {
@@ -1048,7 +1958,7 @@
 			display: flex;
 			align-items: center;
 			gap: var(--s-3);
-			min-height: 52px;
+			min-height: 54px;
 			padding: 0 var(--s-4);
 			color: var(--text);
 			text-decoration: none;
@@ -1056,7 +1966,7 @@
 			transition: background-color var(--fast) var(--ease);
 		}
 		.rows a:active {
-			background: rgb(118 118 128 / 0.1);
+			background: var(--fill);
 		}
 		.rows a > :global(svg:first-child) {
 			color: var(--brand-ink);
@@ -1073,9 +1983,13 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.hero-copy,
+		.hero-copy > *,
 		.hero-visual {
 			animation: none;
+		}
+		:global(.js) .verdict .verdict-row {
+			opacity: 1;
+			transform: none;
 		}
 	}
 </style>

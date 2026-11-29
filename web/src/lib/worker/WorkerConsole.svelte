@@ -71,6 +71,34 @@
 		session.setPause(pauseReason(conditions.hidden && !background, conditions.battery));
 	});
 
+	// ---- The reactor: honey rises one tenth per computed part; ten seal a cell. ----
+	const PER_CELL = 10;
+	const fill = $derived((session.unitsAccepted % PER_CELL) / PER_CELL);
+	const sealed = $derived(Math.floor(session.unitsAccepted / PER_CELL));
+	let reactor: HTMLDivElement | undefined = $state();
+	let lastUnits = 0;
+	let lastWave = 0;
+	let burst = $state(0);
+	// Finished parts send a wave of honey through the page's comb from the reactor: at most
+	// one every 2.5 s, or 0.8 s when a cell is sealed, so a fast device computing a part every
+	// few milliseconds does not keep the whole page repainting.
+	$effect(() => {
+		const n = session.unitsAccepted;
+		const sealedNow = Math.floor(n / PER_CELL) > Math.floor(lastUnits / PER_CELL);
+		const now = performance.now();
+		if (n > lastUnits && reactor && now - lastWave > (sealedNow ? 800 : 2500)) {
+			lastWave = now;
+			const r = reactor.getBoundingClientRect();
+			dispatchEvent(
+				new CustomEvent('swarm:pulse', {
+					detail: { x: r.left + r.width / 2, y: r.top + r.height / 2, strong: sealedNow }
+				})
+			);
+			burst++;
+		}
+		lastUnits = n;
+	});
+
 	const backendText: Record<Backend, string> = {
 		webgpu: 'Видеокарта',
 		wasm: 'Процесор',
@@ -168,17 +196,28 @@
 
 <main class="worker">
 	<section class="console card" class:active class:busy aria-labelledby="status-title">
-		<div class="ring-wrap">
-			<svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
-				<circle class="track" cx="60" cy="60" r="54" />
+		<div class="reactor" bind:this={reactor} style:--fill={fill}>
+			<!-- The cell's track, and six bees orbiting it while the device works. The orbit is
+			     its own layer and turns as a whole, so the compositor does it and a device that
+			     is computing spends no main-thread time on it. -->
+			<svg class="track" viewBox="0 0 120 120" aria-hidden="true">
+				<path d="M60 4l48.5 28v56L60 116 11.5 88V32z" />
+				<path class="inner" d="M60 14l39.8 23v46L60 106 20.2 83V37z" />
 			</svg>
-			<!-- Its own layer: the whole SVG turns, so the compositor does it and a device
-			     that is computing spends no main-thread time on it. -->
-			<svg class="ring turn" viewBox="0 0 120 120" aria-hidden="true">
-				<circle class="arc" cx="60" cy="60" r="54" pathLength="100" />
+			<svg class="orbit turn" viewBox="0 0 120 120" aria-hidden="true">
+				{#each [0, 1, 2, 3, 4, 5] as k (k)}
+					<path
+						class="bee"
+						style:--k={k}
+						transform="rotate({k * 60} 60 60)"
+						d="M60 -1.5l4.3 2.5v5L60 8.5 55.7 6V1z"
+					/>
+				{/each}
 			</svg>
+			{#key burst}<span class="burst" aria-hidden="true"></span>{/key}
 			{#if active}
 				<button class="power-btn stop" onclick={() => session.stop()}>
+					<span class="honey" aria-hidden="true"></span>
 					<Icon name="pause" size={30} />
 					<span>Спри</span>
 				</button>
@@ -280,6 +319,7 @@
 		<label class="consent">
 			<input
 				type="checkbox"
+				class="switch"
 				checked={community}
 				disabled={active}
 				data-testid="community"
@@ -288,7 +328,7 @@
 			<span>
 				<strong id="consent-label">Програми от общността</strong>
 				<span class="muted">
-					Изчислявай и програми на други хора, одобрени след преглед{active
+					Изчислявайте и програми на други хора, одобрени след преглед{active
 						? '. Спрете, за да промените'
 						: ''}. Никоя програма няма достъп до нищо извън паметта си: нито до мрежата, нито до
 					файловете ви. Програмите на мрежата, в която сте се включили, се изпълняват винаги.
@@ -343,6 +383,25 @@
 			</div>
 		</div>
 	</section>
+
+	{#if session.unitsAccepted > 0}
+		<section class="comb-tally card" aria-label="Запечатани клетки">
+			<div class="tally-head">
+				<span class="eyebrow">Вашата пита</span>
+				<span class="muted mono tnum">{sealed} × {PER_CELL} части</span>
+			</div>
+			<div class="cells" aria-hidden="true">
+				{#each Array.from({ length: Math.min(sealed, 48) }, (_, i) => i) as i (i)}
+					<span class="sealed" style:--i={i}></span>
+				{/each}
+				{#if sealed > 48}<span class="more mono tnum">+{sealed - 48}</span>{/if}
+				<span class="filling" style:--fill={fill}></span>
+			</div>
+			<p class="muted hint">
+				Всяка клетка се запечатва от {PER_CELL} изчислени части, приети от мрежата.
+			</p>
+		</section>
+	{/if}
 
 	<ul class="promises">
 		<li><Icon name="lock" size={18} /> Без лични данни и без профил</li>
@@ -401,121 +460,214 @@
 		gap: 4px;
 	}
 
-	/* ---------- The console: button, ring, status ---------- */
+	/* ---------- The console: the reactor cell and the status ---------- */
 	.console {
+		position: relative;
+		overflow: hidden;
 		display: grid;
 		justify-items: center;
 		gap: var(--s-5);
 		text-align: center;
 		padding: clamp(var(--s-6), 6vw, var(--s-8)) var(--s-5);
 		border-radius: var(--radius-xl);
+		background:
+			radial-gradient(
+				60% 50% at 50% 30%,
+				color-mix(in srgb, var(--brand) 9%, transparent),
+				transparent 70%
+			),
+			var(--bg-elevated);
 	}
-	.ring-wrap {
+	/* Working: the light under the cell breathes. */
+	.console.active::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: radial-gradient(
+			40% 36% at 50% 30%,
+			color-mix(in srgb, var(--brand) 16%, transparent),
+			transparent 70%
+		);
+		animation: breathe 3.2s var(--ease-in-out) infinite alternate;
+		pointer-events: none;
+	}
+	@keyframes breathe {
+		from {
+			opacity: 0.4;
+		}
+	}
+	.reactor {
 		position: relative;
-		width: clamp(200px, 52vw, 248px);
+		width: clamp(220px, 56vw, 270px);
 		aspect-ratio: 1;
 		display: grid;
 		place-items: center;
 	}
-	.ring {
+	.reactor > svg {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		transform: rotate(-90deg);
+		overflow: visible;
 	}
-	.track {
+	.track path {
 		fill: none;
-		stroke: rgb(118 118 128 / 0.14);
-		stroke-width: 4;
+		stroke: var(--border-strong);
+		stroke-width: 1;
+		stroke-linejoin: round;
 	}
-	.arc {
-		fill: none;
-		stroke: var(--brand);
-		stroke-width: 4;
-		stroke-linecap: round;
-		stroke-dasharray: 0 100;
-		transition: stroke-dasharray var(--slow) var(--ease);
+	.track .inner {
+		stroke: color-mix(in srgb, var(--brand) 22%, transparent);
+		stroke-dasharray: 2 4;
+	}
+	.active .track path:first-child {
+		stroke: color-mix(in srgb, var(--brand) 45%, transparent);
+	}
+	.bee {
+		fill: var(--brand);
+		filter: drop-shadow(0 0 4px var(--brand-glow));
 	}
 	.turn {
 		opacity: 0;
-		transition: opacity var(--base) var(--ease);
+		transition:
+			opacity var(--base) var(--ease),
+			scale var(--slow) var(--spring);
+		scale: 0.92;
 	}
 	.active .turn {
-		opacity: 1;
+		opacity: 0.55;
+		scale: 1;
 		will-change: transform;
 		/* One speed: changing a running animation's duration would jump the angle. Busy
-		   and waiting differ by the arc's length. */
-		animation: spin 1.8s linear infinite;
+		   and waiting differ by brightness. */
+		animation: spin 9s linear infinite;
 	}
-	.active .arc {
-		stroke-dasharray: 22 78;
-	}
-	.busy .arc {
-		stroke-dasharray: 36 64;
+	.busy .turn {
+		opacity: 1;
 	}
 	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	/* A finished part: a ring of honey leaves the cell. */
+	.burst {
+		position: absolute;
+		inset: 0;
+		margin: auto;
+		height: 72%;
+		width: 62.35%;
+		clip-path: var(--hex);
+		background: radial-gradient(
+			closest-side,
+			transparent 70%,
+			color-mix(in srgb, var(--brand) 55%, transparent)
+		);
+		opacity: 0;
+		pointer-events: none;
+		animation: burst 900ms var(--ease) both;
+	}
+	@keyframes burst {
 		from {
-			transform: rotate(-90deg);
+			opacity: 1;
+			transform: scale(0.9);
 		}
 		to {
-			transform: rotate(270deg);
+			opacity: 0;
+			transform: scale(1.35);
 		}
 	}
 
+	/* A regular hexagon (width = 0.866 × height), centred inside the dashed outline
+	   (which is 92 of the 120 units tall): the edges stay parallel all the way out. */
 	.power-btn {
 		position: relative;
-		width: 76%;
-		height: 76%;
-		border-radius: 50%;
+		height: 72%;
+		width: 62.35%;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 		flex-direction: column;
 		gap: 6px;
 		font-size: var(--text-lg);
-		font-weight: 700;
+		font-weight: 620;
 		letter-spacing: -0.02em;
 		white-space: normal;
+		box-shadow: none;
 		transition:
-			transform var(--base) var(--ease),
-			box-shadow var(--base) var(--ease),
-			background-color var(--base) var(--ease);
+			transform var(--slow) var(--spring),
+			background-color var(--base) var(--ease),
+			filter var(--base) var(--ease);
 	}
+	.power-btn > :global(*) {
+		position: relative;
+	}
+	/* Ready: a full cell of honey, lit from above, slowly glowing. */
 	.power-btn.start {
-		box-shadow:
-			inset 0 2px 0 rgb(255 255 255 / 0.45),
-			0 20px 50px -16px rgb(224 142 11 / 0.75);
+		background:
+			radial-gradient(90% 70% at 40% 15%, rgb(255 244 210 / 0.75), transparent 55%),
+			linear-gradient(170deg, var(--brand-strong), var(--brand) 45%, var(--brand-deep));
+		filter: drop-shadow(0 18px 30px var(--brand-glow));
+		animation: glow 3s var(--ease-in-out) infinite alternate;
 	}
-	/* A still halo: nothing on this page moves until the device is working. */
-	.power-btn.start::before {
-		content: '';
-		position: absolute;
-		inset: -10px;
-		border-radius: 50%;
-		background: radial-gradient(closest-side, rgb(245 165 36 / 0.28), transparent);
-		z-index: -1;
-		pointer-events: none;
+	@keyframes glow {
+		to {
+			filter: drop-shadow(0 18px 44px var(--brand-glow)) brightness(1.06);
+		}
 	}
 	@media (hover: hover) {
 		.power-btn.start:hover {
-			transform: scale(1.02);
+			transform: scale(1.04) rotate(-2deg);
 		}
 		.power-btn.stop:hover {
-			background: var(--bg-elevated);
 			color: var(--bad);
 		}
 	}
 	.power-btn:active,
 	.power-btn.start:active {
-		transform: scale(0.97);
+		transform: scale(0.95);
 		transition-duration: var(--press);
 	}
+	/* Working: a dark cell that fills with honey, a tenth per computed part. */
 	.power-btn.stop {
-		background: var(--glass-strong);
+		background: var(--surface-2);
 		color: var(--text);
-		border: 1px solid var(--border-strong);
-		box-shadow: var(--shadow);
+		overflow: hidden;
 	}
-	.power-btn:disabled::before {
-		opacity: 0;
+	.honey {
+		position: absolute !important;
+		inset: 0;
+		background: linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--brand-strong) 80%, transparent),
+			var(--brand-deep)
+		);
+		transform-origin: bottom;
+		transform: scaleY(calc(0.06 + var(--fill) * 0.94));
+		transition: transform var(--slower) var(--spring);
+		opacity: 0.55;
+	}
+	/* The surface of the honey: a gentle wave. */
+	.honey::before {
+		content: '';
+		position: absolute;
+		left: -50%;
+		right: -50%;
+		top: -6px;
+		height: 12px;
+		background: radial-gradient(12px 6px at 12px 6px, var(--brand-strong) 98%, transparent) 0 0 /
+			24px 12px repeat-x;
+		animation: wave 2.4s linear infinite;
+	}
+	@keyframes wave {
+		to {
+			transform: translateX(24px);
+		}
+	}
+	.power-btn:disabled {
+		animation: none;
+		filter: grayscale(0.6);
 	}
 
 	.state {
@@ -595,6 +747,79 @@
 		overflow-wrap: anywhere;
 	}
 
+	.stats .card {
+		position: relative;
+		overflow: hidden;
+	}
+	.stats .card::after {
+		content: '';
+		position: absolute;
+		right: -14px;
+		bottom: -18px;
+		width: 64px;
+		height: 74px;
+		clip-path: var(--hex);
+		background: var(--brand-soft);
+	}
+	.stats .label {
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+
+	/* ---------- The sealed cells ---------- */
+	.comb-tally {
+		display: grid;
+		gap: var(--s-3);
+	}
+	.tally-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--s-3);
+	}
+	.tally-head .eyebrow {
+		margin: 0;
+	}
+	.tally-head .mono {
+		font-size: var(--text-xs);
+	}
+	.cells {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.sealed,
+	.filling {
+		width: 22px;
+		height: 25.4px;
+		clip-path: var(--hex);
+	}
+	.sealed {
+		background: linear-gradient(170deg, var(--brand-strong), var(--brand-deep));
+		animation: seal 700ms var(--spring) both;
+	}
+	@keyframes seal {
+		from {
+			transform: scale(0.2) rotate(-60deg);
+			opacity: 0;
+		}
+	}
+	.more {
+		align-self: center;
+		padding: 0 6px;
+		font-size: var(--text-xs);
+		color: var(--brand-ink);
+	}
+	.filling {
+		background: linear-gradient(
+			to top,
+			var(--brand) calc(var(--fill) * 100%),
+			var(--fill-strong) 0
+		);
+	}
+
 	.promises {
 		list-style: none;
 		margin: var(--s-3) 0 0;
@@ -629,8 +854,11 @@
 			padding: var(--s-5) 0 var(--s-4);
 			gap: var(--s-4);
 		}
-		.ring-wrap {
-			width: min(68vw, 280px);
+		.console {
+			overflow: visible;
+		}
+		.reactor {
+			width: min(72vw, 290px);
 		}
 		.power-btn {
 			font-size: 1.375rem;
@@ -671,7 +899,7 @@
 		.consent {
 			justify-content: space-between;
 		}
-		.consent input {
+		.consent .switch {
 			order: 2;
 			appearance: none;
 			-webkit-appearance: none;
@@ -692,13 +920,20 @@
 				background-position var(--base) var(--ease);
 			box-shadow: none;
 		}
-		.consent input:checked {
-			background-color: var(--brand-strong);
+		/* A switch, not a box: no tick. */
+		.consent .switch::before {
+			display: none;
+		}
+		.consent .switch:checked {
+			background:
+				radial-gradient(circle at 15.5px 50%, #fff 12.5px, transparent 13.5px) no-repeat,
+				var(--brand-strong);
 			background-position:
 				20px 0,
 				0 0;
+			box-shadow: none;
 		}
-		.consent input:disabled {
+		.consent .switch:disabled {
 			opacity: 0.5;
 		}
 
@@ -711,6 +946,9 @@
 			order: 1;
 		}
 		.stats {
+			order: 2;
+		}
+		.comb-tally {
 			order: 2;
 		}
 		.worker > :global(.network) {

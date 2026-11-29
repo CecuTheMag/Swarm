@@ -8,13 +8,67 @@ components) and `web/src/lib/ui/` (logo, icons, motion); pages only lay these ou
 - **For people without a technical background.** One obvious action per screen, plain
   Bulgarian, the same word for the same thing everywhere („части“ for units of work,
   „устройство“ for any device, „Включи се“ to join, „Спри“ to stop).
-- **Quiet and confident.** Neutral surfaces, one brand colour (honey amber), large type,
-  generous space. No decoration that does not explain something.
-- **Glass with a purpose.** Frosted panels float over a soft ambient light and a faint
-  honeycomb; they fall back to solid surfaces where blur is missing or the user asks
-  for less transparency.
-- **Motion that settles.** Short, soft easing; nothing bounces. All of it stops for
+- **A hive, at night.** Warm propolis black (or beeswax paper in the light theme), one
+  brand colour — honey — and the hexagon as the only shape motif: cells, marks, dots,
+  status, the loading spinner. Large editorial type.
+- **Alive, never busy.** The page reacts to the visitor (light under the pointer, waves,
+  sparks) and shows real activity as it happens; nothing invents activity, and nothing
+  costs frames while nothing changes.
+- **Glass with a purpose.** Frosted panels only where something floats over moving
+  content; solid surfaces where blur is missing or the user asks for less transparency.
+- **Motion that settles.** Ease-outs for arrivals; a gentle spring only for small
+  playful objects (the mark, the tab bar's light, a sealed cell). All of it stops for
   `prefers-reduced-motion`.
+
+## Redesign „Нощен кошер“ (2026-11-29)
+
+Supersedes, where they conflict, the brief of 2026-11-23 below („no gradient text“,
+„no springs“, „kickers removed“, Inter, system-only theme).
+
+**Themes.** Every colour token is a `light-dark()` pair; `:root` follows the system,
+`[data-theme]` on `<html>` (the header's switch, stored as `swarm-theme` and applied by
+`app.html` before the first paint) forces one, `.theme-dark` forces dark for the
+projector. Canvas code resolves tokens through a probe element (`resolveColor` in
+`#lib/ui/theme.svelte.ts`) because `getPropertyValue` returns the unresolved pair.
+
+**Type.** Geologica Variable for headings and interface (`SHRP` 60–100 gives
+hexagon-cut terminals; with `lang="bg"` it uses Bulgarian letterforms), Literata italic
+for one accent word per heading (`.serif`, sometimes `.honey-text`), JetBrains Mono
+for labels, kickers (`.eyebrow`: numbered „01 — …“ on the home page), table heads and
+instrument readouts. The hero title is sized to its column (`min(4.35rem, 10.4cqi)`)
+so „Суперкомпютър“ never breaks.
+
+**Shell.** `HiveBackdrop` (CSS only: comb hairlines, a lantern and honey-lit comb under
+the mouse, a slow drift on touch screens, scroll parallax, grain; a click on empty page
+or a `swarm:pulse` event sends a wave). Header: glass pill that tightens on scroll, a
+pill gliding under the hovered link, a honey thread showing scroll progress (scroll-
+driven animation where supported), the theme switch. Footer: statement, columns,
+giant outlined wordmark. Phone tab bar: a pool of light gliding to the current tab, a
+patrolling honey ring around the raised cell, light haptics on Android.
+
+**Home.** Instrument panel around the live field (corner marks, live clock, legend);
+the coordinator is the queen cell in the middle and each returned result flies to it
+as a spark; hover names the device kind and its parts, a click sends a wave. Rolling
+counters (`Num.svelte`), a honey line through the steps, a small working picture per
+use (the π card shows the estimate its own seeded points give), a verdict log that
+plays when seen, a rosette of the organisation features, the lab clock for schools.
+
+**Worker.** The control is a hexagon cell. Working, it fills with honey one tenth per
+accepted part; ten seal a cell in „Вашата пита“. Waves from the cell are throttled
+(2.5 s, 0.8 s for a sealed cell) so a fast device does not keep the page repainting.
+The orbit of six bees turns as one compositor layer at one speed.
+
+**Secrets** (`#lib/ui/secrets.svelte.ts`, `Bees.svelte`, `Toasts.svelte`): six hidden
+delights, none of which changes what the site does — the Konami code, typed „bzz“/
+„жжж“/„рояк“/„swarm“, seven taps on the mark, the honeyed cell in the footer's comb, any
+404 page, holding the footer wordmark or the tab bar's cell. Progress is kept per
+browser; all six make the mark glow. Keys are ignored inside fields.
+
+**Motion rules now.** Continuous animation only on `transform`, `opacity` or a
+registered custom property, and only where it shows something live or is small and
+decorative (the shimmer across the hive, the ring in the tab bar); the canvases (hive,
+bees) draw only while something changes. Reduced motion: no backdrop drift or waves,
+no sparks, no shimmer, no bees, counters show their value at once.
 
 ## Refinement brief (2026-11-23)
 
@@ -136,11 +190,12 @@ inside themselves).
 | Neutrals | `--bg`, `--bg-elevated`, `--text`, `--muted`, `--faint`, `--border`, `--border-strong` | `--faint` is the smallest allowed contrast for text (≥ 4.5:1) |
 | Glass | `--glass`, `--glass-strong`, `--glass-border`, `--glass-highlight`, `--glass-blur` | |
 | Semantic | `--ok`, `--bad`, `--info` and their `-soft` fills, `--on-bad` | |
-| Type | `--font` (Inter Variable, self-hosted, Cyrillic), `--text-xs` … `--text-display` | Body 17 px; headings tight (−0.025 em), display −0.04 em at most; `.tnum` for counters |
+| Type | `--font` (Geologica Variable), `--font-serif` (Literata italic), `--font-mono` (JetBrains Mono), `--text-xs` … `--text-display` | Self-hosted, Cyrillic. Body 17 px; display up to −0.045 em; `.tnum` for counters |
 | Space | `--s-1` … `--s-10` (4 px steps), `--gutter`, `--page` | |
-| Shape | `--radius-sm` 10, `--radius` 16, `--radius-lg` 24, `--radius-xl` 32, `--pill` | |
+| Shape | `--radius-sm` 10, `--radius` 16, `--radius-lg` 22, `--radius-xl` 30, `--pill`, `--hex` (clip path) | |
+| Comb | `--comb-line`, `--comb-lit`, `--brand-glow`, `--brand-deep`, `--fill`, `--fill-strong`, `--surface-2` | Backdrop lines, lit cells, glows, neutral fills |
 | Depth | `--shadow-sm`, `--shadow`, `--shadow-lg` | |
-| Motion | `--ease`, `--ease-in-out`; `--press` 120, `--fast` 160, `--base` 280, `--slow` 560, `--slower` 900 ms | `--press` is for press feedback |
+| Motion | `--ease`, `--ease-in-out`, `--spring`; `--press` 120, `--fast` 160, `--base` 280, `--slow` 560, `--slower` 900 ms | `--press` is for press feedback; `--spring` only for small playful objects |
 
 ### Value changes (2026-11-23)
 
@@ -157,7 +212,8 @@ inside themselves).
 | Live dot pulse | animated `box-shadow` | `::after` ring, `transform` + `opacity` | Runs on the compositor |
 | Device kinds (projector, network card) | amber, blue `#4f9be8`, violet `#9b8fe0` | amber solid, amber light with amber edge, neutral | One brand colour; hues are for status |
 
-Light and dark follow the system; `.theme-dark` forces dark (the projector page).
+Light and dark follow the system unless the visitor picks one in the header;
+`.theme-dark` forces dark (the projector page).
 
 ## Components
 
@@ -166,13 +222,14 @@ Light and dark follow the system; `.theme-dark` forces dark (the projector page)
 | `button`, `.button` | default (amber), `.secondary` (glass), `.ghost`, `.danger`; `.sm`, `.lg` | hover, press (scale 0.97), focus ring, disabled; ≥ 44 px tall on touch screens |
 | `.segmented` | — | selected item (`aria-pressed`/`aria-checked`) is a dark pill, ≥ 3:1 against the track |
 | `.glass` | — | frosted layer, only over moving content (header, phone menu, home hero) |
-| `.card` | — | solid surface with hairline border and small shadow; padded |
+| `.card` | `.spot` | solid surface with hairline border and small shadow; padded. `.spot` (with `use:spotlights` on a parent): a honey border and glow follow the pointer |
 | `input`, `select`, `label` | — | 16 px text (no zoom on iPhone), `--brand-ink` focus edge with amber halo; labels wrap their field |
 | `.notice` | info, `.warn`, `.bad`, `.ok` | icon + one sentence: what happened and what happens next |
 | `.badge` | `.live`, `.ok`, `.bad` | with `.dot` (`.pulse` for live) |
 | `.stat` | — | `.value` + `.label` |
 | `.progress` | — | eases to its new width |
-| `.eyebrow`, `.page-head` | — | label for a value or a group (console); not a kicker above a heading; page title and lead |
+| `.eyebrow`, `.page-head` | — | mono label with a hexagon before it; page title and lead |
+| `.mono`, `.serif`, `.honey-text` | — | instrument text; one accent word per heading; honey running through an accent word |
 
 ## Motion
 
