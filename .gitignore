@@ -36,5 +36,6 @@ playwright-report/
 # Presentation build (docs/competition/presentation/src: npm run build)
 /docs/competition/presentation/build/
 
-# Office lock files
+# Office and LibreOffice lock files (they hold the user's and the machine's name)
 ~$*
+.~lock.*#
