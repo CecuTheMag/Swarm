@@ -115,7 +115,7 @@ test('a program that never returns leaves the device usable and stops when asked
 	await device.getByRole('button', { name: 'Спри' }).click();
 	await expect(job).toHaveAttribute('data-status', 'running');
 	await job.getByTestId('stop-job').click();
-	await page.getByRole('button', { name: 'Спри задачата?' }).click();
+	await page.getByRole('button', { name: 'Да се спре ли задачата?' }).click();
 	await expect(job).toHaveAttribute('data-status', 'failed');
 	await device.context().close();
 	await deleteNetwork(page, url);

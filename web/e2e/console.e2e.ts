@@ -62,8 +62,8 @@ test('a client creates a network, adds a device by its link and operates it', as
 	await page.goto(`${networkUrl}/jobs`);
 	await page.getByRole('button', { name: 'Числото π' }).click();
 	await page.getByText('Подробни настройки').click();
-	await page.getByLabel('Единици').fill('4');
-	await page.getByLabel('Проби на единица').fill('65536');
+	await page.getByLabel('Части', { exact: true }).fill('4');
+	await page.getByLabel('Проби на част').fill('65536');
 	await page.getByTestId('start-job').click();
 	await expect(page.getByTestId('job').first()).toHaveAttribute('data-status', 'done', {
 		timeout: 45_000

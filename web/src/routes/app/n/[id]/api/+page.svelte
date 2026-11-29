@@ -97,7 +97,11 @@
 								: 'неползван'}
 						</span>
 					</div>
-					<ConfirmButton label="Отмени" confirm="Отмени ключа?" onconfirm={() => revoke(k.id)} />
+					<ConfirmButton
+						label="Отмени"
+						confirm="Да се отмени ли ключът?"
+						onconfirm={() => revoke(k.id)}
+					/>
 				</li>
 			{/each}
 		</ul>

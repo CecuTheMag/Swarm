@@ -62,7 +62,7 @@
 	const pct = (a: number) => `${(a * 100).toFixed(1)} %`;
 	const shape = (r: NnRow) =>
 		r.layers === 1
-			? `1 скрит слой със ${r.hidden} неврона`
+			? `1 скрит слой от ${r.hidden} неврона`
 			: `${r.layers} скрити слоя по ${r.hidden} неврона`;
 	const statusText: Record<string, string> = {
 		queued: 'чака устройства',
@@ -123,7 +123,7 @@
 				>
 			{/if}
 			{#if admin && running}
-				<ConfirmButton label="Спри" confirm="Спри търсенето?" onconfirm={stop} />
+				<ConfirmButton label="Спри" confirm="Да се спре ли търсенето?" onconfirm={stop} />
 			{/if}
 		</div>
 	</section>

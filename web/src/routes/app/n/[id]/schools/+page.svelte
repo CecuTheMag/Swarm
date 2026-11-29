@@ -124,7 +124,7 @@
 					{#if admin}
 						<ConfirmButton
 							label="Изтрий"
-							confirm="Изтрий завинаги?"
+							confirm="Да се изтрие ли завинаги?"
 							testid="delete-school"
 							onconfirm={() => remove(s)}
 						/>

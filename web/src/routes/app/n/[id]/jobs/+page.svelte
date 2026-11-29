@@ -544,8 +544,8 @@
 				<p class="muted">
 					Езиков модел отговаря на много въпроси наведнъж. Всеки компютър с видеокарта пуска целия
 					модел в браузъра и отговаря на част от тях: нищо не излиза извън устройствата и сървъра.
-					Телефоните и таблетите не участват в тези задачи: моделите са стотици MB и те смятат
-					другите видове.
+					Телефоните и таблетите не участват в тези задачи: моделите са стотици MB, затова те
+					изчисляват другите видове задачи.
 				</p>
 				<div class="fields">
 					<label
@@ -736,9 +736,9 @@
 							/></label
 						>
 					{:else if template === 'pi'}
-						<label>Единици <input type="number" min="1" max="10000" bind:value={units} /></label>
+						<label>Части <input type="number" min="1" max="10000" bind:value={units} /></label>
 						<label
-							>Проби на единица <input
+							>Проби на част <input
 								type="number"
 								min="1"
 								max="1073741824"
@@ -852,7 +852,7 @@
 					{#if admin && (job.status === 'queued' || job.status === 'running')}
 						<ConfirmButton
 							label="Спри"
-							confirm="Спри задачата?"
+							confirm="Да се спре ли задачата?"
 							onconfirm={() => stop(job.id)}
 							testid="stop-job"
 						/>
@@ -867,7 +867,7 @@
 							{#if admin}
 								<ConfirmButton
 									label="Приеми без втора проверка"
-									confirm="Приемам резултатите?"
+									confirm="Да се приемат ли резултатите?"
 									onconfirm={() => acceptUnchecked(job.id)}
 									testid="accept-unchecked"
 								/>

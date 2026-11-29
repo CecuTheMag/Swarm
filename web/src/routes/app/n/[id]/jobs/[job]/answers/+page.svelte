@@ -116,7 +116,7 @@
 				<button class="secondary" onclick={text}>Изтегли като текст</button>
 			{/if}
 			{#if admin && running}
-				<ConfirmButton label="Спри" confirm="Спри задачата?" onconfirm={stop} />
+				<ConfirmButton label="Спри" confirm="Да се спре ли задачата?" onconfirm={stop} />
 			{/if}
 		</div>
 		{#if job.error && job.error !== 'cancelled'}<p class="notice bad">{job.error}</p>{/if}

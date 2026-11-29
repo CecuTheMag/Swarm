@@ -240,7 +240,7 @@
 		</p>
 		<ConfirmButton
 			label="Създай нова връзка"
-			confirm="Старата спира. Продължи?"
+			confirm="Старата спира да работи. Да продължим ли?"
 			onconfirm={() => save({ new_join_code: true })}
 			size="md"
 		/>

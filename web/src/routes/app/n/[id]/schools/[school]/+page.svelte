@@ -217,7 +217,7 @@
 			const n = Number(value);
 			if (value.trim() === '') delete t.max_per_day;
 			else if (!Number.isInteger(n) || n < 1 || n > school!.periods) {
-				throw new Error(`Най-много на ден е от 1 до ${school!.periods}, или празно.`);
+				throw new Error(`Най-много на ден е от 1 до ${school!.periods} или празно.`);
 			} else t.max_per_day = n;
 		});
 	}
@@ -419,7 +419,7 @@
 				</select></label
 			>
 			<label
-				>Часа на ден
+				>Часове на ден
 				<input
 					type="number"
 					min="1"
@@ -806,7 +806,7 @@
 			<section class="card danger-zone">
 				<ConfirmButton
 					label="Изтрий училището"
-					confirm="Изтрий завинаги?"
+					confirm="Да се изтрие ли завинаги?"
 					testid="delete-school"
 					onconfirm={async () => {
 						try {

@@ -27,8 +27,8 @@ test('a job that needs two devices says so when one is online; one result finish
 	await page.locator('details summary').click();
 	// Small units: the default (64 × 16 million samples) takes a minute and more on the
 	// software GPU of a CI runner, and the test is about the checks, not the speed.
-	await page.getByLabel('Единици').fill('4');
-	await page.getByLabel('Проби на единица').fill('65536');
+	await page.getByLabel('Части', { exact: true }).fill('4');
+	await page.getByLabel('Проби на част').fill('65536');
 	await page.getByTestId('job-check').selectOption('2');
 	await page.getByTestId('start-job').click();
 	const stalled = page.getByTestId('job').first();

@@ -476,8 +476,8 @@
 					{#if pickedHour}
 						Изберете къде да отиде <strong>{pickedHour.class} {pickedHour.subject}</strong>
 						({atSlot(pickedHour.day, pickedHour.period)}): всяка клетка показва промяната в
-						оценката, а „конфл.“ — нарушени задължителни правила. Час на заета клетка си разменя
-						мястото с нея.
+						оценката, а „конфл.“ — нарушени задължителни правила. Ако клетката е заета, двата часа
+						си разменят местата.
 						<button
 							type="button"
 							class="ghost sm"

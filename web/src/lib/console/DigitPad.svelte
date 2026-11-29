@@ -122,7 +122,7 @@
 				{#if error}
 					<span class="bad">{error}</span>
 				{:else if !read}
-					Зареждам мрежата…
+					Мрежата се зарежда…
 				{:else}
 					Нарисувайте една цифра от 0 до 9.
 				{/if}

@@ -124,7 +124,7 @@
 					{#if owner || m.account_id === account.me?.id}
 						<ConfirmButton
 							label={m.account_id === account.me?.id ? 'Напусни' : 'Премахни'}
-							confirm="Сигурно?"
+							confirm="Сигурни ли сте?"
 							onconfirm={() => remove(m)}
 						/>
 					{/if}

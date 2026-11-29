@@ -100,7 +100,10 @@
 				data-caught={bad ? 'true' : undefined}
 				out:fade={{ duration: 600 }}
 			>
-				<title>{deviceLabel(worker.device)} · {worker.units_done} единици</title>
+				<title
+					>{deviceLabel(worker.device)} · {worker.units_done}
+					{worker.units_done === 1 ? 'част' : 'части'}</title
+				>
 				<polygon points={hex(x, y)} />
 				{#if bad}
 					<path
