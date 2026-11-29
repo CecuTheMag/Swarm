@@ -32,7 +32,10 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: 'cargo run -p coordinator',
+			// The catalog's tiny test model must be on disk before the coordinator serves it
+			// (spec 0017); the script skips files already there with the right hash, so this
+			// costs nothing after the first run and a fresh checkout needs no extra step.
+			command: 'python3 scripts/models.py --test && cargo run -p coordinator',
 			cwd: '..',
 			url: 'http://127.0.0.1:7700/healthz',
 			// One browser worker per test: it cannot verify itself (spec 0004).
@@ -45,7 +48,7 @@ export default defineConfig({
 				SWARM_SUBMIT_TOKEN: 'e2e-submit-password',
 				// The platform admin the console tests sign in as (e2e/submit.ts).
 				SWARM_BOOTSTRAP_ADMIN: 'e2e-admin@swarm.test:e2e admin password',
-				// The catalog's tiny test model (spec 0017), from `python3 scripts/models.py --test`.
+				// The catalog's tiny test model (spec 0017), fetched by the command above.
 				SWARM_TEST_MODELS: '1'
 			},
 			reuseExistingServer: false,
