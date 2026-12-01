@@ -688,6 +688,7 @@ const RESERVE = [
   "REST програмният интерфейс",
   "Какво следва?",
   "Какво още не е готово? Разхищение ли е?",
+  "Как задачата става части и отговор?",
 ];
 
 // 14 — Reserve index
@@ -1001,6 +1002,39 @@ const RESERVE = [
   await x.icon("en", "leaf", { x: 8.05, y: 2.65, size: 0.42, color: C.green });
   x.text("en", "Разхищение на ток ли е?", { x: 8.05, y: 3.25, w: 4.3, h: 0.45, size: 19, bold: true });
   x.text("en", "Рояк използва компютри, които вече са включени: по подразбиране на 75 % мощност и само в работното време, което мрежата е задала. Телефонът спира сам под 30 % батерия.", { x: 8.05, y: 3.8, w: 4.3, h: 2.0, size: 15, color: C.muted, lineSpacingMultiple: 1.1 });
+  x.notes();
+}
+
+// 26 — From a job to an answer: the template
+{
+  const x = newSlide(L("topRight"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Как задачата става части и отговор");
+  const steps = [
+    ["layers", "Разделя", "split", "Параметрите стават малки части по ред: серия проби, плочка от картина, търсене на разписание."],
+    ["clock", "Дава под наем", "опашка в PostgreSQL", "Устройство взима част за ограничено време. Замлъкне ли, частта се връща в опашката за друго."],
+    ["check", "Проверява", "validate_output · agree", "Проверка за форма и смисъл. Две копия на една част трябва да съвпаднат: точно или в допустима разлика."],
+    ["target", "Сглобява", "aggregate", "Щом всички части са потвърдени, отговорът се събира по ред: оценка на π, картина, разписание."],
+  ];
+  for (let i = 0; i < steps.length; i++) {
+    const [ic, head, label, body] = steps[i];
+    const cx = 0.75 + i * 3.05;
+    await card(cx, { g: `st${i}`, ctx: x, y: 2.2, w: 2.7, h: 3.5, icon: ic, head, body, num: String(i + 1), headSize: 19, bodySize: 13.5 });
+    x.text(`st${i}`, label, { x: cx + 0.3, y: 5.28, w: 2.2, h: 0.3, size: 11.5, font: i === 1 ? F.h : "Menlo", color: i === 1 ? C.muted : C.amber });
+    if (i < steps.length - 1) {
+      x.shape(`ar${i}`, pres.ShapeType.line, { x: cx + 2.76, y: 3.9, w: 0.23, h: 0, line: { color: C.amber, width: 2, endArrowType: "triangle" } });
+    }
+  }
+  x.shape("tpl", pres.ShapeType.roundRect, { x: 0.75, y: 5.9, w: 11.85, h: 0.8, rectRadius: 0.12, fill: { color: "18140D" }, line: { color: C.amber, width: 1 } });
+  x.text("tpl", [
+    { text: "Шест шаблона: ", options: { bold: true, color: C.text } },
+    { text: "π, картина, невронна мрежа, разписание, езиков модел, собствена програма. Наемите и проверката са общи; шаблонът дава само функциите по-горе.", options: { color: C.muted } },
+  ], { x: 1.05, y: 5.9, w: 11.25, h: 0.8, size: 14.5, valign: "middle", lineSpacingMultiple: 1.05 });
+  x.anim("auto", [
+    ...[0, 1, 2, 3].map((i) => ({ g: `st${i}`, fx: "float", dur: 800, delay: 300 + i * 300 })),
+    ...[0, 1, 2].map((i) => ({ g: `ar${i}`, fx: "wipe", dur: 500, delay: 700 + i * 300 })),
+    { g: "tpl", fx: "float", dur: 800, delay: 1700 },
+  ]);
   x.notes();
 }
 
