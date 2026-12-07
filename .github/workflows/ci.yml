@@ -26,7 +26,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U swarm" --health-interval 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
         with:
           components: clippy, rustfmt
@@ -61,7 +61,7 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # The Vite build compiles the CPU-fallback kernels (crates/kernels-wasm).
       - uses: dtolnay/rust-toolchain@1.95
         with:
@@ -94,7 +94,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U swarm" --health-interval 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
         with:
           targets: wasm32-unknown-unknown
