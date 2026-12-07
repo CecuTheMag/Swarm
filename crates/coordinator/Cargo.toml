@@ -35,7 +35,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.0", features = ["serde", "v7"] }
-utoipa = { version = "5.5.0", features = ["uuid", "preserve_order", "preserve_path_order"] }
+utoipa = { version = "6.0.0", features = ["uuid", "preserve_order", "preserve_path_order"] }
 
 [dev-dependencies]
 programs = { path = "../programs", features = ["fixtures", "run"] }
