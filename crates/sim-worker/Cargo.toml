@@ -20,7 +20,7 @@ programs = { version = "0.1.0", path = "../programs", features = ["run"] }
 protocol = { version = "0.1.0", path = "../protocol" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23.28", default-features = false, features = ["ring", "std"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 sha2 = "0.11.1"
 timetable = { version = "0.1.0", path = "../timetable" }
 tokio = { version = "1.54.1", features = ["full"] }
