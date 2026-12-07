@@ -124,7 +124,7 @@ jobs:
       - id: playwright
         run: echo "version=$(pnpm exec playwright --version | cut -d" " -f2)" >> "$GITHUB_OUTPUT"
         working-directory: web
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -140,7 +140,7 @@ jobs:
       - run: cargo build -p coordinator
       # The catalog's tiny test model (spec 0017), pinned by its hashes, for the language
       # model tests; kept between runs.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: models
           key: test-models-${{ hashFiles('templates/ai/catalog.json') }}
