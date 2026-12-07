@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest something Рояк should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve, and for whom?
+      description: A teacher, a school, a researcher, a volunteer? Start from the need, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: markdown
+    attributes:
+      value: |
+        Features get a short spec in `docs/specs/` (what, acceptance criteria, how it is
+        verified) before code. See [CONTRIBUTING.md](https://github.com/CecuTheMag/Swarm/blob/main/CONTRIBUTING.md).

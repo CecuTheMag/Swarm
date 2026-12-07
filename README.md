@@ -5,9 +5,13 @@
   <img src="docs/assets/banner-light.png" alt="Рояк – доброволен суперкомпютър от браузъри" width="100%">
 </picture>
 
-**[Опитай на живо](https://swarmrelay.duckdns.org)**  ·  [Ръководство](https://swarmrelay.duckdns.org/guide)  ·  [REST API](https://swarmrelay.duckdns.org/docs/api)  ·  [Документация](%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D0%B51.pdf)  ·  [Презентация](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F.pdf)  ·  [Диплянка](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf)
+**[Опитай на живо](https://swarmrelay.duckdns.org)**  ·  [Ръководство](https://swarmrelay.duckdns.org/guide)  ·  [REST API](https://swarmrelay.duckdns.org/docs/api)  ·  [Документация](docs/competition/documentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)  ·  [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)  ·  [Диплянка](docs/competition/brochure/out/%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf)
 
-[![CI](https://github.com/CecuTheMag/Swarm/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+**🥈 Второ място на НОИТ „Джон Атанасов“ 2026, направление „Разпределени приложения“**  ·  [English](README.en.md)
+
+[![CI](https://github.com/CecuTheMag/Swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/CecuTheMag/Swarm/actions/workflows/ci.yml)
+[![Security audit](https://github.com/CecuTheMag/Swarm/actions/workflows/audit.yml/badge.svg)](https://github.com/CecuTheMag/Swarm/actions/workflows/audit.yml)
+[![release](https://img.shields.io/github/v/release/CecuTheMag/Swarm?style=flat-square&color=f5a524)](https://github.com/CecuTheMag/Swarm/releases)
 ![license](https://img.shields.io/badge/license-GPL--3.0-f5a524?style=flat-square)
 ![rust](https://img.shields.io/badge/Rust-1.95-1c1b22?style=flat-square&logo=rust&logoColor=white)
 ![webgpu](https://img.shields.io/badge/WebGPU-WGSL-1c1b22?style=flat-square)
@@ -131,21 +135,24 @@ docs/         спецификации, измервания, тестове, д
 
 | | |
 |---|---|
-| [Документация](%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D0%B51.pdf) | описанието на проекта по Приложение 1 на регламента, пет страници, с тестови профили за всяка роля |
-| [Презентация](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F.pdf) | защитата: 13 слайда и 12 резервни за въпросите; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
-| [Диплянка](%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf) | A4, сгъване на три, за печат (виж [PRINT.md](docs/competition/brochure/PRINT.md)) |
+| [Документация](docs/competition/documentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf) | описанието на проекта по Приложение 1 на регламента, пет страници, с тестови профили за всяка роля |
+| [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf) | защитата: 13 слайда и 12 резервни за въпросите; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
+| [Диплянка](docs/competition/brochure/out/%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf) | A4, сгъване на три, за печат (виж [PRINT.md](docs/competition/brochure/PRINT.md)) |
 | [Ръководство](https://swarmrelay.duckdns.org/guide) · [REST API](https://swarmrelay.duckdns.org/docs/api) | как се използва за всяка роля; описание на API с възможност за проба |
 | [Регистрация](docs/competition/registration.md) · [Модел на заплахите](docs/competition/threat-model.md) · [Пътна карта](docs/roadmap.md) · [Спецификации](docs/specs/) | анотацията към формуляра, какво следва, всяка функция със своя спецификация |
 
 ## Следва
 
-- Модел, който отговаря на български, и модел за реч („препиши записа на урока“).
-- Разписания: две смени, своя стая на класа, измерване върху данни на истинско училище и върху XHSTT.
-- Подписани шаблони, размер на частите според устройството, вход с акаунт на Google или Microsoft, режим „киоск“ за кабинета.
+Втори етап на състезанието; всяка точка има своя [спецификация](docs/specs/) преди кода ([пътна карта](docs/roadmap.md)).
+
+- **Приложение за Windows, macOS и Linux** ([0022](docs/specs/0022-native-agent.md)): стартира с компютъра, работи във фонов режим и измерва реалното свободно време на кабинетите.
+- **Шифрован трафик** на всяко ниво, ключове на устройствата и шифровани архиви ([0023](docs/specs/0023-encrypted-traffic.md)).
+- **Един голям модел, разделен между компютрите на кабинета** ([0017](docs/specs/0017-ai-on-the-swarm.md)), след измерване с писмено определен праг.
+- **Научни и инженерни задачи:** подравняване на последователности, молекулно докинг, пакетни пресмятания.
 
 ## Екип и лиценз
 
 Страцимир Стефанов Андонов, 11 б клас, ППМГ „Гео Милев“, Стара Загора; ръководител Светла Антонова Парапанова.
 Направление „Разпределени приложения“ на Националния есенен турнир по информационни технологии „Джон Атанасов“.
 
-Свободен софтуер под [GPL-3.0](LICENSE).
+Свободен софтуер под [GPL-3.0](LICENSE). Принос: [CONTRIBUTING.md](CONTRIBUTING.md) · сигурност: [SECURITY.md](SECURITY.md) · [кодекс на поведение](CODE_OF_CONDUCT.md) · [промени](CHANGELOG.md).
