@@ -12,10 +12,11 @@ whole small model in its browser, on its graphics card, and the swarm spreads th
 requests over them. Nothing leaves the school's devices and the server: no cloud API,
 no account, no cost per request.
 
-What this is **not**: one large model split across devices. Splitting a model's layers
-over Wi-Fi sends every token's activations between phones; the link, not the GPUs,
-would set the speed. Рояк runs many requests in parallel, which is what a volunteer grid
-is good at.
+What this is **not** (phase 1, browsers): one large model split across devices. Splitting
+a model's layers over Wi-Fi sends every token's activations between phones; the link, not
+the GPUs, would set the speed. Рояк runs many requests in parallel, which is what a
+volunteer grid is good at. **Stage 2 revises this for wired lab PCs running the native
+agent; see „Stage 2: one model across a lab“ at the end.**
 
 ## Runtime
 
@@ -197,3 +198,61 @@ it a new page re-downloads the model (a private session; see measurements).
 Rust tests for the template; Vitest for the catalog checks and result merging;
 Playwright with the tiny model; measurements on real devices in
 `docs/measurements.md` before any number reaches a competition document.
+
+## Stage 2: one model across a lab
+
+Status: draft, 7 December 2026. A proposal and a measurement plan, not a design: nothing
+here is built, and no number below is a result.
+
+**Why revisit.** The jury (НОИТ, December 2026) asked for a large model, not only small
+ones. The "not" above was about phones on Wi-Fi in a browser. A school lab is wired PCs on
+one switch, with the native agent (spec 0022) giving each PC its RAM, so the question is
+open again for that case only. Browsers and phones keep the phase 1 design.
+
+**The idea.** A mixture-of-experts model with few active parameters (candidate:
+Qwen3.6-35B-A3B, about 20 GB quantised; its licence and size are **to be confirmed on the
+model card**, the sources found disagree) is split in layers over the lab's PCs, each
+holding a share that fits its RAM, and runs as a pipeline over the LAN. Few active
+parameters means each token reads little memory per device, which is what limits slow PCs.
+Built on an existing engine (llama.cpp's distributed RPC mode is the first candidate), not
+a new inference engine.
+
+**What it is for.** Overnight batch work (summarise a term's essays, transcribe lessons,
+label a collection) on a model no single lab PC can hold, with the school's data never
+leaving the lab. It is **not** a chat product: expect a few tokens per second.
+
+**Hard parts, in order of risk.**
+
+1. Speed on old PCs: unknown until measured. Secondhand reports exist only for two GPUs.
+2. A PC leaving mid-run breaks the pipeline: needs spare capacity and a restart that
+   resumes from the prompt, not from nothing.
+3. Verification: a quorum of identical answers does not fit a pipeline. Options: a fixed
+   prompt set checked against a single-machine reference on a bigger host, spot-checking
+   stages by recomputing them on a second PC, and known-answer prompts mixed into the
+   batch.
+4. Peer traffic must be authenticated and encrypted (spec 0023, L7); llama.cpp's RPC
+   port must never be exposed.
+5. Fairness to lessons: the pipeline stops when a PC's user returns (spec 0022 rules), so
+   it needs the lab to be idle as a whole; that is what the idle telemetry measures.
+
+**Measurement plan (a spike, before any claim).** On the real lab, all PCs on one switch,
+a fixed set of 20 prompts, greedy decoding:
+
+| Measure | Why |
+|---|---|
+| Tokens per second, one stream, and total with 4 and 16 streams at once | Single-stream speed and what batching buys |
+| Time to load the model into the lab's RAM, and network use while loading | Setup cost |
+| Output agreement with a single-machine reference run, per prompt | Do heterogeneous CPUs and quantisation change answers? |
+| A PC powered off mid-run: time to resume, and whether any wrong output is produced | Fault tolerance |
+| CPU and RAM left for the user while it runs | Whether lessons can coexist |
+
+**Go / no-go bar (draft; fixed in writing before the run, adjusted only before, never
+after).** Go if all hold: total throughput over 16 streams of at least 2 tokens per
+second; at least 95 % of tokens identical to the reference on the prompt set; recovery
+from one lost PC in under 60 s with no wrong output; the model fits the lab's RAM with at
+least 25 % left for the system. If it misses, the fallback is what phase 1 already does:
+small whole models on single machines, plus a mid-size model on the PCs with enough RAM.
+The honest description of the result goes in `docs/measurements.md` either way.
+
+**Needs the owner:** the lab for a few hours, a PC to power off on purpose, a bigger
+machine (or a rented one) for the reference run.
