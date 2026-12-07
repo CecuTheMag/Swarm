@@ -64,7 +64,7 @@ policy, so programs and kernels compile there as before.
 `Referrer-Policy: same-origin` keeps join and invite links, whose codes are secrets, from
 reaching other sites in a `Referer`.
 
-HSTS is honoured only where a browser reached the site over HTTPS (Kant's Caddy,
+HSTS is honoured only where a browser reached the site over HTTPS (the host's Caddy,
 Tailscale Funnel); on the LAN port, plain HTTP, browsers ignore it.
 
 ## Tests

@@ -7,8 +7,7 @@ security reports are welcome and taken seriously.
 
 **Please do not open a public issue for a vulnerability.**
 
-- Preferred: [report it privately on GitHub](https://github.com/CecuTheMag/Swarm/security/advisories/new).
-- Or email **magcecu@gmail.com** with "Swarm security" in the subject.
+- [Report it privately on GitHub](https://github.com/CecuTheMag/Swarm/security/advisories/new).
 
 Include what you found, how to reproduce it (a request, a message, a job, a script), which
 version or commit, and what an attacker gains. A proof of concept against a local

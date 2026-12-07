@@ -60,7 +60,7 @@ phone or from SwiftShader, a GPU emulated on the processor. The MacBook adds:
    just services
    cd web && pnpm install && pnpm exec playwright install chromium firefox webkit
    ```
-5. Add `export SWARM_SERVER=magcecu@<magserver>` to `~/.zshrc`. Use the LAN address
+5. Add `export SWARM_SERVER=user@<magserver>` to `~/.zshrc`. Use the LAN address
    at home and the tailnet name everywhere else, so `just deploy`, `just fleet` and
    `just cheater` work without typing it.
 6. In Safari: Settings → Advanced → "Show features for web developers". This turns on

@@ -2,7 +2,7 @@
 :80 {
 	encode zstd gzip
 
-	# Browsers that reached the site over HTTPS (Kant's Caddy, Tailscale Funnel) keep to
+	# Browsers that reached the site over HTTPS (the host's Caddy, Tailscale Funnel) keep to
 	# HTTPS from then on; on the LAN port they ignore it. The rest fills in responses the
 	# web and the coordinator did not mark themselves, such as static files (spec 0016).
 	header {

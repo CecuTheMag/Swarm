@@ -5,7 +5,7 @@
   <img src="docs/assets/banner-light.png" alt="Рояк – доброволен суперкомпютър от браузъри" width="100%">
 </picture>
 
-**[Опитай на живо](https://swarmrelay.duckdns.org)**  ·  [Ръководство](https://swarmrelay.duckdns.org/guide)  ·  [REST API](https://swarmrelay.duckdns.org/docs/api)  ·  [Документация](docs/competition/documentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)  ·  [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)  ·  [Диплянка](docs/competition/brochure/out/%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf)
+**[Опитай на живо](https://swarmrelay.duckdns.org)**  ·  [Ръководство](https://swarmrelay.duckdns.org/guide)  ·  [REST API](https://swarmrelay.duckdns.org/docs/api)  ·  [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)
 
 **🥈 Второ място на НОИТ „Джон Атанасов“ 2026, направление „Разпределени приложения“**  ·  [English](README.en.md)
 
@@ -135,9 +135,7 @@ docs/         спецификации, измервания, тестове, д
 
 | | |
 |---|---|
-| [Документация](docs/competition/documentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf) | описанието на проекта по Приложение 1 на регламента, пет страници, с тестови профили за всяка роля |
 | [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf) | защитата: 13 слайда и 12 резервни за въпросите; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
-| [Диплянка](docs/competition/brochure/out/%D0%A0%D0%BE%D1%8F%D0%BA-%D0%B4%D0%B8%D0%BF%D0%BB%D1%8F%D0%BD%D0%BA%D0%B0.pdf) | A4, сгъване на три, за печат (виж [PRINT.md](docs/competition/brochure/PRINT.md)) |
 | [Ръководство](https://swarmrelay.duckdns.org/guide) · [REST API](https://swarmrelay.duckdns.org/docs/api) | как се използва за всяка роля; описание на API с възможност за проба |
 | [Регистрация](docs/competition/registration.md) · [Модел на заплахите](docs/competition/threat-model.md) · [Пътна карта](docs/roadmap.md) · [Спецификации](docs/specs/) | анотацията към формуляра, какво следва, всяка функция със своя спецификация |
 
@@ -150,9 +148,8 @@ docs/         спецификации, измервания, тестове, д
 - **Един голям модел, разделен между компютрите на кабинета** ([0017](docs/specs/0017-ai-on-the-swarm.md)), след измерване с писмено определен праг.
 - **Научни и инженерни задачи:** подравняване на последователности, молекулно докинг, пакетни пресмятания.
 
-## Екип и лиценз
+## Състезание и лиценз
 
-Страцимир Стефанов Андонов, 11 б клас, ППМГ „Гео Милев“, Стара Загора; ръководител Светла Антонова Парапанова.
-Направление „Разпределени приложения“ на Националния есенен турнир по информационни технологии „Джон Атанасов“.
+Направление „Разпределени приложения“ на Националния есенен турнир по информационни технологии „Джон Атанасов“ 2026: второ място.
 
 Свободен софтуер под [GPL-3.0](LICENSE). Принос: [CONTRIBUTING.md](CONTRIBUTING.md) · сигурност: [SECURITY.md](SECURITY.md) · [кодекс на поведение](CODE_OF_CONDUCT.md) · [промени](CHANGELOG.md).
