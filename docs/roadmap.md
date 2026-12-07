@@ -67,6 +67,27 @@ accounts, devices, the school.
    class and a parameter sweep, in `examples/programs`, and a C header for programs not
    written in Rust.
 
+## Stage 2 (from 7 December 2026)
+
+Stage 1 of the competition ended with second place. The jury's advice, and what follows
+from it, in build order; each item has its spec first:
+
+1. **Encrypted traffic, server side** ([spec 0023](specs/0023-encrypted-traffic.md)): TLS
+   1.3 only at the edge, TLS on every internal hop, the coordinator refuses plain HTTP off
+   loopback, encrypted backups.
+2. **Native agent** ([spec 0022](specs/0022-native-agent.md)) for Windows, macOS and Linux:
+   headless first, GPU through `wgpu`, a service that starts with the computer, signed
+   updates; with TLS-only connections and device keys from spec 0023.
+3. **Idle telemetry** in the agent, opt-in, to replace the timetable estimate of the
+   labs' idle time (about 75 %) with measured data.
+4. **Model splitting**: one large mixture-of-experts model split across a lab's PCs,
+   overnight batch work. Spec 0017 is revised first (it rejected splitting for phones on
+   Wi-Fi in a browser); a measurement on the real lab with a written go/no-go bar comes
+   before any claim.
+5. **Science and engineering engines**: sequence alignment (exact, cheap), then
+   molecular docking, then engineering parameter sweeps and optimisation; each a pinned,
+   sandboxed engine with a known-answer check. One spec each.
+
 ## 1. Defense readiness (before registration, ≤ 25 November 2026)
 
 The school defense has the committee join from their phones. That has to work the
