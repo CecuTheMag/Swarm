@@ -126,7 +126,7 @@ svg text { font-family: var(--font); }
   <p>Every device reaches the system through one public HTTPS name, because browsers allow WebGPU only on secure pages. Only the swarm proxy publishes a port on magserver. There is no separate queue service: the work queue is the <code>units</code> table, claimed inside PostgreSQL transactions.</p>
   <figure>
     <div class="scroll">
-    <svg viewBox="0 0 1280 880" role="img" aria-label="Deployment: devices connect over the internet to the host's Caddy at swarmrelay.duckdns.org, which forwards to the swarm proxy on magserver port 7780. The proxy routes /api, /ws and /healthz to the Rust coordinator and everything else to the SvelteKit web server. The coordinator stores jobs, units, leases, clients and accounts in PostgreSQL.">
+    <svg viewBox="0 0 1280 880" role="img" aria-label="Deployment: devices connect over the internet to Kant's Caddy at swarmrelay.duckdns.org, which forwards to the swarm proxy on magserver port 7780. The proxy routes /api, /ws and /healthz to the Rust coordinator and everything else to the SvelteKit web server. The coordinator stores jobs, units, leases, clients and accounts in PostgreSQL.">
       <defs>
         <marker id="a-ws" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk-ws"/></marker>
         <marker id="a-http" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk-http"/></marker>
@@ -186,9 +186,9 @@ svg text { font-family: var(--font); }
       <text x="16" y="820" class="tb">lab PCs included, comes in through</text>
       <text x="16" y="838" class="tb">the public name.</text>
 
-      <!-- the host's Caddy -->
+      <!-- Kant's host -->
       <rect x="300" y="200" width="170" height="226" rx="12" class="b-host"/>
-      <text x="312" y="222" class="tl">THE HOST'S SERVER</text>
+      <text x="312" y="222" class="tl">KANT'S SERVER</text>
       <rect x="316" y="240" width="138" height="140" rx="10" class="b"/>
       <text x="328" y="264" class="tt">Caddy</text>
       <text x="328" y="284" class="tb">public HTTPS</text>
@@ -311,7 +311,7 @@ svg text { font-family: var(--font); }
     <figcaption>Figure 1. Two Caddy hops in front of two containers. The coordinator is one Rust process; its layers stack top to bottom, from what the network sees to what touches the disk.</figcaption>
   </figure>
   <ul class="notes">
-    <li><b>Why two proxies.</b> The host's Caddy already owns ports 80 and 443 and holds the certificate. The swarm proxy keeps the site and the API on one origin, exactly as Vite does in development.</li>
+    <li><b>Why two proxies.</b> Kant's Caddy already owns ports 80 and 443 and holds the certificate. The swarm proxy keeps the site and the API on one origin, exactly as Vite does in development.</li>
     <li><b>Simulated workers are real clients.</b> <code>sim-worker</code> speaks the same protocol as a browser, with the Rust reference kernels. The chaos panel's cheaters connect the same way.</li>
     <li><b>Commits skip the disk wait.</b> A PostgreSQL crash can lose the last fraction of a second of results. Their leases then expire and the units are computed again.</li>
   </ul>

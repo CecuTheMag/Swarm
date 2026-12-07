@@ -30,18 +30,6 @@ back = f"""
   <div style="margin-top:2mm">{logo(15)}</div>
   <h2 style="margin-top:4mm">Рояк</h2>
   <p class="lead" style="margin-top:3mm">Доброволен суперкомпютър от браузъри. Свободен софтуер с лиценз GPL-3.0.</p>
-  <div class="glass" style="margin-top:10mm;padding:5.4mm 5.8mm">
-    <h3 style="font-weight:600;font-size:12pt">[Трите имена]</h3>
-    <p style="margin-top:1.8mm">[клас, училище, населено място]</p>
-    <div class="rule" style="margin:3.8mm 0"></div>
-    <p class="label">Ръководител</p>
-    <p style="margin-top:.8mm"><strong>[Ръководител]</strong></p>
-    <p class="small" style="margin-top:.5mm">старши учител по информатика и информационни технологии</p>
-  </div>
-  <div style="margin-top:7mm;display:grid;gap:1.6mm">
-    <p class="label">Контакт</p>
-    <p><strong>[имейл]</strong></p>
-  </div>
   <div style="margin-top:auto;margin-bottom:6mm">{small2}</div>
   <div><div class="rule" style="margin-bottom:2.6mm"></div>
   <p class="small">Числата са от измервания в документацията на проекта; 75 % е отчетеното свободно време, различно за всеки кабинет.</p></div>

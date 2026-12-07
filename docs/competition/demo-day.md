@@ -12,7 +12,7 @@ needs nothing but the QR code.
 
 How the address works: the DuckDNS name points to the home connection, whose router
 forwards ports 80 and 443 to the server. On the server those ports belong to the Caddy
-of another project, which also serves `swarmrelay.duckdns.org`: it terminates
+of another project (Kant), which also serves `swarmrelay.duckdns.org`: it terminates
 TLS, renews the certificate by itself and passes everything, WebSockets included, to
 Swarm's own proxy on port 7780 ([`deploy/front-proxy.caddy`](../../deploy/front-proxy.caddy)
 is the block it holds). Swarm needs no port of its own beyond 7780 and no secret in the
