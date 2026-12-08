@@ -184,10 +184,10 @@ not go into the benchmark tables.
    The first build takes about 10 minutes. Then create the admin on the stack's own
    database (the command in demo-day.md, Plan B) and a network „Защита“.
 2. **Funnel:** allow Funnel for this Mac in the tailnet's settings once. `just share-public
-   7780`, then scan the QR code with the phone on mobile data and check that it joins and
+   7781`, then scan the QR code with the phone on mobile data and check that it joins and
    computes. Note the address the command prints in demo-day.md.
 3. **Plan C, offline:** Wi-Fi off, `just stack`, three browser windows on
-   `localhost:7780/worker?background`, and `just sim 8 ws://localhost:7780/ws/worker`, with the
+   `localhost:7781/worker?background`, and `just sim 8 ws://localhost:7781/ws/worker`, with the
    live view and the chaos panel on the screen. Time it, so you know it works without
    any network.
 4. **The last resort:** record a full Plan A run (⌘⇧5, the whole screen, at the
@@ -208,8 +208,10 @@ in the lab" in measurements.md is still empty):
 
 1. A USB-C Ethernet adapter, plugged into the lab's socket or switch, not the school
    Wi-Fi.
-2. `just stack`, then `http://<the Mac's address>:7780/healthz` on a lab PC. Allow the
-   incoming connection when the macOS firewall asks.
+2. `just stack`, then `https://<the Mac's address>:7780/healthz` on a lab PC. Allow the
+   incoming connection when the macOS firewall asks. The browser warns about the
+   certificate (the stack's private CA, spec 0023): the warning itself means the PC
+   reached the Mac.
 3. If the page loads, lab PCs can reach a machine in the lab, which spec 0009's lab node
    needs. A timeout means the PCs are isolated, and that decides spec 0009 too.
 4. While there, also measure the speed and check private names (the same list), and

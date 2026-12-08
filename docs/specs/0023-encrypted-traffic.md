@@ -1,6 +1,7 @@
 # 0023 — Encrypted traffic
 
-Status: planned (stage 2, December 2026)
+Status: build order step 1 (server side: L1, L2, L6 and the plaintext refusal) built
+8 December 2026; L3–L8 planned (stage 2, December 2026). See "Built" at the end.
 
 ## Why
 
@@ -188,3 +189,44 @@ more than 5 % lost throughput on the load test, otherwise investigate before shi
 
 A domain of our own (HSTS, a clean certificate story), an `age` key pair kept off the
 server, and access to the host's Caddy to paste the updated block.
+
+## Built (8 December 2026): step 1, the server side
+
+What changed, and what it does not cover yet.
+
+- **Plaintext refusal.** Without `SWARM_TLS_CERT` and `SWARM_TLS_KEY` the coordinator
+  starts only on a loopback address; on any other it exits with the reason, unless
+  `SWARM_ALLOW_PLAINTEXT=1` (logged as a warning). Its default address is now
+  `127.0.0.1:7700`; development and the browser tests already used loopback.
+- **Coordinator TLS.** With them it serves HTTPS and WSS itself, TLS 1.3 only, through
+  `rustls` (ring); handshakes run in their own tasks with a 10 s limit, so one stalled
+  client holds up no other. Session cookies are then always `Secure`. The chaos panel's
+  cheaters connect over WSS to `localhost` and trust `SWARM_TLS_CA`.
+- **`coordinator tls-init DIR [--owner UID:GID] NAME=HOST,... ...`** keeps a private CA
+  (ECDSA P-256, ten years, may sign only leaf certificates) and issues every named
+  certificate anew at each run (two years), keys mode 600 and given to the user the
+  service runs as. In `compose.server.yaml` it is the one-shot `tls-init` service that
+  every other waits for, writing to the `tls` volume.
+- **Every hop of the server stack** is TLS 1.3 with those certificates, verified against
+  the CA: Swarm's proxy (`https://:443`, published on `SWARM_PORT`) to the coordinator
+  and to the site (a small HTTPS server around adapter-node's handler,
+  `web/tls-server.js`), the coordinator and the backups to PostgreSQL
+  (`sslmode=verify-full`; `pg_hba.conf` rejects any connection from the network
+  without TLS). The proxy's plain port is published on `127.0.0.1` only
+  (`SWARM_LOCAL_PORT`, 7781), for a Funnel or a browser on the same machine.
+- **Edge (L1).** `front-proxy.caddy` accepts TLS 1.3 only and reaches Swarm's proxy over
+  HTTPS, trusting the CA from a file (`just tls-ca`) and checking the name `proxy`.
+  **(owner)** Paste the new block into the host's Caddy when deploying, at the same time:
+  the old block speaks plain HTTP to a port that no longer does.
+- **Production CSP** drops `ws:`: `connect-src 'self' wss:` in the built site;
+  development keeps `ws:`.
+- **Backups (L6).** Dumps are piped through `age` to `SWARM_BACKUP_RECIPIENT`, so no plain
+  dump is written; `just deploy` stops until `just backup-key` has put the owner's public
+  key on the server. `just backup-check` sends the private key over ssh's standard input;
+  the check refuses a dump that is not encrypted.
+
+Left from step 1: the HSTS `includeSubDomains` (needs our own domain); the Funnel
+container (`--profile public`) reaches the proxy over HTTPS without checking its
+certificate (`https+insecure`), as Tailscale cannot be given our CA; a measurement of
+the load test with and without internal TLS (acceptance 7) and `testssl.sh` against the
+deployed site (acceptance 2) after the next deploy.

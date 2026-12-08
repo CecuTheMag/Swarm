@@ -76,7 +76,8 @@ network").
    lab node needs that); no answer or an error means it blocks it.
 3. **PCs reach each other.** Plug the laptop into the lab network (the same socket or
    switch as the PCs, not the school Wi-Fi), run `just stack` on it, and open
-   `http://<laptop's address>:7780/healthz` on a lab PC. A page that loads means lab PCs
+   `https://<laptop's address>:7780/healthz` on a lab PC. A page that loads, or the
+   browser's warning about the stack's private certificate (spec 0023), means lab PCs
    can reach a machine in the lab; a timeout means they are isolated.
 
 ## After

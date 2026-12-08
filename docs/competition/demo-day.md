@@ -15,8 +15,9 @@ forwards ports 80 and 443 to the server. On the server those ports belong to the
 of another project (Kant), which also serves `swarmrelay.duckdns.org`: it terminates
 TLS, renews the certificate by itself and passes everything, WebSockets included, to
 Swarm's own proxy on port 7780 ([`deploy/front-proxy.caddy`](../../deploy/front-proxy.caddy)
-is the block it holds). Swarm needs no port of its own beyond 7780 and no secret in the
-repository. If the home IP changes, DuckDNS must be updated (the router or a cron job
+is the block it holds). That hop is HTTPS too, TLS 1.3 with Swarm's private CA, which the
+Kant Caddy trusts from a file (`just tls-ca` prints it; spec 0023). Swarm needs no port of
+its own beyond 7780 and no secret in the repository. If the home IP changes, DuckDNS must be updated (the router or a cron job
 does it with the DuckDNS token, which stays outside the repository).
 
 The Tailscale Funnel address `https://swarm.tail629f50.ts.net` (`just public`) stays as
@@ -24,9 +25,12 @@ a second door. It is about ten times slower (≈2 MB/s against ≈20 MB/s, [meas
 and dropped a third of 30 connections, so use it only if the DuckDNS name fails.
 
 Backups: the `backup` service dumps the database when the stack starts and every night
-at 03:00 UTC into `~/swarm-backups` on the server and keeps 14 days. `just backup-check`
-restores the latest dump into a scratch database and compares row counts with the live
-one; run it once after the first deploy and before the competition.
+at 03:00 UTC into `~/swarm-backups` on the server, encrypted with age to the owner's
+public key, and keeps 14 days. `just backup-key` makes the key pair once on the owner's
+machine (`~/.config/swarm/backup.key`, keep a copy elsewhere) and gives the server only
+the public key; `just deploy` refuses to run without it. `just backup-check` sends the
+private key over ssh, decrypts the latest dump into a scratch database and compares row
+counts with the live one; run it once after the first deploy and before the competition.
 
 The day before:
 
@@ -111,8 +115,8 @@ Any laptop with Docker and internet access (school Wi-Fi, or a phone's hotspot) 
 same stack:
 
 ```
-just stack                 # build and start everything on port 7780 (first build ~10 min)
-just share-public 7780     # public HTTPS through this laptop's Tailscale Funnel
+just stack                 # build and start everything, http://localhost:7781 (first build ~10 min)
+just share-public 7781     # public HTTPS through this laptop's Tailscale Funnel
 ```
 
 The live view's QR code points to whatever address it is opened on, so open it through
@@ -128,7 +132,7 @@ the demo's story, not for a record speed-up. The chaos panel works the same.
 
 Phones cannot join: plain `http://<laptop-ip>` is not secure, so their browsers refuse
 WebGPU and the kernel checks. What still works is the laptop itself: `just stack`, then
-`http://localhost:7780/worker` in several browser windows and simulated workers
-(`just sim 4 ws://localhost:7780/ws/worker`), with
+`http://localhost:7781/worker` in several browser windows and simulated workers
+(`just sim 4 ws://localhost:7781/ws/worker`), with
 the live view on the projector. Keep a screen recording of a Plan A run as the last
 resort.
