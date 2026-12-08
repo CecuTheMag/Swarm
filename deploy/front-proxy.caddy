@@ -4,9 +4,21 @@
 # as the name points to the host and port 80 reaches it. Replace the name with yours,
 # and the upstream with the address at which that Caddy reaches Swarm's proxy
 # (`SWARM_PORT`, 7780 by default, on the Docker host).
+#
+# The hop to Swarm's proxy is HTTPS too (spec 0023): save Swarm's private CA where this
+# Caddy can read it (`just tls-ca > swarm-ca.pem` on the Docker host) and point
+# `tls_trust_pool` at that file. The CA stays the same across deploys.
 swarmrelay.duckdns.org {
-	reverse_proxy 192.168.88.220:7780 {
+	tls {
+		protocols tls1.3
+	}
+	reverse_proxy https://192.168.88.220:7780 {
 		# Results and dashboard events stream through without buffering.
 		flush_interval -1
+		transport http {
+			tls_trust_pool file /etc/caddy/swarm-ca.pem
+			# The name on the proxy's certificate, whatever address it is reached at.
+			tls_server_name proxy
+		}
 	}
 }

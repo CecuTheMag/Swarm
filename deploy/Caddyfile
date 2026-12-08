@@ -1,10 +1,22 @@
 # One origin for the site and the coordinator, as in development (vite.config.ts).
-:80 {
+#
+# Every hop behind this proxy is TLS 1.3 with certificates from `coordinator tls-init`
+# (the `tls-init` service of compose.server.yaml), checked against the private CA, so no
+# request or result crosses the Docker network or the host's LAN in clear (spec 0023).
+{
+	# The certificates are our own; this proxy never asks ACME for any.
+	auto_https off
+	# The host's Caddy names this proxy `proxy` (front-proxy.caddy); a client that names
+	# nothing, such as one dialling the bare address, gets the same certificate.
+	default_sni proxy
+}
+
+(swarm) {
 	encode zstd gzip
 
-	# Browsers that reached the site over HTTPS (Kant's Caddy, Tailscale Funnel) keep to
-	# HTTPS from then on; on the LAN port they ignore it. The rest fills in responses the
-	# web and the coordinator did not mark themselves, such as static files (spec 0016).
+	# Browsers that reached the site over HTTPS keep to HTTPS from then on; on the plain
+	# loopback port they ignore it. The rest fills in responses the web and the
+	# coordinator did not mark themselves, such as static files (spec 0016).
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		?X-Content-Type-Options nosniff
@@ -14,10 +26,32 @@
 
 	@coordinator path /api/* /ws/* /healthz
 	handle @coordinator {
-		reverse_proxy coordinator:7700
+		reverse_proxy https://coordinator:7700 {
+			transport http {
+				tls_trust_pool file /tls/ca.pem
+			}
+		}
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy https://web:3000 {
+			transport http {
+				tls_trust_pool file /tls/ca.pem
+			}
+		}
 	}
+}
+
+# Other machines (the host's Caddy, a lab on the LAN): HTTPS only, TLS 1.3 only.
+https://:443 {
+	tls /tls/proxy.crt /tls/proxy.key {
+		protocols tls1.3
+	}
+	import swarm
+}
+
+# This machine only: compose.server.yaml publishes it on 127.0.0.1, for a Tailscale
+# Funnel or a browser on the same machine (localhost is a secure context for WebGPU).
+http://:80 {
+	import swarm
 }

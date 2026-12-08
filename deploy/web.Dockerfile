@@ -25,9 +25,12 @@ WORKDIR /app
 COPY --from=build /src/web/package.json ./
 COPY --from=build /src/web/node_modules ./node_modules
 COPY --from=build /src/web/build ./build
+COPY --from=build /src/web/tls-server.js ./
 USER node
-# Behind the Caddy proxy in compose.server.yaml.
+# Behind the Caddy proxy in compose.server.yaml, over HTTPS with the certificate that
+# compose.server.yaml's `tls-init` issues (spec 0023).
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 \
-    PROTOCOL_HEADER=x-forwarded-proto HOST_HEADER=x-forwarded-host
+    PROTOCOL_HEADER=x-forwarded-proto HOST_HEADER=x-forwarded-host \
+    TLS_CERT=/tls/web.crt TLS_KEY=/tls/web.key
 EXPOSE 3000
-CMD ["node", "build"]
+CMD ["node", "tls-server.js"]

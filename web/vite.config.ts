@@ -24,7 +24,7 @@ function kernelsWasm(): Plugin {
 	};
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
 	plugins: [
 		kernelsWasm(),
 		sveltekit({
@@ -38,7 +38,8 @@ export default defineConfig({
 			// (spec 0016). Inline scripts carry a nonce per response; WebAssembly compiles
 			// from the site's own modules; styles may be inline, as Svelte sets style
 			// attributes. Older Safari does not count a same-origin WebSocket as 'self',
-			// hence ws: and wss: for the worker's connection.
+			// hence wss: for the worker's connection; ws: only in development, as the
+			// built site is served over HTTPS or on this machine (spec 0023).
 			csp: {
 				mode: 'auto',
 				directives: {
@@ -47,7 +48,7 @@ export default defineConfig({
 					'style-src': ['self', 'unsafe-inline'],
 					'img-src': ['self', 'data:', 'blob:'],
 					'font-src': ['self', 'data:'],
-					'connect-src': ['self', 'ws:', 'wss:'],
+					'connect-src': command === 'build' ? ['self', 'wss:'] : ['self', 'ws:', 'wss:'],
 					'worker-src': ['self'],
 					'object-src': ['none'],
 					'base-uri': ['self'],
@@ -95,4 +96,4 @@ export default defineConfig({
 			}
 		]
 	}
-});
+}));

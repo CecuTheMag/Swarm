@@ -19,7 +19,7 @@ coordinator:
 web:
     cd web && pnpm dev
 
-# `url` picks another coordinator, e.g. ws://localhost:7780/ws/worker for `just stack`.
+# `url` picks another coordinator, e.g. ws://localhost:7781/ws/worker for `just stack`.
 # Run N simulated workers until the queue is empty.
 sim n="4" url="ws://localhost:7700/ws/worker":
     cargo run --release -p sim-worker -- --url {{url}} --workers {{n}} --exit-when-idle
@@ -29,7 +29,7 @@ job units="64" samples="16777216" seed="42":
     curl -sf -X POST localhost:7700/api/jobs -H 'content-type: application/json' \
       -d '{"template":"pi","params":{"units":{{units}},"samples_per_unit":{{samples}},"seed":{{seed}}}}'
 
-# `port` 7780 shares the stack of `just stack` instead of the dev server.
+# `port` 7781 shares the stack of `just stack` instead of the dev server.
 # Serve the web app over HTTPS to devices on the tailnet (WebGPU needs a secure context).
 share port="7701":
     tailscale serve --bg {{port}}
@@ -59,7 +59,23 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
       | COPYFILE_DISABLE=1 tar --null --no-xattrs -T - -cf - \
       | ssh {{server}} 'rm -rf ~/swarm && mkdir -p ~/swarm && tar -xf - -C ~/swarm'
     ssh {{server}} 'test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)'
+    @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans'
+
+# The private CA of the server's internal TLS (spec 0023), for the Caddy in front of it:
+# `just tls-ca > swarm-ca.pem`, then deploy/front-proxy.caddy points at that file.
+tls-ca server=env_var_or_default("SWARM_SERVER", ""):
+    @test -n "{{server}}" || { echo "usage: just tls-ca user@host (or set SWARM_SERVER)" >&2; exit 1; }
+    @ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T proxy cat /tls/ca.pem'
+
+# The age key the server's backups are encrypted to (spec 0023): the private key is made
+# on this machine (~/.config/swarm/backup.key; keep a copy), the public one is added to
+# the server's ~/swarm.env.
+backup-key server=env_var_or_default("SWARM_SERVER", ""):
+    @test -n "{{server}}" || { echo "usage: just backup-key user@host (or set SWARM_SERVER)"; exit 1; }
+    recipient=$(sh scripts/backup-key.sh ~/.config/swarm/backup.key) \
+      && ssh {{server}} "grep -q '^SWARM_BACKUP_RECIPIENT=' ~/swarm.env 2>/dev/null || (umask 077 && echo SWARM_BACKUP_RECIPIENT=$recipient >> ~/swarm.env)" \
+      && echo "backups on {{server}} are encrypted to $recipient"
 
 # `--test` fetches the tiny test model the browser tests use instead.
 # Model files of the catalog (spec 0017) into models/, each checked against its SHA-256.
@@ -120,9 +136,13 @@ public server=env_var_or_default("SWARM_SERVER", ""):
 # The fallback for a demo when the server or its connection is down (docs/competition/demo-day.md).
 # Kept apart from the dev services; the submit password is in ~/swarm.env, created on
 # first use.
-# The whole server stack on this machine, on port 7780.
+# The whole server stack on this machine: http://localhost:7781 here, HTTPS with the
+# private CA on port 7780 for other machines. Its backups are encrypted to a key of this
+# machine's (~/.config/swarm/stack-backup.key).
 stack:
     test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)
+    grep -q '^SWARM_BACKUP_RECIPIENT=' ~/swarm.env \
+      || echo "SWARM_BACKUP_RECIPIENT=$(sh scripts/backup-key.sh ~/.config/swarm/stack-backup.key)" >> ~/swarm.env
     docker compose -p swarm-stack --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans
 
 # Stop the stack of `just stack` (its data stays).
@@ -136,13 +156,14 @@ fleet n="4" server=env_var_or_default("SWARM_SERVER", ""):
 # For the live demo (docs/competition/demo-day.md); it stops by itself once blocked.
 # A device that makes up every result joins the server's grid and is caught (spec 0004).
 cheater server=env_var_or_default("SWARM_SERVER", ""):
-    ssh {{server}} 'docker run --rm --network swarm_default --label com.centurylinklabs.watchtower.enable=false swarm-coordinator sim-worker --url ws://coordinator:7700/ws/worker --cheat-rate 1 --delay-ms 1000'
+    ssh {{server}} 'docker run --rm --network swarm_default --volume swarm_tls:/tls:ro --label com.centurylinklabs.watchtower.enable=false swarm-coordinator sim-worker --url wss://coordinator:7700/ws/worker --ca /tls/ca.pem --cheat-rate 1 --delay-ms 1000'
 
 # Restores the server's latest nightly dump into a scratch database and compares row
-# counts with the live one (deploy/backup). The live database is only read.
-backup-check server=env_var_or_default("SWARM_SERVER", ""):
+# counts with the live one (deploy/backup). The live database is only read. The dump is
+# decrypted with this machine's backup key, sent over ssh and never stored there.
+backup-check server=env_var_or_default("SWARM_SERVER", "") key="~/.config/swarm/backup.key":
     @test -n "{{server}}" || { echo "usage: just backup-check user@host (or set SWARM_SERVER)"; exit 1; }
-    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore-check.sh'
+    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore-check.sh' < {{key}}
 
 # Per-device speed of completed pi units.
 bench-report:

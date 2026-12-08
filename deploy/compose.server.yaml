@@ -1,15 +1,24 @@
 # Always-on Swarm on a shared server: `just deploy` copies the committed tree there
 # and runs `docker compose -f deploy/compose.server.yaml up -d --build`.
 #
-#   http://<server>:7780            site, worker page, dashboard (LAN)
+#   https://<server>:7780           site, worker page, dashboard, for the Caddy in front
+#                                   (TLS 1.3 with the private CA; browsers warn)
+#   http://127.0.0.1:7781           the same on the server itself only (a Funnel, a
+#                                   browser on that machine)
 #   https://<your domain>           public HTTPS from a Caddy in front of port 7780
 #                                   (deploy/front-proxy.caddy, docs/competition/demo-day.md)
 #   --profile public                + public HTTPS through Tailscale Funnel (`just public`)
 #   --profile fleet                 + simulated CPU workers on the server
 #
+# Every hop is encrypted (spec 0023): `tls-init` keeps a private CA in the `tls` volume
+# and issues each service a certificate at every start; the proxy, the site, the
+# coordinator and PostgreSQL speak only TLS 1.3 to each other and check those
+# certificates. `just tls-ca` prints the CA for the Caddy in front.
+#
 # The `backup` service dumps the database at start and every night at 03:00 UTC into
-# ~/swarm-backups on the server, keeping 14 days (`just backup-check` restores the
-# latest one into a scratch database to prove it works).
+# ~/swarm-backups on the server, encrypted with age to SWARM_BACKUP_RECIPIENT (the
+# owner's public key, `just backup-key`), keeping 14 days. `just backup-check` decrypts
+# the latest one with the owner's key and restores it into a scratch database.
 #
 # Only the proxy publishes a port. Browsers allow WebGPU (and the hashing workers use
 # to check kernels) only on HTTPS pages, so other devices join through the public
@@ -24,6 +33,32 @@ x-common: &common
     com.centurylinklabs.watchtower.enable: "false"
 
 services:
+  # The private CA (kept) and a certificate per service (new at every start). Keys are
+  # given to the user each service runs as: the coordinator `nobody`, the site `node`;
+  # the proxy runs as root, and PostgreSQL's entrypoint copies its own key.
+  tls-init:
+    build: { context: .., dockerfile: deploy/coordinator.Dockerfile }
+    image: swarm-coordinator
+    user: "0:0"
+    restart: "no"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    command:
+      - coordinator
+      - tls-init
+      - /tls
+      - --owner
+      - "65534:65534"
+      - coordinator=coordinator,localhost
+      - --owner
+      - "1000:1000"
+      - web=web
+      - --owner
+      - "0:0"
+      - proxy=proxy,localhost
+      - postgres=postgres
+    volumes: [tls:/tls]
+
   postgres:
     <<: *common
     image: postgres:18-alpine
@@ -31,7 +66,26 @@ services:
       POSTGRES_USER: swarm
       POSTGRES_PASSWORD: swarm
       POSTGRES_DB: swarm
-    volumes: [pgdata:/var/lib/postgresql]
+    # TLS 1.3 only, and only TLS from the network (postgres/pg_hba.conf). The key must
+    # belong to postgres and be readable by it alone, so it is copied in as root first.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o postgres -g postgres -m 600 /tls/postgres.key /var/run/postgresql/server.key &&
+        install -o postgres -g postgres -m 644 /tls/postgres.crt /var/run/postgresql/server.crt &&
+        exec docker-entrypoint.sh postgres
+        -c ssl=on
+        -c ssl_min_protocol_version=TLSv1.3
+        -c ssl_cert_file=/var/run/postgresql/server.crt
+        -c ssl_key_file=/var/run/postgresql/server.key
+        -c hba_file=/etc/swarm/pg_hba.conf
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - tls:/tls:ro
+      - ./postgres/pg_hba.conf:/etc/swarm/pg_hba.conf:ro
+    depends_on:
+      tls-init: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U swarm"]
       interval: 5s
@@ -42,29 +96,42 @@ services:
     build: { context: .., dockerfile: deploy/coordinator.Dockerfile }
     image: swarm-coordinator
     environment:
-      DATABASE_URL: postgres://swarm:swarm@postgres:5432/swarm
+      DATABASE_URL: postgres://swarm:swarm@postgres:5432/swarm?sslmode=verify-full&sslrootcert=/tls/ca.pem
       RUST_LOG: info
+      # HTTPS and WSS only, TLS 1.3 (spec 0023); without them it would refuse to start
+      # on the container's network address.
+      SWARM_TLS_CERT: /tls/coordinator.crt
+      SWARM_TLS_KEY: /tls/coordinator.key
+      SWARM_TLS_CA: /tls/ca.pem
       # Only whoever knows it starts jobs; anyone may still join as a worker.
       SWARM_SUBMIT_TOKEN: ${SWARM_SUBMIT_TOKEN:?set it in ~/swarm.env on the server}
       # Language models (spec 0017), copied to the server by `just deploy-models`.
       SWARM_MODELS_DIR: /models
-    volumes: ["${HOME}/swarm-models:/models:ro"]
+    volumes:
+      - "${HOME}/swarm-models:/models:ro"
+      - tls:/tls:ro
     depends_on:
       postgres: { condition: service_healthy }
 
   backup:
     <<: *common
-    image: postgres:18-alpine
+    build: { context: .., dockerfile: deploy/backup.Dockerfile }
+    image: swarm-backup
     environment:
       PGHOST: postgres
       PGUSER: swarm
       PGPASSWORD: swarm
       PGDATABASE: swarm
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /tls/ca.pem
       BACKUP_KEEP_DAYS: "14"
       BACKUP_HOUR: "3"
+      # The owner's age public key; the private key never comes to the server.
+      BACKUP_AGE_RECIPIENT: ${SWARM_BACKUP_RECIPIENT:?put the age public key in ~/swarm.env (just backup-key)}
     volumes:
       - "${HOME}/swarm-backups:/backups"
       - ./backup:/scripts:ro
+      - tls:/tls:ro
     entrypoint: ["sh", "/scripts/backup.sh"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -73,12 +140,19 @@ services:
     <<: *common
     build: { context: .., dockerfile: deploy/web.Dockerfile }
     image: swarm-web
+    volumes: [tls:/tls:ro]
+    depends_on:
+      tls-init: { condition: service_completed_successfully }
 
   proxy:
     <<: *common
     image: caddy:2-alpine
-    ports: ["${SWARM_PORT:-7780}:80"]
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports:
+      - "${SWARM_PORT:-7780}:443"
+      - "127.0.0.1:${SWARM_LOCAL_PORT:-7781}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/tls:ro
     depends_on: [coordinator, web]
 
   # https://<SWARM_PUBLIC_NAME>.<tailnet>.ts.net → proxy. Runs in userspace, so it
@@ -102,9 +176,11 @@ services:
     <<: *common
     profiles: [fleet]
     image: swarm-coordinator
-    command: ["sim-worker", "--url", "ws://coordinator:7700/ws/worker", "--workers", "${SIM_WORKERS:-4}"]
+    command: ["sim-worker", "--url", "wss://coordinator:7700/ws/worker", "--ca", "/tls/ca.pem", "--workers", "${SIM_WORKERS:-4}"]
+    volumes: [tls:/tls:ro]
     depends_on: [coordinator]
 
 volumes:
   pgdata:
   tsstate:
+  tls:
