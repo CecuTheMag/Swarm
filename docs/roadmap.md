@@ -79,7 +79,9 @@ from it, in build order; each item has its spec first:
    off are in [measurements](measurements.md#encrypted-traffic-spec-0023).
 2. **Native agent** ([spec 0022](specs/0022-native-agent.md)) for Windows, macOS and Linux:
    headless first, GPU through `wgpu`, a service that starts with the computer, signed
-   updates; with TLS-only connections and device keys from spec 0023.
+   updates; with TLS-only connections and device keys from spec 0023. Started 8
+   December: `worker-core` shared with `sim-worker`, `swarm-agent run` on every core with
+   the power cap, π on the GPU checked against the CPU.
 3. **Idle telemetry** in the agent, opt-in, to replace the timetable estimate of the
    labs' idle time (about 75 %) with measured data.
 4. **Model splitting**: one large mixture-of-experts model split across a lab's PCs,

@@ -1,6 +1,8 @@
 # 0022 — Native agent
 
-Status: planned (stage 2, December 2026)
+Status: build order steps 1–2 started 8 December 2026: `worker-core` extracted, the
+agent runs headless on every core and π on the GPU. Steps 3–7 planned. See "Built" at
+the end.
 
 ## Why
 
@@ -176,3 +178,44 @@ click, and the demo uses a pre-installed machine.
 
 Windows and macOS test machines, a lab willing to run the telemetry for two weeks, code
 signing and notarisation accounts, the update signing key.
+
+## Built (8 December 2026): steps 1 and 2 (π)
+
+- **`crates/worker-core`**: the protocol loop, downloads (checked by hash), TLS with an
+  optional private CA, and the reference kernels, moved out of `sim-worker`. What
+  computes a unit is an `Engine`. The loop now computes up to `parallel` units at once as
+  one device, keeps units still being computed alive with heartbeats, and, with
+  `power` set, rests each slot `t × (100 − p) / p` after a unit of `t`, using the lower
+  of its own power and the network's `max_power`. `sim-worker` keeps its options and
+  behaviour (one unit at a time, no rest) with its faults as an engine; the whole
+  test suite passes unchanged.
+- **`crates/agent`, binary `swarm-agent`**: `swarm-agent run [--url] [--join] [--power]
+  [--threads] [--cpu-only] [--ca]` and `swarm-agent info`.
+  - Connects only over `wss://`, except to this machine (spec 0023 L3); certificates
+    are always checked, with the public roots or `--ca`.
+  - Keeps its client id in its state directory, so its reputation survives restarts.
+  - One slot per core, at most `MAX_LEASES_PER_WORKER` (8, now a protocol constant
+    the coordinator's default also uses): a coordinator closes a connection that asks for
+    more. A machine with more cores uses 8 of them for now.
+  - Each template is pinned to the hash of the same file the coordinator hashes; a unit
+    with another hash is refused. Language-model units are refused as unfit, and the
+    agent reports no GPU buffer, so the coordinator sends it none.
+  - **GPU**: `templates/pi/pi.wgsl`, unchanged, through `wgpu` 31, dispatched in chunks
+    as the browser does. It runs only after reproducing every known answer in
+    `templates/pi/vectors.json`; otherwise the CPU computes. π units go to the GPU when
+    it is free and to the reference kernel on a CPU core when it is not, which gives the
+    same bits.
+  - Reconnects after a lost connection (1 s doubling to 60 s); stops on Ctrl-C or
+    SIGTERM.
+
+Checked: unit tests for the URL rule, the pins, the kept id, the rest formula and the GPU
+against the reference (CI runs that one on lavapipe with `SWARM_REQUIRE_GPU=1`). On the
+M1 Max (Metal): a local coordinator with redundancy 2, an agent computing every π unit on
+its GPU (`--threads 1`) and other devices on the CPU: all 16 units of 2²⁴+1 samples
+agreed. The busy share at `--power` 100 / 50 / 25 measured 1.00 / 0.50 / 0.25. It joins the
+public server over `wss://` with the public roots.
+
+Next: the path tracer and the neural sweep on the GPU (step 2), then `install`, the
+status page and the resource rules that watch the user (step 3). The lease limit per
+connection should grow with the cores a native agent declares.
+
