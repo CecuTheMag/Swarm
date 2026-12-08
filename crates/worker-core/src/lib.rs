@@ -1,0 +1,740 @@
+//! The worker side of Swarm's protocol (spec 0022): the connection to a coordinator, the
+//! loop that requests, computes and returns units, the files units refer to, and the
+//! reference kernels. `sim-worker` puts fault injection on top for tests and load; the
+//! native agent puts real devices on top (several cores, the GPU, a service).
+//!
+//! What computes a unit is an [`Engine`]: the loop hands it each unit with its inputs and
+//! sends back whatever it answers.
+
+pub mod network;
+
+use anyhow::{Context, bail};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use futures_util::{SinkExt, StreamExt};
+use protocol::{
+    CoordinatorMessage, DeviceControl, DeviceInfo, PROTOCOL_VERSION, TemplateRef, WorkerMessage,
+    templates::{nn, pi, program, pt, tt},
+};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    future::pending,
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{net::TcpStream, task::JoinSet, time::sleep_until};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
+    connect_async_tls_with_config, tungstenite::Message,
+};
+use uuid::Uuid;
+
+/// One unit as the loop hands it to an [`Engine`].
+#[derive(Debug, Clone)]
+pub struct Unit {
+    pub template: TemplateRef,
+    pub params: Value,
+    /// What the unit needs besides its params, already checked against its hash: a
+    /// program's module or a school (see [`needs_input`]). None for the rest.
+    pub input: Option<Arc<Vec<u8>>>,
+}
+
+/// What an [`Engine`] answers for a unit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Done(Value),
+    /// `unfit`: this device cannot compute units like this one at all (spec 0017), so
+    /// the coordinator stops sending them.
+    Failed {
+        reason: String,
+        unfit: bool,
+    },
+}
+
+impl Outcome {
+    pub fn failed(reason: impl std::fmt::Display) -> Self {
+        Self::Failed {
+            reason: reason.to_string(),
+            unfit: false,
+        }
+    }
+}
+
+impl From<anyhow::Result<Value>> for Outcome {
+    fn from(r: anyhow::Result<Value>) -> Self {
+        match r {
+            Ok(v) => Self::Done(v),
+            Err(e) => Self::failed(format!("{e:#}")),
+        }
+    }
+}
+
+/// Computes units. Called on a blocking thread, one call per unit; up to
+/// [`Options::parallel`] calls run at once.
+pub trait Engine: Send + Sync + 'static {
+    fn compute(&self, unit: Unit) -> Outcome;
+}
+
+/// The reference kernels on the CPU, as `sim-worker` has always computed units.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Reference {
+    /// Work budget of one program unit (see [`DEFAULT_FUEL`]).
+    pub fuel: u64,
+}
+
+impl Engine for Reference {
+    fn compute(&self, unit: Unit) -> Outcome {
+        compute_unit(&unit, self.fuel).into()
+    }
+}
+
+/// The reference computation of `unit`: programs and timetables with their input, the
+/// rest from their params. Language models are not among them (spec 0017).
+pub fn compute_unit(unit: &Unit, fuel: u64) -> anyhow::Result<Value> {
+    match (unit.template.id.as_str(), &unit.input) {
+        (tt::ID, Some(school)) => compute_timetable(school, &unit.params),
+        (program::ID, Some(module)) => compute_program(module, &unit.params, fuel),
+        (tt::ID | program::ID, None) => bail!("{} unit without its input", unit.template.id),
+        (id, _) => compute(id, unit.template.version, &unit.params),
+    }
+}
+
+/// About two minutes of work for the interpreter.
+pub const DEFAULT_FUEL: u64 = 20_000_000_000;
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// Coordinator worker endpoint, e.g. `wss://swarm.example/ws/worker`.
+    pub url: String,
+    /// Reported in `Hello`, e.g. `swarm-agent-0.1.0`.
+    pub client_version: String,
+    pub device: DeviceInfo,
+    /// Disconnect after this many completed units.
+    pub max_units: Option<u32>,
+    /// Disconnect once the queue is empty instead of polling.
+    pub exit_when_idle: bool,
+    /// The client id to report; `None` makes a new one per run.
+    pub client_id: Option<Uuid>,
+    /// Join this network (its join code) instead of the public one (spec 0010).
+    pub join_code: Option<String>,
+    /// Units kept requested at once; the browser keeps 2–8 in flight.
+    pub in_flight: u32,
+    /// Units computed at once (one per core for the agent). 1 computes them one after
+    /// the other, as one simulated device.
+    pub parallel: u32,
+    /// The share of time to compute, in percent (spec 0007): after a unit that took `t`,
+    /// its slot rests `t × (100 − p) / p`. The network's `max_power` lowers it further.
+    /// None computes without rest and ignores the network's cap (simulated devices).
+    pub power: Option<u32>,
+    /// Open the TCP connection here instead of resolving the URL's host. TLS still
+    /// uses the host name.
+    pub connect_to: Option<SocketAddr>,
+    /// Disconnect at this instant.
+    pub deadline: Option<Instant>,
+    /// Extra time each unit takes, as if on a slower device. Load tests use it to act as
+    /// many devices without needing their processors.
+    pub delay: Duration,
+    /// Whether to run reviewed community programs on the public network (spec 0012).
+    pub community: bool,
+    /// PEM certificates of a private CA to trust instead of the public roots, for a
+    /// coordinator whose certificate `coordinator tls-init` issued (spec 0023).
+    pub ca_pem: Option<Vec<u8>>,
+}
+
+impl Options {
+    /// Defaults for a worker of `url` that reports itself as `device`.
+    pub fn new(
+        url: impl Into<String>,
+        client_version: impl Into<String>,
+        device: DeviceInfo,
+    ) -> Self {
+        Self {
+            url: url.into(),
+            client_version: client_version.into(),
+            device,
+            max_units: None,
+            exit_when_idle: false,
+            client_id: None,
+            join_code: None,
+            in_flight: 1,
+            parallel: 1,
+            power: None,
+            connect_to: None,
+            deadline: None,
+            delay: Duration::ZERO,
+            community: true,
+            ca_pem: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Stats {
+    pub completed: u32,
+    pub accepted: u32,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    /// Result sent → ack received, per completed unit, in milliseconds.
+    pub round_trips_ms: Vec<u32>,
+}
+
+impl Stats {
+    pub fn merge(&mut self, other: Stats) {
+        self.completed += other.completed;
+        self.accepted += other.accepted;
+        self.bytes_sent += other.bytes_sent;
+        self.bytes_received += other.bytes_received;
+        self.round_trips_ms.extend(other.round_trips_ms);
+    }
+}
+
+/// Nearest-rank percentile of `sorted` (ascending), `q` in 0..=1; 0 when empty.
+pub fn percentile(sorted: &[u32], q: f64) -> u32 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let rank = (q * sorted.len() as f64).ceil() as usize;
+    sorted[rank.clamp(1, sorted.len()) - 1]
+}
+
+/// Computes one unit of a template that needs nothing but its params, with the
+/// reference kernel.
+pub fn compute(template_id: &str, version: u32, params: &Value) -> anyhow::Result<Value> {
+    match (template_id, version) {
+        (pi::ID, pi::VERSION) => {
+            let p: pi::UnitParams = serde_json::from_value(params.clone())?;
+            let inside = kernels::pi::count_inside(kernels::pi::UnitParams {
+                seed: p.seed,
+                unit_index: p.unit_index,
+                samples: p.samples,
+            });
+            Ok(serde_json::to_value(pi::UnitOutput { inside })?)
+        }
+        (pt::ID, pt::VERSION) => {
+            let p: pt::UnitParams = serde_json::from_value(params.clone())?;
+            let mut rgb = vec![0.0; p.w as usize * p.h as usize * 3];
+            kernels::pt::render_tile(
+                &kernels::pt::TileParams {
+                    width: p.width,
+                    height: p.height,
+                    x: p.x,
+                    y: p.y,
+                    w: p.w,
+                    h: p.h,
+                    spp: p.spp,
+                    pass: p.pass,
+                    seed: p.seed,
+                },
+                &mut rgb,
+            );
+            Ok(serde_json::to_value(pt::UnitOutput {
+                rgb: pt::encode_rgb(&rgb),
+            })?)
+        }
+        (nn::ID, nn::VERSION) => {
+            let p: nn::UnitParams = serde_json::from_value(params.clone())?;
+            let (output, _) = network::train_unit(&p).map_err(anyhow::Error::msg)?;
+            Ok(serde_json::to_value(output)?)
+        }
+        _ => bail!("unsupported template {template_id} v{version}"),
+    }
+}
+
+/// Computes one program unit (spec 0012) with the interpreter.
+pub fn compute_program(module: &[u8], params: &Value, fuel: u64) -> anyhow::Result<Value> {
+    let p: program::UnitParams = serde_json::from_value(params.clone())?;
+    let input = STANDARD.decode(p.input)?;
+    let output = programs::run(module, &input, fuel)?;
+    Ok(serde_json::to_value(program::UnitOutput {
+        output: STANDARD.encode(output),
+    })?)
+}
+
+/// Computes one timetable unit (spec 0013): a search over the school, from its seed.
+pub fn compute_timetable(school: &[u8], params: &Value) -> anyhow::Result<Value> {
+    let p: tt::UnitParams = serde_json::from_value(params.clone())?;
+    let school: tt::School = serde_json::from_slice(school)?;
+    let problem = timetable::Problem::new(&school).map_err(anyhow::Error::msg)?;
+    let slots = timetable::solve(
+        &problem,
+        timetable::Search::unit(p.seed, p.index, p.iterations),
+    );
+    let cost = timetable::cost(&problem, &slots).map_err(anyhow::Error::msg)?;
+    let bytes: Vec<u8> = slots.iter().flat_map(|s| s.to_le_bytes()).collect();
+    Ok(serde_json::to_value(tt::UnitOutput {
+        slots: STANDARD.encode(bytes),
+        cost: cost.total,
+    })?)
+}
+
+/// Where a unit's input comes from, if it needs one: the coordinator's `/api/{dir}`,
+/// by hash and file extension.
+pub fn needs_input<'a>(
+    template: &'a TemplateRef,
+    params: &'a Value,
+) -> Option<(&'static str, &'a str, &'static str)> {
+    match template.id.as_str() {
+        program::ID => Some(("modules", template.sha256.as_str(), ".wasm")),
+        tt::ID => Some((
+            "blobs",
+            params
+                .get("school")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            ".json",
+        )),
+        _ => None,
+    }
+}
+
+/// Files units refer to by their hash (program modules, schools), fetched from the
+/// coordinator the first time a unit needs one and checked against the hash.
+struct Downloads {
+    http: reqwest::Client,
+    base: reqwest::Url,
+    cache: HashMap<String, Arc<Vec<u8>>>,
+}
+
+impl Downloads {
+    fn new(opts: &Options) -> anyhow::Result<Self> {
+        let mut base = reqwest::Url::parse(&opts.url)?;
+        let scheme = match base.scheme() {
+            "ws" => "http",
+            "wss" => "https",
+            other => bail!("unsupported scheme {other}"),
+        };
+        base.set_scheme(scheme)
+            .map_err(|()| anyhow::anyhow!("cannot use {scheme} for {}", opts.url))?;
+        base.set_path("/api/");
+        let mut http = reqwest::Client::builder();
+        if let (Some(addr), Some(host)) = (opts.connect_to, base.host_str()) {
+            http = http.resolve(host, addr);
+        }
+        if let Some(pem) = &opts.ca_pem {
+            http = http.tls_certs_only(
+                reqwest::Certificate::from_pem_bundle(pem).context("reading the CA file")?,
+            );
+        }
+        Ok(Self {
+            http: http.build()?,
+            base,
+            cache: HashMap::new(),
+        })
+    }
+
+    /// `/api/{dir}/{sha256}{extension}`, checked against its hash as the browser does.
+    async fn get(
+        &mut self,
+        dir: &str,
+        sha256: &str,
+        extension: &str,
+    ) -> anyhow::Result<Arc<Vec<u8>>> {
+        if let Some(bytes) = self.cache.get(sha256) {
+            return Ok(bytes.clone());
+        }
+        let url = self.base.join(&format!("{dir}/{sha256}{extension}"))?;
+        let bytes = self
+            .http
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+        if hex::encode(Sha256::digest(&bytes)) != sha256 {
+            bail!("{dir}/{sha256} hash mismatch; refusing to run");
+        }
+        let bytes = Arc::new(bytes.to_vec());
+        self.cache.insert(sha256.to_owned(), bytes.clone());
+        Ok(bytes)
+    }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// Empty answers in a row before an `exit_when_idle` worker leaves. One is not enough:
+/// a unit another worker is claiming at that moment is skipped (`SKIP LOCKED`), so the
+/// queue can look empty while a unit still needs a result from this worker.
+const IDLE_ANSWERS: u32 = 3;
+const IDLE_RETRY: Duration = Duration::from_millis(50);
+
+async fn connect(opts: &Options) -> anyhow::Result<Socket> {
+    // Both rustls providers end up in the workspace; pick one. Errors when already set.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let connector = opts.ca_pem.as_deref().map(private_ca).transpose()?;
+    let ws = match opts.connect_to {
+        None => {
+            connect_async_tls_with_config(&opts.url, None, false, connector)
+                .await?
+                .0
+        }
+        Some(addr) => {
+            let tcp = TcpStream::connect(addr).await?;
+            client_async_tls_with_config(opts.url.as_str(), tcp, None, connector)
+                .await?
+                .0
+        }
+    };
+    Ok(ws)
+}
+
+/// A TLS client that trusts only the CA certificates in `pem` (spec 0023).
+pub fn private_ca(pem: &[u8]) -> anyhow::Result<Connector> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in CertificateDer::pem_slice_iter(pem) {
+        roots.add(cert.context("reading the CA file")?)?;
+    }
+    anyhow::ensure!(!roots.is_empty(), "no certificate in the CA file");
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
+}
+
+/// How long a slot rests after a unit that took `elapsed`, computing `power` percent
+/// of the time. 100 % (or more) does not rest; 0 is taken as 1 %.
+pub fn rest_after(elapsed: Duration, power: u32) -> Duration {
+    let p = power.clamp(1, 100);
+    elapsed.mul_f64(f64::from(100 - p) / f64::from(p))
+}
+
+/// A unit computed by a slot: its lease, the outcome, and how long it took.
+struct Computed {
+    lease_id: Uuid,
+    outcome: Outcome,
+    elapsed: Duration,
+}
+
+enum Event {
+    Stop,
+    Retry,
+    Beat,
+    Computed(Computed),
+    Rested,
+    Frame(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
+}
+
+/// Sleeps until `at`, or forever when there is no such instant.
+async fn sleep_until_opt(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => pending().await,
+    }
+}
+
+/// Connects, then computes units with `engine` until the deadline, `max_units`, an
+/// empty queue (`exit_when_idle`), removal from the network or the end of the connection.
+pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats> {
+    let mut ws = connect(&opts)
+        .await
+        .with_context(|| format!("connecting to {}", opts.url))?;
+
+    let mut stats = Stats::default();
+    let send = async |ws: &mut Socket, stats: &mut Stats, msg: WorkerMessage| {
+        let text = serde_json::to_string(&msg).expect("messages serialise");
+        stats.bytes_sent += text.len() as u64;
+        ws.send(Message::text(text)).await
+    };
+    send(
+        &mut ws,
+        &mut stats,
+        WorkerMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_version: opts.client_version.clone(),
+            device: opts.device.clone(),
+            client_id: Some(opts.client_id.unwrap_or_else(Uuid::new_v4)),
+            join_code: opts.join_code.clone(),
+            community: (!opts.community).then_some(false),
+        },
+    )
+    .await?;
+
+    // Replies the coordinator still owes: an assign or no_work per request, an ack per
+    // result. Draining stops new requests; the worker leaves once nothing is owed and
+    // nothing is left to compute.
+    let mut owed = 0u32;
+    let mut draining = false;
+    for _ in 0..opts.in_flight.max(1) {
+        send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
+        owed += 1;
+    }
+
+    let deadline = opts.deadline.map(tokio::time::Instant::from_std);
+    let mut downloads = Downloads::new(&opts)?;
+    let mut retry_at = None;
+    let mut retries = 0u32;
+    let mut heartbeat = None::<tokio::time::Interval>;
+    // Results sent and not yet acknowledged, with when they were sent.
+    let mut sent: HashMap<Uuid, Instant> = HashMap::new();
+    // Units assigned and not yet computed: kept alive by heartbeats as well.
+    let mut computing: HashSet<Uuid> = HashSet::new();
+    let mut queue: VecDeque<(Uuid, Unit)> = VecDeque::new();
+    let mut slots: JoinSet<Computed> = JoinSet::new();
+    let mut resting: JoinSet<()> = JoinSet::new();
+    let parallel = opts.parallel.max(1) as usize;
+    let mut network_power = 100u32;
+    let mut idle_answers = 0u32;
+
+    loop {
+        // Fill the free slots from the queue.
+        while slots.len() + resting.len() < parallel
+            && let Some((lease_id, unit)) = queue.pop_front()
+        {
+            let (engine, delay) = (engine.clone(), opts.delay);
+            slots.spawn(async move {
+                let started = Instant::now();
+                let outcome = tokio::task::spawn_blocking(move || engine.compute(unit))
+                    .await
+                    .unwrap_or_else(|e| Outcome::failed(format!("the computation failed: {e}")));
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                Computed {
+                    lease_id,
+                    outcome,
+                    elapsed: started.elapsed(),
+                }
+            });
+        }
+        if draining && owed == 0 && queue.is_empty() && slots.is_empty() {
+            break;
+        }
+
+        let beat = async {
+            match heartbeat.as_mut() {
+                Some(h) => h.tick().await,
+                None => pending().await,
+            }
+        };
+        let event = tokio::select! {
+            _ = sleep_until_opt(deadline) => Event::Stop,
+            _ = sleep_until_opt(retry_at) => Event::Retry,
+            _ = beat => Event::Beat,
+            Some(done) = slots.join_next(), if !slots.is_empty() => match done {
+                Ok(computed) => Event::Computed(computed),
+                Err(e) => bail!("a unit's task failed: {e}"),
+            },
+            Some(_) = resting.join_next(), if !resting.is_empty() => Event::Rested,
+            frame = ws.next() => Event::Frame(frame),
+        };
+        let frame = match event {
+            Event::Stop => break,
+            Event::Rested => continue,
+            Event::Retry => {
+                retry_at = None;
+                for _ in 0..std::mem::take(&mut retries) {
+                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
+                    owed += 1;
+                }
+                continue;
+            }
+            Event::Beat => {
+                let lease_ids = sent.keys().chain(computing.iter()).copied().collect();
+                send(&mut ws, &mut stats, WorkerMessage::Heartbeat { lease_ids }).await?;
+                continue;
+            }
+            Event::Computed(Computed {
+                lease_id,
+                outcome,
+                elapsed,
+            }) => {
+                computing.remove(&lease_id);
+                let msg = match outcome {
+                    Outcome::Done(output) => WorkerMessage::Result {
+                        lease_id,
+                        output,
+                        elapsed_ms: elapsed.as_millis() as u32,
+                    },
+                    Outcome::Failed { reason, unfit } => WorkerMessage::Failed {
+                        lease_id,
+                        reason,
+                        unfit,
+                    },
+                };
+                sent.insert(lease_id, Instant::now());
+                send(&mut ws, &mut stats, msg).await?;
+                owed += 1;
+                if let Some(own) = opts.power {
+                    let rest = rest_after(elapsed, own.min(network_power));
+                    if !rest.is_zero() {
+                        resting.spawn(tokio::time::sleep(rest));
+                    }
+                }
+                continue;
+            }
+            Event::Frame(frame) => frame,
+        };
+        let text = match frame {
+            None => break,
+            Some(frame) => match frame? {
+                Message::Text(t) => t,
+                Message::Close(_) => break,
+                _ => continue,
+            },
+        };
+        stats.bytes_received += text.len() as u64;
+        match serde_json::from_str::<CoordinatorMessage>(&text)? {
+            CoordinatorMessage::Welcome {
+                heartbeat_interval_ms,
+                ..
+            } => {
+                let period = Duration::from_millis(heartbeat_interval_ms.into());
+                let mut h = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                h.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                heartbeat = Some(h);
+            }
+            CoordinatorMessage::Assign {
+                lease_id,
+                template,
+                params,
+                ..
+            } => {
+                owed -= 1;
+                idle_answers = 0;
+                computing.insert(lease_id);
+                let input = match needs_input(&template, &params) {
+                    None => None,
+                    Some((dir, sha256, ext)) => match downloads.get(dir, sha256, ext).await {
+                        Ok(bytes) => Some(bytes),
+                        Err(e) => {
+                            computing.remove(&lease_id);
+                            let msg = WorkerMessage::Failed {
+                                lease_id,
+                                reason: format!("{e:#}"),
+                                unfit: false,
+                            };
+                            sent.insert(lease_id, Instant::now());
+                            send(&mut ws, &mut stats, msg).await?;
+                            owed += 1;
+                            continue;
+                        }
+                    },
+                };
+                queue.push_back((
+                    lease_id,
+                    Unit {
+                        template,
+                        params,
+                        input,
+                    },
+                ));
+            }
+            CoordinatorMessage::Ack {
+                lease_id, accepted, ..
+            } => {
+                owed -= 1;
+                if let Some(at) = sent.remove(&lease_id) {
+                    stats.round_trips_ms.push(at.elapsed().as_millis() as u32);
+                }
+                stats.completed += 1;
+                stats.accepted += u32::from(accepted);
+                if opts.max_units.is_some_and(|max| stats.completed >= max) {
+                    draining = true;
+                }
+                if !draining {
+                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
+                    owed += 1;
+                }
+            }
+            CoordinatorMessage::NoWork { retry_after_ms } => {
+                owed -= 1;
+                idle_answers += 1;
+                let mut wait = Duration::from_millis(retry_after_ms.into());
+                if opts.exit_when_idle {
+                    draining |= idle_answers >= IDLE_ANSWERS;
+                    wait = wait.min(IDLE_RETRY);
+                }
+                if !draining {
+                    retries += 1;
+                    retry_at.get_or_insert_with(|| tokio::time::Instant::now() + wait);
+                }
+            }
+            // Paused, outside working hours or awaiting approval: work requests get
+            // `no_work` meanwhile, which already paces the worker. The power cap applies
+            // from the next unit on.
+            CoordinatorMessage::Control { control, max_power } => {
+                network_power = max_power;
+                if control == DeviceControl::Removed {
+                    break;
+                }
+            }
+            CoordinatorMessage::Error { message } => bail!("coordinator error: {message}"),
+        }
+    }
+    let _ = ws.close(None).await;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentiles_use_nearest_rank() {
+        let v: Vec<u32> = (1..=100).collect();
+        assert_eq!(percentile(&v, 0.5), 50);
+        assert_eq!(percentile(&v, 0.95), 95);
+        assert_eq!(percentile(&v, 0.99), 99);
+        assert_eq!(percentile(&v, 1.0), 100);
+        assert_eq!(percentile(&v, 0.0), 1);
+        assert_eq!(percentile(&[7], 0.5), 7);
+        assert_eq!(percentile(&[], 0.5), 0);
+        assert_eq!(percentile(&[1, 2, 3], 0.5), 2);
+    }
+
+    #[test]
+    fn rest_keeps_the_share_of_time_computing() {
+        let s = Duration::from_secs(1);
+        assert_eq!(rest_after(s, 100), Duration::ZERO);
+        assert_eq!(rest_after(s, 150), Duration::ZERO);
+        assert_eq!(
+            rest_after(s, 75),
+            Duration::from_secs(1).mul_f64(25.0 / 75.0)
+        );
+        assert_eq!(rest_after(s, 50), s);
+        assert_eq!(rest_after(s, 25), Duration::from_secs(3));
+        assert_eq!(rest_after(s, 0), Duration::from_secs(99));
+    }
+
+    #[test]
+    fn inputs_come_from_their_hash() {
+        let template = |id: &str| TemplateRef {
+            id: id.into(),
+            version: 1,
+            sha256: "m".into(),
+        };
+        let params = serde_json::json!({ "school": "s" });
+        assert_eq!(
+            needs_input(&template(program::ID), &params),
+            Some(("modules", "m", ".wasm"))
+        );
+        assert_eq!(
+            needs_input(&template(tt::ID), &params),
+            Some(("blobs", "s", ".json"))
+        );
+        assert_eq!(needs_input(&template(pi::ID), &params), None);
+    }
+
+    #[test]
+    fn the_reference_engine_computes_pi_as_the_kernel() {
+        let unit = Unit {
+            template: TemplateRef {
+                id: pi::ID.into(),
+                version: pi::VERSION,
+                sha256: String::new(),
+            },
+            params: serde_json::json!({ "seed": 42, "unit_index": 0, "samples": 65536 }),
+            input: None,
+        };
+        assert_eq!(
+            Reference::default().compute(unit),
+            Outcome::Done(serde_json::json!({ "inside": 51425 }))
+        );
+    }
+}
