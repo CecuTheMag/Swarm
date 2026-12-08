@@ -349,6 +349,38 @@ Also found (outside the load tests):
 - WebSocket pings reset the coordinator's idle timer, so a connection kept open by a
   proxy, with the worker gone, held its units indefinitely.
 
+## Encrypted traffic (spec 0023)
+
+**Cost of internal TLS, 2026-12-08.** The coordinator and PostgreSQL in Linux containers
+on the dev laptop (OrbStack, 10 cores), with the setup of [Coordinator
+capacity](#coordinator-capacity-load-test-spec-0006): redundancy 2 with honeypots,
+π units of 2¹⁶ samples, 100 `sim-worker`s in containers, `--in-flight 4`, ramped over
+3 s, 23 s per run. *Plain*: `ws://` to the coordinator and `sslmode=disable` to the
+database. *TLS*: `wss://` (TLS 1.3, rustls) and `sslmode=verify-full` (TLS 1.3). Runs
+alternated.
+
+| Run | Plain results/s | TLS results/s | Round trip p50 / p95 / p99, plain | TLS | Failed |
+|---|---|---|---|---|---|
+| 1 | 552 | 581 | 36 / 64 / 67 ms | 41 / 58 / 62 ms | 0 |
+| 2 | 582 | 581 | 32 / 51 / 56 ms | 40 / 58 / 60 ms | 0 |
+| 3 | 582 | 580 | 31 / 51 / 56 ms | 40 / 58 / 62 ms | 0 |
+
+Throughput is the same within the noise between runs (spec 0023's bar was at most 5 %
+lost); the median round trip is about 8 ms longer, p99 about 5 ms. The first plain run
+warmed the database.
+
+**Public site, 2026-12-08, after the deploy.** `testssl.sh` 3.2.5 against
+`swarmrelay.duckdns.org`: TLS 1.3 only (SSLv2 to TLS 1.2 not offered), only
+forward-secret AEAD suites (AES-256-GCM, ChaCha20-Poly1305, AES-128-GCM), key exchange
+X25519MLKEM768, X25519 or P-256. The hops behind it (the host's Caddy to Swarm's proxy,
+the proxy to the coordinator and the site, the coordinator and the backups to
+PostgreSQL) are TLS 1.3 with the private CA. On the test stack a packet capture in the
+coordinator's, the database's and the site's containers found none of the marker
+strings sent through them (an e-mail, a job's seed, a cookie); the same capture on the
+proxy's plain loopback port found the marker, so the method sees plaintext where there
+is any. A `sim-worker` on the laptop completed units through the public address and
+through the Funnel; a browser joined the public network.
+
 ## A phone on mobile data through the public address
 
 2026-11-03: Nothing Phone (1), Chrome, on 5G (A1), opened `https://swarmrelay.duckdns.org/worker`

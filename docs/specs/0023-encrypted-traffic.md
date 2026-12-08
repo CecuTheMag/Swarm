@@ -1,7 +1,7 @@
 # 0023 — Encrypted traffic
 
 Status: build order step 1 (server side: L1, L2, L6 and the plaintext refusal) built
-8 December 2026; L3–L8 planned (stage 2, December 2026). See "Built" at the end.
+and deployed 8 December 2026; L3–L8 planned (stage 2, December 2026). See "Built" at the end.
 
 ## Why
 
@@ -225,8 +225,10 @@ What changed, and what it does not cover yet.
   key on the server. `just backup-check` sends the private key over ssh's standard input;
   the check refuses a dump that is not encrypted.
 
-Left from step 1: the HSTS `includeSubDomains` (needs our own domain); the Funnel
-container (`--profile public`) reaches the proxy over HTTPS without checking its
-certificate (`https+insecure`), as Tailscale cannot be given our CA; a measurement of
-the load test with and without internal TLS (acceptance 7) and `testssl.sh` against the
-deployed site (acceptance 2) after the next deploy.
+Deployed 8 December 2026. Acceptance 2 (`testssl.sh`: TLS 1.3 only, no weak suites)
+and 7 (no measurable loss of throughput with internal TLS) are measured in
+[measurements.md](../measurements.md#encrypted-traffic-spec-0023); 1 and 4 are checked
+by tests and on a test stack (above). Left from step 1: HSTS `includeSubDomains` (needs
+our own domain); the Funnel container (`--profile public`) reaches the proxy over HTTPS
+without checking its certificate (`https+insecure`), as Tailscale cannot be given our
+CA; the CI job with `tcpdump` (done by hand so far).

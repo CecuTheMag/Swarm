@@ -6,8 +6,10 @@
 # (`SWARM_PORT`, 7780 by default, on the Docker host).
 #
 # The hop to Swarm's proxy is HTTPS too (spec 0023): save Swarm's private CA where this
-# Caddy can read it (`just tls-ca > swarm-ca.pem` on the Docker host) and point
-# `tls_trust_pool` at that file. The CA stays the same across deploys.
+# Caddy can read it (`just tls-ca > swarm-ca.pem`; on the current host it lives in that
+# Caddy's data volume as /data/swarm-ca.pem) and point `tls_trust_pool` at it. The CA
+# stays the same across deploys. That Caddy runs with `admin off`, so it takes a new
+# Caddyfile only on a restart (`docker restart kant-caddy-1`), not `caddy reload`.
 swarmrelay.duckdns.org {
 	tls {
 		protocols tls1.3
@@ -16,7 +18,7 @@ swarmrelay.duckdns.org {
 		# Results and dashboard events stream through without buffering.
 		flush_interval -1
 		transport http {
-			tls_trust_pool file /etc/caddy/swarm-ca.pem
+			tls_trust_pool file /data/swarm-ca.pem
 			# The name on the proxy's certificate, whatever address it is reached at.
 			tls_server_name proxy
 		}

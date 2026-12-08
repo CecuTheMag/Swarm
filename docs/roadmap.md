@@ -75,8 +75,8 @@ from it, in build order; each item has its spec first:
 1. ~~**Encrypted traffic, server side**~~ ([spec 0023](specs/0023-encrypted-traffic.md)) —
    built 8 December: TLS 1.3 only at the edge, TLS 1.3 on every internal hop with a
    private CA, the coordinator refuses plain HTTP off loopback, backups encrypted with
-   age. Left: deploy it with the host Caddy's new block **(owner)**, then `testssl.sh`
-   and the load test with internal TLS on and off.
+   age. Deployed the same day; `testssl.sh` and the load test with internal TLS on and
+   off are in [measurements](measurements.md#encrypted-traffic-spec-0023).
 2. **Native agent** ([spec 0022](specs/0022-native-agent.md)) for Windows, macOS and Linux:
    headless first, GPU through `wgpu`, a service that starts with the computer, signed
    updates; with TLS-only connections and device keys from spec 0023.
