@@ -73,6 +73,12 @@ pub struct Config {
     /// This coordinator's own worker endpoint, which cheaters added by the chaos panel
     /// connect to like any device. None turns adding cheaters off.
     pub self_url: Option<String>,
+    /// The private CA that signed this coordinator's certificate, which those cheaters
+    /// trust when it serves TLS (spec 0023).
+    pub self_ca: Option<Vec<u8>>,
+    /// Session cookies are always `Secure`, not only for pages served over HTTPS: set
+    /// when the coordinator serves TLS, as in production (spec 0023).
+    pub secure_cookies: bool,
     /// Accepts jobs for, and serves, the catalog's test models (`SWARM_TEST_MODELS=1`):
     /// for browser tests and development only (spec 0017).
     pub test_models: bool,
@@ -147,6 +153,8 @@ impl Default for Config {
             submit_token: None,
             open_public: false,
             self_url: None,
+            self_ca: None,
+            secure_cookies: false,
             test_models: false,
             models_dir: "models".into(),
         }

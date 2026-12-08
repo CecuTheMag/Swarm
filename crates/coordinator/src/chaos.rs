@@ -230,6 +230,7 @@ async fn cheaters(
             join_code: join_code.clone(),
             delay: CHEATER_UNIT_TIME,
             deadline: Some(Instant::now() + CHEATER_LIFETIME),
+            ca_pem: state.config.self_ca.clone(),
             ..Options::default()
         };
         tokio::spawn(async move {

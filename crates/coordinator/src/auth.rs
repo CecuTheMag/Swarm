@@ -112,11 +112,17 @@ fn secure(headers: &HeaderMap) -> bool {
         .is_some_and(|o| o.starts_with("https://"))
 }
 
-pub fn session_cookie(token: &str, headers: &HeaderMap) -> String {
+/// `always_secure` marks it `Secure` whatever the page was served over: a coordinator
+/// that serves TLS is in production, where no page should be plain (spec 0023).
+pub fn session_cookie(token: &str, headers: &HeaderMap, always_secure: bool) -> String {
     format!(
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
         SESSION_DAYS * 24 * 3600,
-        if secure(headers) { "; Secure" } else { "" }
+        if always_secure || secure(headers) {
+            "; Secure"
+        } else {
+            ""
+        }
     )
 }
 
@@ -373,7 +379,20 @@ mod tests {
             HeaderValue::from_static("https://swarm.example"),
         );
         assert!(same_origin(&Method::DELETE, &h));
-        assert!(session_cookie("t", &h).ends_with("; Secure"));
+        assert!(session_cookie("t", &h, false).ends_with("; Secure"));
+    }
+
+    #[test]
+    fn cookies_are_secure_on_a_tls_coordinator_whatever_the_page() {
+        let mut h = HeaderMap::new();
+        assert!(!session_cookie("t", &h, false).contains("Secure"));
+        assert!(session_cookie("t", &h, true).ends_with("; Secure"));
+        h.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://lan.example"),
+        );
+        assert!(!session_cookie("t", &h, false).contains("Secure"));
+        assert!(session_cookie("t", &h, true).ends_with("; Secure"));
     }
 
     #[test]

@@ -23,7 +23,8 @@ use std::{
 };
 use tokio::{net::TcpStream, time::sleep_until};
 use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream, client_async_tls, connect_async, tungstenite::Message,
+    Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
+    connect_async_tls_with_config, tungstenite::Message,
 };
 use uuid::Uuid;
 
@@ -62,6 +63,9 @@ pub struct Options {
     /// Fault injection: refuse language-model units as a device whose answer to the
     /// model's known question was wrong (spec 0017).
     pub ai_unfit: bool,
+    /// PEM certificates of a private CA to trust instead of the public roots, for a
+    /// coordinator whose certificate `coordinator tls-init` issued (spec 0023).
+    pub ca_pem: Option<Vec<u8>>,
 }
 
 /// About two minutes of work for the interpreter.
@@ -84,6 +88,7 @@ impl Default for Options {
             fuel: DEFAULT_FUEL,
             gpu_buffer: None,
             ai_unfit: false,
+            ca_pem: None,
         }
     }
 }
@@ -240,6 +245,11 @@ impl Downloads {
         let mut http = reqwest::Client::builder();
         if let (Some(addr), Some(host)) = (opts.connect_to, base.host_str()) {
             http = http.resolve(host, addr);
+        }
+        if let Some(pem) = &opts.ca_pem {
+            http = http.tls_certs_only(
+                reqwest::Certificate::from_pem_bundle(pem).context("reading the CA file")?,
+            );
         }
         Ok(Self {
             http: http.build()?,
@@ -400,14 +410,38 @@ const IDLE_RETRY: Duration = Duration::from_millis(50);
 async fn connect(opts: &Options) -> anyhow::Result<Socket> {
     // Both rustls providers end up in the workspace; pick one. Errors when already set.
     let _ = rustls::crypto::ring::default_provider().install_default();
+    let connector = opts.ca_pem.as_deref().map(private_ca).transpose()?;
     let ws = match opts.connect_to {
-        None => connect_async(&opts.url).await?.0,
+        None => {
+            connect_async_tls_with_config(&opts.url, None, false, connector)
+                .await?
+                .0
+        }
         Some(addr) => {
             let tcp = TcpStream::connect(addr).await?;
-            client_async_tls(opts.url.as_str(), tcp).await?.0
+            client_async_tls_with_config(opts.url.as_str(), tcp, None, connector)
+                .await?
+                .0
         }
     };
     Ok(ws)
+}
+
+/// A TLS client that trusts only the CA certificates in `pem` (spec 0023).
+pub fn private_ca(pem: &[u8]) -> anyhow::Result<Connector> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in CertificateDer::pem_slice_iter(pem) {
+        roots.add(cert.context("reading the CA file")?)?;
+    }
+    anyhow::ensure!(!roots.is_empty(), "no certificate in the CA file");
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
 }
 
 enum Event {

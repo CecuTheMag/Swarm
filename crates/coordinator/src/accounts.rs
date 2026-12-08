@@ -77,7 +77,12 @@ async fn start_session(
             .execute(&state.db)
             .await?;
     }
-    Ok(HeaderValue::from_str(&auth::session_cookie(&token, headers)).expect("ASCII cookie"))
+    Ok(HeaderValue::from_str(&auth::session_cookie(
+        &token,
+        headers,
+        state.config.secure_cookies,
+    ))
+    .expect("ASCII cookie"))
 }
 
 /// `POST /api/auth/login`.

@@ -9,8 +9,38 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    let args: Vec<String> = std::env::args().collect();
+    // `coordinator tls-init DIR [--owner UID:GID] NAME=HOST,HOST ...`: the private CA and
+    // the server's certificates (spec 0023). Needs no database.
+    if args.get(1).map(String::as_str) == Some("tls-init") {
+        return tls_init(&args[2..]);
+    }
+
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let addr = std::env::var("COORDINATOR_ADDR").unwrap_or_else(|_| "0.0.0.0:7700".into());
+    let addr = std::env::var("COORDINATOR_ADDR").unwrap_or_else(|_| "127.0.0.1:7700".into());
+    let socket_addr: std::net::SocketAddr = addr
+        .parse()
+        .with_context(|| format!("COORDINATOR_ADDR {addr:?} is not an address and port"))?;
+    let tls = tls_files()?;
+    // Before anything else, so a coordinator that would serve plain HTTP to the network
+    // stops at once (spec 0023).
+    match coordinator::tls::plaintext_allowed(
+        socket_addr,
+        tls.is_some(),
+        std::env::var("SWARM_ALLOW_PLAINTEXT").is_ok_and(|v| v == "1"),
+    ) {
+        Ok(true) => tracing::warn!(
+            %addr,
+            "SWARM_ALLOW_PLAINTEXT: serving plain HTTP off loopback; anyone on the network \
+             can read and change this traffic"
+        ),
+        Ok(false) => {}
+        Err(refusal) => anyhow::bail!(refusal),
+    }
+    let tls_config = tls
+        .as_ref()
+        .map(coordinator::tls::server_config)
+        .transpose()?;
 
     let db = coordinator::connect(&database_url)
         .await
@@ -18,7 +48,6 @@ async fn main() -> anyhow::Result<()> {
 
     // `coordinator admin-create EMAIL`: a platform admin with a new random password,
     // printed once (spec 0010). Run on the server, so the password never leaves it.
-    let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("admin-create") {
         let email = args
             .get(2)
@@ -49,7 +78,26 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(%email, "bootstrap admin ready");
     }
     let mut config = Config::from_env();
-    config.self_url = self_url(&addr);
+    config.secure_cookies = tls.is_some();
+    if tls.is_some() {
+        // Cheaters of the chaos panel connect over TLS like any device; they trust the
+        // CA that signed this coordinator's certificate, which must name `localhost`.
+        match std::env::var_os("SWARM_TLS_CA") {
+            Some(path) if socket_addr.ip().is_unspecified() || socket_addr.ip().is_loopback() => {
+                config.self_ca = Some(
+                    std::fs::read(&path)
+                        .with_context(|| format!("reading SWARM_TLS_CA {}", path.display()))?,
+                );
+                config.self_url = Some(format!("wss://localhost:{}/ws/worker", socket_addr.port()));
+            }
+            _ => tracing::info!(
+                "the chaos panel cannot add cheaters: set SWARM_TLS_CA and serve on all \
+                 addresses or loopback"
+            ),
+        }
+    } else {
+        config.self_url = self_url(socket_addr);
+    }
     match (&config.submit_token, config.open_public) {
         (None, true) => tracing::warn!(
             "SWARM_OPEN_PUBLIC: anyone may start jobs and use the chaos panel on the public \
@@ -66,19 +114,75 @@ async fn main() -> anyhow::Result<()> {
     coordinator::spawn_device_counts(state.clone());
     let app = coordinator::router(state);
 
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let listener = tokio::net::TcpListener::bind(socket_addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
-    tracing::info!("coordinator listening on {addr}");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    match tls_config {
+        Some(config) => {
+            tracing::info!("coordinator listening on {addr} (TLS 1.3)");
+            let listener = coordinator::tls::TlsListener::new(listener, config)?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+        }
+        None => {
+            tracing::info!("coordinator listening on {addr}");
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// `SWARM_TLS_CERT` and `SWARM_TLS_KEY`: both or neither.
+fn tls_files() -> anyhow::Result<Option<coordinator::tls::TlsFiles>> {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    match (var("SWARM_TLS_CERT"), var("SWARM_TLS_KEY")) {
+        (Some(cert), Some(key)) => Ok(Some(coordinator::tls::TlsFiles {
+            cert: cert.into(),
+            key: key.into(),
+        })),
+        (None, None) => Ok(None),
+        _ => anyhow::bail!("set both SWARM_TLS_CERT and SWARM_TLS_KEY, or neither"),
+    }
+}
+
+/// `--owner UID:GID` gives the keys of the certificates after it to that user.
+fn tls_init(args: &[String]) -> anyhow::Result<()> {
+    const USAGE: &str =
+        "usage: coordinator tls-init DIR [--owner UID:GID] NAME=HOST,HOST ... [--owner ...]";
+    let mut args = args.iter();
+    let dir = args.next().context(USAGE)?;
+    let mut owner = None;
+    let mut leaves = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--owner" {
+            let spec = args.next().context(USAGE)?;
+            let (uid, gid) = spec.split_once(':').context(USAGE)?;
+            owner = Some((
+                uid.parse().context("--owner: UID is a number")?,
+                gid.parse().context("--owner: GID is a number")?,
+            ));
+        } else {
+            let mut leaf = arg
+                .parse::<coordinator::tls::Leaf>()
+                .map_err(anyhow::Error::msg)?;
+            leaf.owner = owner;
+            leaves.push(leaf);
+        }
+    }
+    coordinator::tls::init(std::path::Path::new(dir), &leaves)?;
+    println!(
+        "{dir}/{} and {} certificate(s) ready",
+        coordinator::tls::CA_CERT,
+        leaves.len()
+    );
     Ok(())
 }
 
 /// The worker endpoint of this process, as reached from inside it (spec 0008).
-fn self_url(addr: &str) -> Option<String> {
-    let mut addr: std::net::SocketAddr = addr.parse().ok()?;
+fn self_url(mut addr: std::net::SocketAddr) -> Option<String> {
     if addr.ip().is_unspecified() {
         addr.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
     }

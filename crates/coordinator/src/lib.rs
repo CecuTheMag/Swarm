@@ -17,6 +17,7 @@ pub mod render;
 pub mod schools;
 pub mod state;
 pub mod templates;
+pub mod tls;
 pub mod ws;
 
 use axum::{

@@ -1,5 +1,6 @@
 //! Runs one or more simulated workers against a coordinator.
 
+use anyhow::Context;
 use clap::Parser;
 use serde_json::json;
 use sim_worker::{Cheat, Options, Stats, percentile, run};
@@ -66,6 +67,10 @@ struct Args {
     /// was wrong.
     #[arg(long)]
     ai_unfit: bool,
+    /// Trust only the CA certificates in this PEM file, for a coordinator with a
+    /// certificate from `coordinator tls-init` (spec 0023).
+    #[arg(long)]
+    ca: Option<std::path::PathBuf>,
 }
 
 #[tokio::main]
@@ -115,6 +120,10 @@ async fn main() -> anyhow::Result<()> {
         fuel: args.fuel,
         gpu_buffer: args.gpu_buffer,
         ai_unfit: args.ai_unfit,
+        ca_pem: args
+            .ca
+            .map(|path| std::fs::read(&path).with_context(|| format!("reading {}", path.display())))
+            .transpose()?,
     };
     let handles: Vec<_> = (0..args.workers)
         .map(|i| {
