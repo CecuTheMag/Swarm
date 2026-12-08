@@ -8,3 +8,14 @@ DATABASE_URL = "postgres://swarm:swarm@localhost:7732/swarm"
 # starve the rest past sqlx's 30 s timeout. nextest runs each test in its own process
 # and is not limited by this.
 RUST_TEST_THREADS = "4"
+
+# macOS only: keep rustc from stripping. Release artifacts are stripped by default, and
+# rustc 1.95 does it on macOS with its own rust-objcopy (LLVM 22), which drops the
+# padding before the symbol string table whenever the indirect symbol table is not a
+# multiple of 8 bytes. The dyld of macOS 27 refuses to load such a dylib ("mis-aligned
+# LINKEDIT string pool"), so a proc-macro like sqlx-macros fails to load and the release
+# build breaks; executables still start but are malformed the same way. Unstripped
+# release builds keep a debug map (paths to the object files) and are somewhat larger.
+# Linux and the Docker images are unaffected and still strip.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "strip=none"]
