@@ -16,6 +16,10 @@ use uuid::Uuid;
 /// Bumped on any incompatible change to the worker protocol.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Units one connection may hold at once by default; a coordinator closes the
+/// connection of a worker that asks for more. Workers size their prefetch to it.
+pub const MAX_LEASES_PER_WORKER: u32 = 8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]

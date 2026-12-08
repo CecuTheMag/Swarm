@@ -148,7 +148,7 @@ impl Default for Config {
             heartbeat_interval: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(30),
             no_work_retry: Duration::from_secs(2),
-            max_leases_per_worker: 8,
+            max_leases_per_worker: protocol::MAX_LEASES_PER_WORKER as usize,
             sign_in_wait: Duration::from_secs(10),
             submit_token: None,
             open_public: false,
