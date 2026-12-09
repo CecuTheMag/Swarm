@@ -84,8 +84,10 @@ from it, in build order; each item has its spec first:
    the power cap; π, the path tracer and the neural sweep on the GPU, checked against
    the CPU; `install` as a service with a status page, pausing while the computer is
    in use or on a low battery. Next: idle telemetry, then packaging.
-3. **Idle telemetry** in the agent, opt-in, to replace the timetable estimate of the
-   labs' idle time (about 75 %) with measured data.
+3. ~~**Idle telemetry**~~ in the agent, opt-in — built 9 December (spec 0022): hourly
+   counts per device, the console's „Заетост“ with the idle share during opening
+   hours. Left **(owner)**: two weeks on a real lab, to replace the timetable estimate
+   of the labs' idle time (about 75 %) with measured data.
 4. **Model splitting**: one large mixture-of-experts model split across a lab's PCs,
    overnight batch work. Spec 0017 is revised first (it rejected splitting for phones on
    Wi-Fi in a browser); a measurement on the real lab with a written go/no-go bar comes

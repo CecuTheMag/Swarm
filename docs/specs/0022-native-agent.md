@@ -1,9 +1,9 @@
 # 0022 — Native agent
 
-Status: build order steps 1–3 built 8–9 December 2026: `worker-core` extracted, the
+Status: build order steps 1–4 built 8–9 December 2026: `worker-core` extracted, the
 agent runs headless on every core, π, the path tracer and the neural sweep on the GPU,
-installs as a service with a status page and the rules that yield to the user. Steps
-4–7 planned. See "Built" at
+installs as a service with a status page and the rules that yield to the user, and
+sends idle telemetry that the console shows. Steps 5–7 planned. See "Built" at
 the end.
 
 ## Why
@@ -96,8 +96,9 @@ Opt-in at install, chosen by the school's administrator, off by default.
   machine was on, no user input for N minutes, and CPU load below 10 %. "Idle share" is
   idle minutes over minutes the machine was on during the lab's opening hours. The
   timetable's "no class in the room" figure and this one are reported side by side.
-- A new protocol message carries it (`protocol` version bump, optional on the server so
-  browsers are unaffected).
+- A new protocol message carries it, optional on both sides. (Not a version bump, as
+  first written: the coordinator refuses any `hello` of another version, so a bump would
+  have shut out every browser. An additive message that browsers never send needs none.)
 - Result in `docs/measurements.md` after at least two weeks on at least one real lab. Until
   then the competition documents keep saying "estimate from the timetable".
 
@@ -272,6 +273,38 @@ other options, and after `uninstall` no process, plist, state or page was left.
 `plutil -lint` accepts the plist; `systemd-analyze verify` the unit (Linux, in CI). A
 CI job installs, reads the page and uninstalls on macOS and Windows runners.
 
-Next: idle telemetry (step 4). The lease limit per connection should grow with the
-cores a native agent declares.
+**9 December: idle telemetry** (step 4).
+
+- `swarm-agent install --join CODE --telemetry` (only with `--join`: the public network
+  keeps none, so volunteers' home computers leave no usage pattern on the server).
+  Every minute the agent notes four facts: input within `--idle-minutes`, the share of
+  the processor used by the other programs (`sysinfo`: all of it minus the agent's own),
+  whether it was computing, whether on battery. GPU load is not read: no driver reports
+  it portably. The minutes go into hourly counts kept in `telemetry.json` in the state
+  directory (two weeks at most), so a restart or days offline lose nothing.
+- `telemetry` (worker → coordinator, the finished hours and the one in progress) right
+  after connecting and every 10 minutes; `telemetry_stored` answers, and the agent forgets
+  the finished hours up to it. The coordinator keeps the consistent ones in
+  `device_hours` (per device of the network, the latest value of an hour winning),
+  dropping hours that cannot be true, lie in the future or are over 30 days old.
+- `GET /api/networks/{id}/telemetry?from&to&open_from&open_to&weekdays` (any member):
+  per device and in total, minutes on, idle, in use, computing and on battery, and the
+  idle share, during opening hours in the network's time zone (08–15 on school days of
+  the last two weeks by default). The console's new tab „Заетост“ shows it, with the
+  definition in words.
+- A machine that is off, or whose agent is not running, adds no minutes; at a login
+  screen with no one logged in the agent runs only with `loginctl enable-linger`
+  (Linux) or as a system service (later), so the minutes on are those of a session.
+
+Checked: unit tests of the counting (each kind of minute, hours closing and surviving a
+restart, the cap at 60 minutes and two weeks); a coordinator test of storing, the latest
+value winning, the checks, the public network keeping none, the report's opening hours,
+weekdays and roles. A real run: an agent with telemetry on this Mac against the
+development coordinator; the console's „Заетост“ showed its minutes (in use, on battery,
+as the Mac was), and an empty state outside the opening hours.
+
+Next: packaging (step 5). The two-week measurement on a real lab **(owner)**: install
+with `--telemetry` on the lab's PCs, then compare the idle share with the timetable's
+"no class in the room" figure in `docs/measurements.md`. The lease limit per connection
+should grow with the cores a native agent declares.
 
