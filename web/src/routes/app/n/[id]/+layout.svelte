@@ -35,6 +35,7 @@
 		return [
 			{ href: resolve('/app/n/[id]', { id }), label: 'Обзор', show: true },
 			{ href: resolve('/app/n/[id]/devices', { id }), label: 'Устройства', show: true },
+			{ href: resolve('/app/n/[id]/occupancy', { id }), label: 'Заетост', show: true },
 			{ href: resolve('/app/n/[id]/jobs', { id }), label: 'Задачи', show: true },
 			{ href: resolve('/app/n/[id]/schools', { id }), label: 'Училища', show: true },
 			{ href: resolve('/app/n/[id]/programs', { id }), label: 'Програми', show: true },
