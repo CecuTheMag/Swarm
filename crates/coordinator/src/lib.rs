@@ -16,6 +16,7 @@ pub mod openapi;
 pub mod render;
 pub mod schools;
 pub mod state;
+pub mod telemetry;
 pub mod templates;
 pub mod tls;
 pub mod ws;
@@ -74,6 +75,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(networks::delete),
         )
         .route("/api/networks/{id}/devices", get(networks::devices))
+        .route("/api/networks/{id}/telemetry", get(telemetry::report))
         .route(
             "/api/networks/{id}/devices/{device}",
             patch(networks::update_device).delete(networks::remove_device),

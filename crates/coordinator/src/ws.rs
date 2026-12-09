@@ -511,6 +511,15 @@ async fn worker_loop(
                     accepted: false,
                 }
             }
+
+            WorkerMessage::Telemetry { hours } => {
+                let (network_id, device_id) = (session.rules.id, session.device.id);
+                let through = db::retrying(|| {
+                    crate::telemetry::store(&state.db, network_id, device_id, &hours)
+                })
+                .await?;
+                CoordinatorMessage::TelemetryStored { through }
+            }
         };
 
         if !send(socket, &reply).await {

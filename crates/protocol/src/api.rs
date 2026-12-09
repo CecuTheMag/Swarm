@@ -373,3 +373,45 @@ mod tests {
         }
     }
 }
+
+/// What one device did during a network's opening hours (spec 0022, idle telemetry).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TelemetryTotals {
+    /// Minutes the computer was on with the agent running.
+    pub on: u32,
+    pub idle: u32,
+    pub in_use: u32,
+    pub computing: u32,
+    pub on_battery: u32,
+    /// Idle minutes over minutes on; None with no minutes on.
+    pub idle_share: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct DeviceTelemetry {
+    pub device_id: Uuid,
+    pub name: Option<String>,
+    pub totals: TelemetryTotals,
+}
+
+/// A network's idle telemetry over days and opening hours (spec 0022).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TelemetryReport {
+    /// First and last day, inclusive (YYYY-MM-DD, in `timezone`).
+    pub from: String,
+    pub to: String,
+    /// Opening hours: hours starting at `open_from` up to before `open_to`, local time.
+    pub open_from: u8,
+    pub open_to: u8,
+    /// Monday to Friday only.
+    pub weekdays: bool,
+    pub timezone: String,
+    pub devices: Vec<DeviceTelemetry>,
+    pub total: TelemetryTotals,
+}

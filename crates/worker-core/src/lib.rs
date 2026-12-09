@@ -12,7 +12,8 @@ use anyhow::{Context, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    CoordinatorMessage, DeviceControl, DeviceInfo, PROTOCOL_VERSION, TemplateRef, WorkerMessage,
+    CoordinatorMessage, DeviceControl, DeviceInfo, HourTelemetry, MAX_TELEMETRY_HOURS,
+    PROTOCOL_VERSION, TemplateRef, WorkerMessage,
     templates::{nn, pi, program, pt, tt},
 };
 use serde_json::Value;
@@ -61,6 +62,18 @@ impl Unit {
         self.stopped.load(Ordering::Relaxed)
     }
 }
+
+/// Where a worker's idle telemetry comes from (spec 0022): the native agent's sampler.
+pub trait TelemetrySource: std::fmt::Debug + Send + Sync + 'static {
+    /// The hours the coordinator has not stored yet, the one in progress included.
+    fn pending(&self) -> Vec<HourTelemetry>;
+    /// The coordinator stored the hours up to the one starting at `through`.
+    fn stored(&self, through: i64);
+}
+
+/// How often pending telemetry goes to the coordinator by default, besides right after
+/// connecting.
+pub const TELEMETRY_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// What a worker is doing, for a status page to show while [`run`] works.
 #[derive(Debug, Default)]
@@ -184,6 +197,10 @@ pub struct Options {
     pub stop: Option<tokio::sync::watch::Receiver<bool>>,
     /// Updated as the worker goes, for a status page.
     pub progress: Option<Arc<Progress>>,
+    /// Hourly idle telemetry to send, when the network's administrator turned it on.
+    pub telemetry: Option<Arc<dyn TelemetrySource>>,
+    /// How often to send it ([`TELEMETRY_EVERY`]).
+    pub telemetry_every: Duration,
 }
 
 impl Options {
@@ -211,6 +228,8 @@ impl Options {
             ca_pem: None,
             stop: None,
             progress: None,
+            telemetry: None,
+            telemetry_every: TELEMETRY_EVERY,
         }
     }
 }
@@ -458,6 +477,7 @@ struct Computed {
 
 enum Event {
     Stop,
+    Telemetry,
     Retry,
     Beat,
     Computed(Computed),
@@ -559,6 +579,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     let mut resting: JoinSet<()> = JoinSet::new();
     let parallel = opts.parallel.max(1) as usize;
     let mut network_power = 100u32;
+    // The first tick comes right after `welcome`.
+    let mut telemetry_at = None::<tokio::time::Instant>;
     let mut idle_answers = 0u32;
 
     loop {
@@ -599,6 +621,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             () = stop_requested(&mut stop) => Event::Stop,
             _ = sleep_until_opt(deadline) => Event::Stop,
             _ = sleep_until_opt(retry_at) => Event::Retry,
+            _ = sleep_until_opt(telemetry_at) => Event::Telemetry,
             _ = beat => Event::Beat,
             Some(done) = slots.join_next(), if !slots.is_empty() => match done {
                 Ok(computed) => Event::Computed(computed),
@@ -610,6 +633,19 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
         let frame = match event {
             Event::Stop => break,
             Event::Rested => continue,
+            Event::Telemetry => {
+                telemetry_at = Some(tokio::time::Instant::now() + opts.telemetry_every);
+                if let Some(source) = &opts.telemetry {
+                    let mut hours = source.pending();
+                    // The latest hours, if a long time offline left more than fit.
+                    let skip = hours.len().saturating_sub(MAX_TELEMETRY_HOURS);
+                    hours.drain(..skip);
+                    if !hours.is_empty() {
+                        send(&mut ws, &mut stats, WorkerMessage::Telemetry { hours }).await?;
+                    }
+                }
+                continue;
+            }
             Event::Retry => {
                 retry_at = None;
                 for _ in 0..std::mem::take(&mut retries) {
@@ -672,6 +708,9 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 let mut h = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
                 h.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 heartbeat = Some(h);
+                if opts.telemetry.is_some() {
+                    telemetry_at = Some(tokio::time::Instant::now());
+                }
             }
             CoordinatorMessage::Assign {
                 lease_id,
@@ -750,6 +789,11 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
                 if removed {
                     break;
+                }
+            }
+            CoordinatorMessage::TelemetryStored { through } => {
+                if let Some(source) = &opts.telemetry {
+                    source.stored(through);
                 }
             }
             CoordinatorMessage::Error { message } => bail!("coordinator error: {message}"),

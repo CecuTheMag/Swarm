@@ -42,6 +42,7 @@ use utoipa::{
         networks::update,
         networks::delete,
         networks::devices,
+        crate::telemetry::report,
         networks::update_device,
         networks::remove_device,
         networks::members,

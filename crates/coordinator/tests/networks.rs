@@ -1157,3 +1157,151 @@ async fn text_with_a_nul_character_is_refused_not_a_server_error(db: PgPool) {
     let res = axum::response::IntoResponse::into_response(coordinator::api::AppError::from(e));
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
+
+/// Idle telemetry of native agents (spec 0022): hours kept per device of a network,
+/// the latest value of an hour winning, inconsistent and future hours dropped, the
+/// public network keeping none, and the report counting only opening hours.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn telemetry_hours_are_kept_per_device_and_reported_in_opening_hours(db: PgPool) {
+    use jiff::{ToSpan, Zoned, civil::Weekday, tz::TimeZone};
+    use protocol::{HourTelemetry, api::TelemetryReport};
+
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let lab = owner.create_network("Lab").await;
+    let other = owner.create_network("Other").await;
+
+    // Last week's Monday and Saturday, in the default time zone.
+    let tz = TimeZone::get("Europe/Sofia").unwrap();
+    let today = Zoned::now().with_time_zone(tz.clone()).date();
+    let monday = today
+        .checked_sub((today.weekday().to_monday_zero_offset() as i32 + 7).days())
+        .unwrap();
+    assert_eq!(monday.weekday(), Weekday::Monday);
+    let at = |day: jiff::civil::Date, hour: i8| {
+        day.at(hour, 0, 0, 0)
+            .to_zoned(tz.clone())
+            .unwrap()
+            .timestamp()
+            .as_second()
+    };
+    let hour = |start: i64, on: u16, idle: u16, in_use: u16, computing: u16| HourTelemetry {
+        hour: start,
+        on,
+        idle,
+        in_use,
+        computing,
+        on_battery: 0,
+        idle_after_minutes: 5,
+    };
+    let send = async |ws: &mut Ws, hours: Vec<HourTelemetry>| {
+        let msg = protocol::WorkerMessage::Telemetry { hours };
+        ws.send(Message::text(serde_json::to_string(&msg).unwrap()))
+            .await
+            .unwrap();
+        match next(ws).await {
+            CoordinatorMessage::TelemetryStored { through } => through,
+            other => panic!("expected telemetry_stored, got {other:?}"),
+        }
+    };
+
+    let (mut pc1, _) = device(&addr, Some(&lab.join_code), Uuid::new_v4()).await;
+    let lesson = at(monday, 10);
+    let evening = at(monday, 20);
+    let saturday = at(monday.checked_add(5.days()).unwrap(), 10);
+    let future = Zoned::now().timestamp().as_second() / 3600 * 3600 + 7200;
+    let through = send(
+        &mut pc1,
+        vec![
+            hour(lesson, 60, 45, 10, 30),
+            hour(evening, 60, 60, 0, 60),
+            hour(saturday, 30, 30, 0, 0),
+            hour(lesson + 3600, 70, 0, 0, 0), // 70 minutes in an hour
+            hour(lesson + 1800, 10, 0, 0, 0), // not on the hour
+            hour(future, 10, 10, 0, 0),
+        ],
+    )
+    .await;
+    assert_eq!(through, future, "everything received may be forgotten");
+    // The hour in progress comes again, with more minutes: the latest wins.
+    send(&mut pc1, vec![hour(lesson, 60, 50, 10, 30)]).await;
+
+    let (mut pc2, _) = device(&addr, Some(&lab.join_code), Uuid::new_v4()).await;
+    send(&mut pc2, vec![hour(lesson, 40, 10, 30, 0)]).await;
+    // The public network keeps no telemetry.
+    let (mut public, _) = device(&addr, None, Uuid::new_v4()).await;
+    send(&mut public, vec![hour(lesson, 60, 60, 0, 0)]).await;
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM device_hours")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 4, "pc1: lesson, evening, Saturday; pc2: lesson");
+
+    let report = async |query: &str| -> TelemetryReport {
+        let res = owner
+            .get(&format!("/api/networks/{}/telemetry?{query}", lab.id))
+            .await;
+        assert_eq!(res.status(), StatusCode::OK, "{query}");
+        res.json().await.unwrap()
+    };
+    let week = format!("from={monday}&to={}", monday.checked_add(6.days()).unwrap());
+    // School days 08–15: only the lesson hour of each PC.
+    let r = report(&week).await;
+    assert_eq!((r.open_from, r.open_to, r.weekdays), (8, 15, true));
+    assert_eq!(r.timezone, "Europe/Sofia");
+    assert_eq!(r.devices.len(), 2);
+    assert_eq!((r.total.on, r.total.idle, r.total.in_use), (100, 60, 40));
+    assert_eq!(r.total.idle_share, Some(0.6));
+    let shares: Vec<_> = r
+        .devices
+        .iter()
+        .map(|d| (d.totals.on, d.totals.idle))
+        .collect();
+    assert!(shares.contains(&(60, 50)) && shares.contains(&(40, 10)));
+    // The whole week, every hour.
+    let r = report(&format!("{week}&open_from=0&open_to=24&weekdays=false")).await;
+    assert_eq!(
+        (r.total.on, r.total.idle, r.total.computing),
+        (190, 150, 90)
+    );
+    // Bad windows.
+    for bad in [
+        "open_from=15&open_to=8",
+        "open_to=25",
+        "from=2026-13-01",
+        "from=2025-01-01&to=2026-06-01",
+    ] {
+        let res = owner
+            .get(&format!("/api/networks/{}/telemetry?{bad}", lab.id))
+            .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // Another network sees none of it; a viewer of this one does.
+    let r: TelemetryReport = owner
+        .get(&format!("/api/networks/{}/telemetry?{week}", other.id))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(r.devices.is_empty() && r.total.idle_share.is_none());
+    let viewer = owner
+        .invite_member(lab.id, "viewer", "viewer@swarm.test")
+        .await;
+    assert_eq!(
+        viewer
+            .get(&format!("/api/networks/{}/telemetry?{week}", lab.id))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let outsider = owner
+        .invite_member(other.id, "owner", "outsider@swarm.test")
+        .await;
+    assert_eq!(
+        outsider
+            .get(&format!("/api/networks/{}/telemetry?{week}", lab.id))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}

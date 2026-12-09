@@ -20,6 +20,46 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// connection of a worker that asks for more. Workers size their prefetch to it.
 pub const MAX_LEASES_PER_WORKER: u32 = 8;
 
+/// One hour of a native agent's idle telemetry (spec 0022): what the computer did,
+/// counted in minutes the agent sampled. Only counts: no process names, no window
+/// titles, no input.
+///
+/// A minute is **idle** when nobody had used the keyboard or mouse for
+/// `idle_after_minutes` and the other programs used under 10 % of the processor;
+/// **in use** when someone had. A minute can be neither (no user, but other programs
+/// busy), and **computing** overlaps both (the agent had a unit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HourTelemetry {
+    /// The hour's start, in Unix seconds: a multiple of 3600.
+    #[ts(type = "number")]
+    pub hour: i64,
+    /// Minutes sampled: the computer was on and the agent running, 1–60.
+    pub on: u16,
+    pub idle: u16,
+    pub in_use: u16,
+    pub computing: u16,
+    pub on_battery: u16,
+    /// The agent's idle threshold, in minutes, for the definition above.
+    pub idle_after_minutes: u16,
+}
+
+impl HourTelemetry {
+    /// Whether the counts can be true of one hour: within it, and none above the
+    /// minutes sampled.
+    pub fn is_consistent(&self) -> bool {
+        self.hour % 3600 == 0
+            && (1..=60).contains(&self.on)
+            && self.idle + self.in_use <= self.on
+            && self.computing <= self.on
+            && self.on_battery <= self.on
+            && self.idle_after_minutes <= 24 * 60
+    }
+}
+
+/// Hours of telemetry one message may carry: two weeks.
+pub const MAX_TELEMETRY_HOURS: usize = 14 * 24;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
@@ -97,6 +137,14 @@ pub enum WorkerMessage {
         #[ts(as = "Option<bool>", optional)]
         unfit: bool,
     },
+    /// Hourly idle telemetry of a native agent whose network's administrator turned it
+    /// on (spec 0022); at most [`MAX_TELEMETRY_HOURS`]. The hour in progress may come
+    /// again later with more minutes: the coordinator keeps the latest. Answered with
+    /// `telemetry_stored`. Optional: browsers never send it, so the protocol version
+    /// stays.
+    Telemetry {
+        hours: Vec<HourTelemetry>,
+    },
 }
 
 /// Coordinator → worker.
@@ -129,6 +177,12 @@ pub enum CoordinatorMessage {
     Control {
         control: DeviceControl,
         max_power: u32,
+    },
+    /// The telemetry hours received are stored, up to the hour starting at `through`
+    /// (Unix seconds); the worker may forget the finished ones.
+    TelemetryStored {
+        #[ts(type = "number")]
+        through: i64,
     },
     /// Protocol violation; the coordinator closes the connection after sending it.
     Error {
