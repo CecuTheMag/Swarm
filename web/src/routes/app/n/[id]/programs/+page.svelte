@@ -111,13 +111,15 @@
 							class:ok={p.review === 'approved'}
 							class:bad={p.review === 'rejected'}
 							data-testid="review"
-							data-review={p.review}>{reviewText[p.review]}</span
+							data-review={p.review}
 						>
+							{reviewText[p.review]}
+						</span>
 						{#if p.review_note}<span class="muted small">{p.review_note}</span>{/if}
 						{#if admin && (p.review === 'private' || p.review === 'rejected')}
-							<button class="secondary sm" data-testid="ask-review" onclick={() => askReview(p.id)}
-								>Поискай преглед</button
-							>
+							<button class="secondary sm" data-testid="ask-review" onclick={() => askReview(p.id)}>
+								Поискай преглед
+							</button>
 						{/if}
 					</div>
 				</li>
@@ -130,24 +132,24 @@
 	<section class="card">
 		<h2>Качи програма</h2>
 		<form class="upload" onsubmit={upload}>
-			<label
-				>Име <input bind:value={name} required maxlength="80" data-testid="program-name" /></label
-			>
+			<label>
+				Име <input bind:value={name} required maxlength="80" data-testid="program-name" />
+			</label>
 			<label>Описание <input bind:value={description} maxlength="2000" /></label>
-			<label
-				>Изходен код (https://…, за прегледа)
-				<input bind:value={sourceUrl} type="url" maxlength="300" /></label
-			>
-			<label
-				>Модул (.wasm)
+			<label>
+				Изходен код (https://…, за прегледа)
+				<input bind:value={sourceUrl} type="url" maxlength="300" />
+			</label>
+			<label>
+				Модул (.wasm)
 				<input
 					type="file"
 					accept=".wasm,application/wasm"
 					required
 					data-testid="program-file"
 					onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
-				/></label
-			>
+				/>
+			</label>
 			<button type="submit" disabled={busy || !file} data-testid="upload">Качи</button>
 		</form>
 		<p class="muted small">

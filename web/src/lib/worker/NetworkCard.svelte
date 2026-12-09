@@ -64,8 +64,9 @@
 				<span class="kinds muted">
 					{#if summary.devices_gpu}<span><i class="sw gpu"></i>{summary.devices_gpu}</span>{/if}
 					{#if summary.devices_cpu}<span><i class="sw cpu"></i>{summary.devices_cpu}</span>{/if}
-					{#if summary.devices_server}<span><i class="sw srv"></i>{summary.devices_server}</span
-						>{/if}
+					{#if summary.devices_server}<span>
+							<i class="sw srv"></i>{summary.devices_server}
+						</span>{/if}
 				</span>
 			{/if}
 		</div>
@@ -84,10 +85,10 @@
 	{#if summary?.job}
 		<div class="job">
 			<div class="job-head">
-				<span
-					><Icon name={summary.job.template === 'pt' ? 'image' : 'atom'} size={16} />
-					{jobName[summary.job.template] ?? summary.job.template}</span
-				>
+				<span>
+					<Icon name={summary.job.template === 'pt' ? 'image' : 'atom'} size={16} />
+					{jobName[summary.job.template] ?? summary.job.template}
+				</span>
 				<span class="muted">{Math.round(progress * 100)} %</span>
 			</div>
 			<div class="progress"><div style:width="{progress * 100}%"></div></div>

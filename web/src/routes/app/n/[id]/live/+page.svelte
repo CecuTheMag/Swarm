@@ -33,9 +33,9 @@
 	<title>На живо · {view?.name ?? 'Рояк'}</title>
 </svelte:head>
 
-<a class="back" href={resolve('/app/n/[id]', { id })}
-	><Icon name="arrow" size={14} /> Към конзолата</a
->
+<a class="back" href={resolve('/app/n/[id]', { id })}>
+	<Icon name="arrow" size={14} /> Към конзолата
+</a>
 
 {#if view && jobId}
 	{#key jobId}

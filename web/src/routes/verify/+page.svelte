@@ -132,9 +132,9 @@
 				<dd><code data-testid="verify-accepted">{text(sample.output)}</code></dd>
 				<dt>Вашият отговор</dt>
 				<dd>
-					<code data-testid="verify-recomputed" class:bad={phase === 'different'}
-						>{text(recomputed) || '…'}</code
-					>
+					<code data-testid="verify-recomputed" class:bad={phase === 'different'}>
+						{text(recomputed) || '…'}
+					</code>
 				</dd>
 			</dl>
 			<p class="muted small">

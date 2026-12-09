@@ -92,10 +92,10 @@
 		{/if}
 		{#if running}
 			<a class="job" href={resolve('/app/n/[id]/jobs', { id })}>
-				<span
-					><Icon name={running.template === 'pt' ? 'image' : 'atom'} size={16} />
-					{running.template === 'pt' ? 'Изображение' : 'Числото π'}</span
-				>
+				<span>
+					<Icon name={running.template === 'pt' ? 'image' : 'atom'} size={16} />
+					{running.template === 'pt' ? 'Изображение' : 'Числото π'}
+				</span>
 				<div class="progress">
 					<div style:width="{(100 * running.units_done) / running.units_total}%"></div>
 				</div>

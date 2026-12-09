@@ -52,8 +52,9 @@
 								: undefined}
 							data-testid="nav-network"
 						>
-							<span class="dot-wrap"><span class="dot" class:on={n.devices_online > 0}></span></span
-							>
+							<span class="dot-wrap">
+								<span class="dot" class:on={n.devices_online > 0}></span>
+							</span>
 							<span class="net-name">{n.name}</span>
 							<span class="count">{n.devices_online}</span>
 						</a>
@@ -72,13 +73,12 @@
 						</a>
 					{/if}
 					<span class="who">
-						<span class="avatar" aria-hidden="true"
-							>{account.me.name.slice(0, 1).toUpperCase()}</span
-						>
-						<span class="muted"
-							><span class="name">{account.me.name}</span><br /><small>{account.me.email}</small
-							></span
-						>
+						<span class="avatar" aria-hidden="true">
+							{account.me.name.slice(0, 1).toUpperCase()}
+						</span>
+						<span class="muted">
+							<span class="name">{account.me.name}</span><br /><small>{account.me.email}</small>
+						</span>
 					</span>
 					<button class="ghost sm" onclick={logout} data-testid="logout">Изход</button>
 				</div>

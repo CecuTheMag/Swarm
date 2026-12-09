@@ -122,8 +122,9 @@
 				{#if p.description}<p>{p.description}</p>{/if}
 				<p class="small">
 					{#if p.source_url}
-						Изходен код: <a href={p.source_url} rel="external noopener noreferrer">{p.source_url}</a
-						>
+						Изходен код: <a href={p.source_url} rel="external noopener noreferrer">
+							{p.source_url}
+						</a>
 					{:else}
 						<span class="bad">Без връзка към изходния код.</span>
 					{/if}
@@ -132,9 +133,9 @@
 				<input bind:value={notes[p.id]} maxlength="2000" placeholder="Бележка към мрежата" />
 				<div class="decide">
 					<button data-testid="approve" onclick={() => decide(p.id, true)}>Одобри</button>
-					<button class="secondary" data-testid="reject" onclick={() => decide(p.id, false)}
-						>Откажи</button
-					>
+					<button class="secondary" data-testid="reject" onclick={() => decide(p.id, false)}>
+						Откажи
+					</button>
 				</div>
 			</article>
 		{/each}

@@ -46,11 +46,11 @@
 	});
 </script>
 
-<span bind:this={el} class="num-roll"
-	><span aria-hidden="true">{format(shown)}</span><span class="visually-hidden"
-		>{format(value)}</span
-	></span
->
+<span bind:this={el} class="num-roll">
+	<span aria-hidden="true">{format(shown)}</span><span class="visually-hidden">
+		{format(value)}
+	</span>
+</span>
 
 <style>
 	.num-roll {

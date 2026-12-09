@@ -51,12 +51,14 @@
 
 {#snippet hourText(h: Placed)}
 	{@const mark = h.pinned ? '🔒' : pinned.has(h.hour) ? '📌' : ''}
-	<strong
-		>{h.subject}{#if mark}<span
+	<strong>
+		{h.subject}{#if mark}<span
 				class="mark"
-				title={h.pinned ? 'закрепен в данните на училището' : 'закрепен'}>{mark}</span
-			>{/if}</strong
-	>
+				title={h.pinned ? 'закрепен в данните на училището' : 'закрепен'}
+			>
+				{mark}
+			</span>{/if}
+	</strong>
 	<span class="muted">{kind === 'class' ? h.teacher : h.class}</span>
 	{#if h.room}<span class="muted room">{h.room}</span>{/if}
 {/snippet}
@@ -114,8 +116,10 @@
 											disabled={h.pinned}
 											data-testid="hour"
 											data-hour={h.hour}
-											onclick={() => edit.onhour(h.hour)}>{@render hourText(h)}</button
+											onclick={() => edit.onhour(h.hour)}
 										>
+											{@render hourText(h)}
+										</button>
 									{:else}
 										<div class="hour" data-testid="hour" data-hour={h.hour}>
 											{@render hourText(h)}

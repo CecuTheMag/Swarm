@@ -75,9 +75,9 @@
 	>
 		<label>От <input type="date" bind:value={from} /></label>
 		<label>До <input type="date" bind:value={to} /></label>
-		<label
-			>Часове от <input type="number" min="0" max="23" bind:value={openFrom} class="hour" /></label
-		>
+		<label>
+			Часове от <input type="number" min="0" max="23" bind:value={openFrom} class="hour" />
+		</label>
 		<label>до <input type="number" min="1" max="24" bind:value={openTo} class="hour" /></label>
 		<label class="check"><input type="checkbox" bind:checked={weekdays} /> само делнични дни</label>
 		<button type="submit" class="sm">Покажи</button>

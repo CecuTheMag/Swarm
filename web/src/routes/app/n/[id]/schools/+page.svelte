@@ -149,9 +149,9 @@
 					onchange={pick}
 				/>
 			</label>
-			<button type="button" class="secondary" onclick={startEmpty} data-testid="new-school"
-				>Започни от празно</button
-			>
+			<button type="button" class="secondary" onclick={startEmpty} data-testid="new-school">
+				Започни от празно
+			</button>
 		</div>
 		{#if importErrors.length > 0}
 			<div class="notice bad" role="alert" data-testid="import-errors">

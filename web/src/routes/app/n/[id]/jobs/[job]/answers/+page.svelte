@@ -77,8 +77,9 @@
 	<title>Текст с ИИ · {network.view?.name} · Рояк</title>
 </svelte:head>
 
-<a class="back" href={resolve('/app/n/[id]/jobs', { id })}><Icon name="arrow" size={14} /> Задачи</a
->
+<a class="back" href={resolve('/app/n/[id]/jobs', { id })}>
+	<Icon name="arrow" size={14} /> Задачи
+</a>
 
 {#if missing}
 	<div class="card">
@@ -102,17 +103,18 @@
 				class:live={job.status === 'running'}
 				class:ok={job.status === 'done'}
 				class:bad={job.status === 'failed'}
-				>{job.error === 'cancelled' ? 'спряна' : statusText[job.status]}</span
 			>
+				{job.error === 'cancelled' ? 'спряна' : statusText[job.status]}
+			</span>
 		</div>
 		<div class="progress" aria-hidden="true">
 			<div style:width="{(100 * answered) / Math.max(prompts.length, 1)}%"></div>
 		</div>
 		<div class="actions">
 			{#if answered > 0}
-				<button class="secondary" onclick={csv} data-testid="download-csv"
-					>Изтегли като таблица</button
-				>
+				<button class="secondary" onclick={csv} data-testid="download-csv">
+					Изтегли като таблица
+				</button>
 				<button class="secondary" onclick={text}>Изтегли като текст</button>
 			{/if}
 			{#if admin && running}

@@ -142,9 +142,9 @@
 			<h2>Максимална мощност</h2>
 			<div class="segmented" role="group" aria-label="Максимална мощност">
 				{#each [25, 50, 75, 100] as p (p)}
-					<button type="button" aria-pressed={maxPower === p} onclick={() => (maxPower = p)}
-						>{p} %</button
-					>
+					<button type="button" aria-pressed={maxPower === p} onclick={() => (maxPower = p)}>
+						{p} %
+					</button>
 				{/each}
 			</div>
 			<p class="muted hint">
@@ -171,8 +171,10 @@
 										type="button"
 										class="day"
 										aria-pressed={w.days.includes(j + 1)}
-										onclick={() => toggleDay(w, j + 1)}>{d}</button
+										onclick={() => toggleDay(w, j + 1)}
 									>
+										{d}
+									</button>
 								{/each}
 							</div>
 							<label class="time">от <input type="time" bind:value={w.from} required /></label>
@@ -194,8 +196,10 @@
 						type="button"
 						class="secondary sm"
 						onclick={afterSchool}
-						data-testid="after-school">След училище</button
+						data-testid="after-school"
 					>
+						След училище
+					</button>
 				</div>
 				<p class="muted hint">
 					Интервал, чийто край е преди началото, продължава след полунощ (15:00–08:00). Часова зона:
@@ -222,9 +226,9 @@
 		{#if admin}
 			<div class="save">
 				<button type="submit" class="lg" disabled={busy} data-testid="save-rules">Запази</button>
-				{#if saved}<span class="badge ok" role="status"
-						><Icon name="check" size={14} /> Запазено</span
-					>{/if}
+				{#if saved}<span class="badge ok" role="status">
+						<Icon name="check" size={14} /> Запазено
+					</span>{/if}
 			</div>
 		{/if}
 		{#if error}<p class="notice bad" role="alert">{error}</p>{/if}

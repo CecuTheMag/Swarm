@@ -110,11 +110,11 @@
 				<div class="tip" style:left="{Math.min(78, Math.max(22, (x(hover, points) / W) * 100))}%">
 					<strong>{Math.round(((hover + 1) / points) * 100)} % от обучението</strong>
 					{#each shown as s (s.row.config)}
-						<span
-							><span class="swatch" style:--c="var(--s{s.slot + 1})"></span> #{s.rank + 1}: {s.row.curve[
+						<span>
+							<span class="swatch" style:--c="var(--s{s.slot + 1})"></span> #{s.rank + 1}: {s.row.curve[
 								hover
-							].toFixed(3)}</span
-						>
+							].toFixed(3)}
+						</span>
 					{/each}
 				</div>
 			{/if}

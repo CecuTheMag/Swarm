@@ -361,8 +361,8 @@
 	</div>
 {:else if school}
 	<header class="card head">
-		<label class="name"
-			>Име
+		<label class="name">
+			Име
 			<input
 				value={school.name}
 				maxlength="80"
@@ -373,31 +373,35 @@
 					if (v) school!.name = v;
 					else e.currentTarget.value = school!.name;
 				}}
-			/></label
-		>
+			/>
+		</label>
 		<div class="actions">
-			<span class="badge" class:ok={!dirty} data-testid="save-state" data-dirty={dirty}
-				>{dirty ? 'незапазени промени' : 'запазено'}</span
-			>
+			<span class="badge" class:ok={!dirty} data-testid="save-state" data-dirty={dirty}>
+				{dirty ? 'незапазени промени' : 'запазено'}
+			</span>
 			{#if admin}
-				<button type="button" disabled={!dirty || busy} onclick={save} data-testid="save-school"
-					>Запази</button
-				>
+				<button type="button" disabled={!dirty || busy} onclick={save} data-testid="save-school">
+					Запази
+				</button>
 			{/if}
 			<button
 				type="button"
 				class="secondary"
 				disabled={school.lessons.length === 0}
 				onclick={() => download(`${school!.name}.csv`, 'text/csv', exportPlan(school!))}
-				data-testid="export-csv">CSV</button
+				data-testid="export-csv"
 			>
+				CSV
+			</button>
 			<button
 				type="button"
 				class="secondary"
 				onclick={() =>
 					download(`${school!.name}.json`, 'application/json', JSON.stringify(school, null, 1))}
-				data-testid="export-json">JSON</button
+				data-testid="export-json"
 			>
+				JSON
+			</button>
 		</div>
 	</header>
 
@@ -407,8 +411,8 @@
 	<section class="card">
 		<h2>Седмица</h2>
 		<div class="fields">
-			<label
-				>Учебни дни
+			<label>
+				Учебни дни
 				<select
 					value={school.days}
 					disabled={!admin}
@@ -416,10 +420,10 @@
 					onchange={(e) => week(Number(e.currentTarget.value), school!.periods)}
 				>
 					{#each [5, 6] as d (d)}<option value={d}>{d}</option>{/each}
-				</select></label
-			>
-			<label
-				>Часове на ден
+				</select>
+			</label>
+			<label>
+				Часове на ден
 				<input
 					type="number"
 					min="1"
@@ -428,8 +432,8 @@
 					disabled={!admin}
 					data-testid="school-periods"
 					onchange={(e) => week(school!.days, Number(e.currentTarget.value))}
-				/></label
-			>
+				/>
+			</label>
 			<p class="muted small">
 				{school.classes.length} паралелки · {school.teachers.length} учители · {school.rooms.length}
 				стаи · {school.lessons.reduce((n, l) => n + l.per_week, 0)} часа седмично
@@ -461,31 +465,39 @@
 				type="button"
 				aria-pressed={part === 'plan'}
 				onclick={() => (part = 'plan')}
-				data-testid="part-plan">Учебен план</button
+				data-testid="part-plan"
 			>
+				Учебен план
+			</button>
 			<button
 				type="button"
 				aria-pressed={part === 'teacher'}
 				onclick={() => (part = 'teacher')}
-				data-testid="part-teachers">Учители</button
+				data-testid="part-teachers"
 			>
+				Учители
+			</button>
 			<button
 				type="button"
 				aria-pressed={part === 'class'}
 				onclick={() => (part = 'class')}
-				data-testid="part-classes">Паралелки</button
+				data-testid="part-classes"
 			>
+				Паралелки
+			</button>
 			<button
 				type="button"
 				aria-pressed={part === 'room'}
 				onclick={() => (part = 'room')}
-				data-testid="part-rooms">Стаи</button
+				data-testid="part-rooms"
 			>
+				Стаи
+			</button>
 		</div>
 
 		{#if part === 'plan'}
-			<label class="filter"
-				>Паралелка
+			<label class="filter">
+				Паралелка
 				<select
 					bind:value={classFilter}
 					data-testid="class-filter"
@@ -495,8 +507,8 @@
 				>
 					<option value="all">всички</option>
 					{#each school.classes as c, i (i)}<option value={i}>{c.name}</option>{/each}
-				</select></label
-			>
+				</select>
+			</label>
 			<div class="table-wrap">
 				<table data-testid="plan">
 					<thead>
@@ -523,9 +535,9 @@
 								<td data-testid="lesson-pins">{pinsText(l.pinned)}</td>
 								{#if admin}
 									<td class="row-actions">
-										<button type="button" class="ghost sm" onclick={() => startEditing(index)}
-											>Промени</button
-										>
+										<button type="button" class="ghost sm" onclick={() => startEditing(index)}>
+											Промени
+										</button>
 										<button
 											type="button"
 											class="ghost sm"
@@ -534,8 +546,10 @@
 											onclick={() => {
 												pinError = null;
 												pinning = pinning === index ? null : index;
-											}}>Закрепи</button
+											}}
 										>
+											Закрепи
+										</button>
 										<button
 											type="button"
 											class="ghost sm"
@@ -544,8 +558,10 @@
 												edit(() => removeLesson(school!, index));
 												editing = null;
 												pinning = null;
-											}}>Махни</button
+											}}
 										>
+											Махни
+										</button>
 									</td>
 								{/if}
 							</tr>
@@ -574,42 +590,42 @@
 					{#if pinError}<p class="notice bad" role="alert" data-testid="pin-error">
 							{pinError}
 						</p>{/if}
-					<button type="button" class="secondary sm" onclick={() => (pinning = null)}
-						>Затвори</button
-					>
+					<button type="button" class="secondary sm" onclick={() => (pinning = null)}>
+						Затвори
+					</button>
 				</div>
 			{/if}
 			{#if admin}
 				<form class="lesson-form" onsubmit={submitLesson} data-testid="lesson-form">
-					<label
-						>Паралелка <input
+					<label>
+						Паралелка <input
 							bind:value={form.class}
 							list="class-names"
 							required
 							maxlength="80"
 							data-testid="lesson-class"
-						/></label
-					>
-					<label
-						>Предмет <input
+						/>
+					</label>
+					<label>
+						Предмет <input
 							bind:value={form.subject}
 							list="subject-names"
 							required
 							maxlength="80"
 							data-testid="lesson-subject"
-						/></label
-					>
-					<label
-						>Учител <input
+						/>
+					</label>
+					<label>
+						Учител <input
 							bind:value={form.teacher}
 							list="teacher-names"
 							required
 							maxlength="80"
 							data-testid="lesson-teacher"
-						/></label
-					>
-					<label
-						>Седмично <input
+						/>
+					</label>
+					<label>
+						Седмично <input
 							type="number"
 							min="1"
 							max={school.days * school.periods}
@@ -617,30 +633,30 @@
 							oninput={perWeekChanged}
 							required
 							data-testid="lesson-per-week"
-						/></label
-					>
-					<label
-						>Най-много на ден <input
+						/>
+					</label>
+					<label>
+						Най-много на ден <input
 							type="number"
 							min="1"
 							max={school.periods}
 							bind:value={form.max_per_day}
 							required
 							data-testid="lesson-max"
-						/></label
-					>
-					<label
-						>Стая (ако е нужна) <input
+						/>
+					</label>
+					<label>
+						Стая (ако е нужна) <input
 							bind:value={form.room}
 							list="room-names"
 							maxlength="80"
 							data-testid="lesson-room"
-						/></label
-					>
+						/>
+					</label>
 					<div class="form-actions">
-						<button type="submit" data-testid="lesson-submit"
-							>{editing === null ? 'Добави час' : 'Запази часа'}</button
-						>
+						<button type="submit" data-testid="lesson-submit">
+							{editing === null ? 'Добави час' : 'Запази часа'}
+						</button>
 						{#if editing !== null}
 							<button
 								type="button"
@@ -648,8 +664,10 @@
 								onclick={() => {
 									editing = null;
 									form = blank();
-								}}>Отказ</button
+								}}
 							>
+								Отказ
+							</button>
 						{/if}
 					</div>
 				</form>
@@ -686,8 +704,8 @@
 							/>
 							<span class="muted small">{hoursOf(kind, index)} часа седмично</span>
 							{#if kind === 'teacher'}
-								<label class="inline"
-									>най-много на ден
+								<label class="inline">
+									най-много на ден
 									<input
 										type="number"
 										min="1"
@@ -696,8 +714,8 @@
 										disabled={!admin}
 										data-testid="teacher-max"
 										onchange={(e) => maxPerDay(index, e.currentTarget.value)}
-									/></label
-								>
+									/>
+								</label>
 							{/if}
 							{#if kind !== 'room'}
 								{@const away = (kind === 'class' ? school.classes : school.teachers)[index]
@@ -710,16 +728,19 @@
 									onclick={() =>
 										(picking =
 											picking?.kind === kind && picking.index === index ? null : { kind, index })}
-									>{away.length === 0 ? 'Отсъствия' : `Отсъствия: ${away.length} часа`}</button
 								>
+									{away.length === 0 ? 'Отсъствия' : `Отсъствия: ${away.length} часа`}
+								</button>
 							{/if}
 							{#if admin}
 								<button
 									type="button"
 									class="ghost sm"
 									data-testid="remove-entry"
-									onclick={() => removeEntry(kind, index)}>Махни</button
+									onclick={() => removeEntry(kind, index)}
 								>
+									Махни
+								</button>
 							{/if}
 						</div>
 						{#if kind !== 'room' && picking?.kind === kind && picking.index === index}
@@ -759,35 +780,39 @@
 		<section class="card">
 			<h2>Търсене на разписание</h2>
 			<div class="segmented" role="group" aria-label="Колко да се търси">
-				<button type="button" aria-pressed={effort === 'quick'} onclick={() => (effort = 'quick')}
-					>Бързо</button
+				<button type="button" aria-pressed={effort === 'quick'} onclick={() => (effort = 'quick')}>
+					Бързо
+				</button>
+				<button
+					type="button"
+					aria-pressed={effort === 'normal'}
+					onclick={() => (effort = 'normal')}
 				>
-				<button type="button" aria-pressed={effort === 'normal'} onclick={() => (effort = 'normal')}
-					>Нормално</button
-				>
-				<button type="button" aria-pressed={effort === 'deep'} onclick={() => (effort = 'deep')}
-					>Задълбочено</button
-				>
+					Нормално
+				</button>
+				<button type="button" aria-pressed={effort === 'deep'} onclick={() => (effort = 'deep')}>
+					Задълбочено
+				</button>
 			</div>
 			<div class="fields">
-				<label
-					>Търсения <input
+				<label>
+					Търсения <input
 						type="number"
 						min="1"
 						max="500"
 						bind:value={searches}
 						data-testid="school-searches"
-					/></label
-				>
+					/>
+				</label>
 				{#if !network.view?.public}
-					<label
-						>Проверка
+					<label>
+						Проверка
 						<select bind:value={quorum} data-testid="school-quorum">
 							<option value={1}>1 резултат (вярвам на устройствата)</option>
 							<option value={2}>2 съвпадащи резултата</option>
 							<option value={3}>3 съвпадащи резултата</option>
-						</select></label
-					>
+						</select>
+					</label>
 				{/if}
 			</div>
 			{#if dirty}
@@ -799,8 +824,10 @@
 				type="button"
 				disabled={busy || dirty || version === null || problems.length > 0}
 				onclick={search}
-				data-testid="school-search">Търси разписание</button
+				data-testid="school-search"
 			>
+				Търси разписание
+			</button>
 		</section>
 		{#if version !== null}
 			<section class="card danger-zone">

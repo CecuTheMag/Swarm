@@ -292,9 +292,9 @@
 					</div>
 					<div class="hero-stat">
 						<span class="num">{total(totals.devices)}</span>
-						<span class="muted"
-							>устройства са помагали · <a href={resolve('/worker')}>включете своето</a></span
-						>
+						<span class="muted">
+							устройства са помагали · <a href={resolve('/worker')}>включете своето</a>
+						</span>
 					</div>
 				{:else}
 					<div class="hero-stat">
@@ -460,9 +460,9 @@
 				отговор, а онези, които грешат, губят доверие и биват блокирани. Работата им се изчислява
 				наново.
 			</p>
-			<a class="more-link" href={resolve('/verify')}
-				>Проверете сами, на своето устройство <Icon name="arrow" size={16} /></a
-			>
+			<a class="more-link" href={resolve('/verify')}>
+				Проверете сами, на своето устройство <Icon name="arrow" size={16} />
+			</a>
 		</div>
 		<div class="card verdict" use:reveal={100} use:inview use:tilt={4}>
 			<div class="verdict-head mono" aria-hidden="true">
@@ -533,9 +533,9 @@
 			</ul>
 		</div>
 		<div class="org-cta" use:reveal>
-			<a class="button lg" href={resolve('/login')}
-				>Вход в конзолата <Icon name="arrow" size={18} /></a
-			>
+			<a class="button lg" href={resolve('/login')}>
+				Вход в конзолата <Icon name="arrow" size={18} />
+			</a>
 			<span class="muted">Достъпът е с покана от администратора на платформата.</span>
 		</div>
 	</section>
@@ -589,33 +589,24 @@
 		<h2>Още</h2>
 		<ul class="rows">
 			<li>
-				<a href={resolve('/join')}
-					><Icon name="key" size={20} /><span>Включи се с код</span><Icon
-						name="chevron"
-						size={18}
-					/></a
-				>
+				<a href={resolve('/join')}>
+					<Icon name="key" size={20} /><span>Включи се с код</span><Icon name="chevron" size={18} />
+				</a>
 			</li>
 			<li>
-				<a href={resolve('/selftest')}
-					><Icon name="check" size={20} /><span>Самопроверка</span><Icon
-						name="chevron"
-						size={18}
-					/></a
-				>
+				<a href={resolve('/selftest')}>
+					<Icon name="check" size={20} /><span>Самопроверка</span><Icon name="chevron" size={18} />
+				</a>
 			</li>
 			<li>
-				<a href={resolve('/verify')}
-					><Icon name="check" size={20} /><span>Провери сам</span><Icon
-						name="chevron"
-						size={18}
-					/></a
-				>
+				<a href={resolve('/verify')}>
+					<Icon name="check" size={20} /><span>Провери сам</span><Icon name="chevron" size={18} />
+				</a>
 			</li>
 			<li>
-				<a href={resolve('/app')}
-					><Icon name="grid" size={20} /><span>Конзола</span><Icon name="chevron" size={18} /></a
-				>
+				<a href={resolve('/app')}>
+					<Icon name="grid" size={20} /><span>Конзола</span><Icon name="chevron" size={18} />
+				</a>
 			</li>
 		</ul>
 		<p class="muted fine">

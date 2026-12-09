@@ -210,9 +210,9 @@
 		<div class="table-wrap">
 			<table>
 				<thead>
-					<tr
-						><th>Начално число</th><th>Част</th><th>Проби</th><th>Очаквано</th><th>Получено</th></tr
-					>
+					<tr>
+						<th>Начално число</th><th>Част</th><th>Проби</th><th>Очаквано</th><th>Получено</th>
+					</tr>
 				</thead>
 				<tbody>
 					{#each piRows as r, i (i)}

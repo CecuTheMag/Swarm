@@ -56,8 +56,10 @@
 								type="button"
 								class="ghost sm"
 								onclick={() => day(d)}
-								data-testid="away-day-{d}">{DAY_NAMES[d] ?? d + 1}</button
+								data-testid="away-day-{d}"
 							>
+								{DAY_NAMES[d] ?? d + 1}
+							</button>
 						{:else}
 							{DAY_NAMES[d] ?? d + 1}
 						{/if}
@@ -81,8 +83,9 @@
 								disabled={why !== undefined}
 								data-testid="{mode}-{d}-{p}"
 								onclick={() => ontoggle([{ day: d, period: p }])}
-								>{isMarked(d, p) ? (mode === 'away' ? 'няма' : '📌') : why ? '–' : ''}</button
 							>
+								{isMarked(d, p) ? (mode === 'away' ? 'няма' : '📌') : why ? '–' : ''}
+							</button>
 						</td>
 					{/each}
 				</tr>

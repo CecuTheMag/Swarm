@@ -481,9 +481,9 @@
 	<canvas bind:this={canvas} aria-hidden="true"></canvas>
 	<div class="shimmer" aria-hidden="true"></div>
 	{#if label}
-		<span class="tip mono" style:left="{label.x}px" style:top="{label.y}px" aria-hidden="true"
-			>{label.text}</span
-		>
+		<span class="tip mono" style:left="{label.x}px" style:top="{label.y}px" aria-hidden="true">
+			{label.text}
+		</span>
 	{/if}
 </div>
 

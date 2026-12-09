@@ -73,12 +73,14 @@
 							1
 								? 'слой'
 								: 'слоя'}, партида {cell.batch})"
-							data-testid="heat-cell">{(cell.accuracy * 100).toFixed(0)}</span
+							data-testid="heat-cell"
 						>
+							{(cell.accuracy * 100).toFixed(0)}
+						</span>
 					{:else}
-						<span class="cell empty" role="cell" title="{h} неврона, скорост {lr}: още се обучава"
-							>…</span
-						>
+						<span class="cell empty" role="cell" title="{h} неврона, скорост {lr}: още се обучава">
+							…
+						</span>
 					{/if}
 				{/each}
 			</div>

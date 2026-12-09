@@ -92,9 +92,10 @@
 		<ul class="list">
 			{#each pending as d (d.id)}
 				<li data-testid="pending-device">
-					<span class="who"
-						><Icon name="phone" size={18} /> {kind[d.backend]} · {deviceDetail(d)}</span
-					>
+					<span class="who">
+						<Icon name="phone" size={18} />
+						{kind[d.backend]} · {deviceDetail(d)}
+					</span>
 					{#if admin}
 						<div class="acts">
 							<button

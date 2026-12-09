@@ -298,8 +298,10 @@
 					aria-pressed={session.power === level}
 					data-testid="power-{level}"
 					disabled={level > session.maxPower}
-					onclick={() => choosePower(level)}>{level} %</button
+					onclick={() => choosePower(level)}
 				>
+					{level} %
+				</button>
 			{/each}
 		</div>
 		{#if session.maxPower < 100}
@@ -357,9 +359,9 @@
 	<NetworkCard code={joinCode ?? 'public'} mine={session.unitsAccepted} />
 	{#if !joinCode}
 		<p class="muted hint other">
-			Имате код от училище или организация? <a href={resolve('/join')}
-				>Включете се в нейната мрежа</a
-			>.
+			Имате код от училище или организация? <a href={resolve('/join')}>
+				Включете се в нейната мрежа
+			</a>.
 		</p>
 	{/if}
 

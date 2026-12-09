@@ -85,8 +85,9 @@
 	<title>Невронна мрежа · {network.view?.name} · Рояк</title>
 </svelte:head>
 
-<a class="back" href={resolve('/app/n/[id]/jobs', { id })}><Icon name="arrow" size={14} /> Задачи</a
->
+<a class="back" href={resolve('/app/n/[id]/jobs', { id })}>
+	<Icon name="arrow" size={14} /> Задачи
+</a>
 
 {#if missing}
 	<div class="card">
@@ -109,8 +110,9 @@
 				class:live={job.status === 'running'}
 				class:ok={job.status === 'done'}
 				class:bad={job.status === 'failed'}
-				>{job.error === 'cancelled' ? 'спряна' : statusText[job.status]}</span
 			>
+				{job.error === 'cancelled' ? 'спряна' : statusText[job.status]}
+			</span>
 		</div>
 		<div class="progress" aria-hidden="true">
 			<div style:width="{(100 * job.units_done) / job.units_total}%"></div>
@@ -118,9 +120,9 @@
 		<div class="actions">
 			{#if job.status === 'done' && best}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an API download, not a page -->
-				<a class="button" href="{base}/model.json" download data-testid="download-model"
-					>Изтегли модела</a
-				>
+				<a class="button" href="{base}/model.json" download data-testid="download-model">
+					Изтегли модела
+				</a>
 			{/if}
 			{#if admin && running}
 				<ConfirmButton label="Спри" confirm="Да се спре ли търсенето?" onconfirm={stop} />
@@ -216,9 +218,9 @@
 				</table>
 			</div>
 			{#if rows.length > 12}
-				<button class="ghost sm" onclick={() => (all = !all)}
-					>{all ? 'Покажи първите 12' : `Покажи всички ${rows.length}`}</button
-				>
+				<button class="ghost sm" onclick={() => (all = !all)}>
+					{all ? 'Покажи първите 12' : `Покажи всички ${rows.length}`}
+				</button>
 			{/if}
 		{/if}
 		<p class="muted small trust">

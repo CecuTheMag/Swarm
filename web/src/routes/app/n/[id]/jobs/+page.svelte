@@ -406,17 +406,27 @@
 					време.
 				</p>
 				<div class="segmented" role="group" aria-label="Качество">
-					<button type="button" aria-pressed={quality === 'fast'} onclick={() => (quality = 'fast')}
-						>Бързо</button
+					<button
+						type="button"
+						aria-pressed={quality === 'fast'}
+						onclick={() => (quality = 'fast')}
 					>
+						Бързо
+					</button>
 					<button
 						type="button"
 						aria-pressed={quality === 'normal'}
-						onclick={() => (quality = 'normal')}>Нормално</button
+						onclick={() => (quality = 'normal')}
 					>
-					<button type="button" aria-pressed={quality === 'high'} onclick={() => (quality = 'high')}
-						>Високо</button
+						Нормално
+					</button>
+					<button
+						type="button"
+						aria-pressed={quality === 'high'}
+						onclick={() => (quality = 'high')}
 					>
+						Високо
+					</button>
 				</div>
 			{:else if template === 'nn'}
 				<p class="muted">
@@ -428,14 +438,18 @@
 						type="button"
 						aria-pressed={dataset === 'mnist'}
 						onclick={() => (dataset = 'mnist')}
-						data-testid="dataset-mnist">Истински почерк (MNIST)</button
+						data-testid="dataset-mnist"
 					>
+						Истински почерк (MNIST)
+					</button>
 					<button
 						type="button"
 						aria-pressed={dataset === 'glyphs'}
 						onclick={() => (dataset = 'glyphs')}
-						data-testid="dataset-glyphs">Рисувани от компютъра</button
+						data-testid="dataset-glyphs"
 					>
+						Рисувани от компютъра
+					</button>
 				</div>
 				<p class="muted small">
 					{dataset === 'mnist'
@@ -443,15 +457,19 @@
 						: 'Цифри, които всяко устройство рисува само: нищо не се изтегля.'}
 				</p>
 				<div class="segmented stack-sm" role="group" aria-label="Обхват на търсенето">
-					<button type="button" aria-pressed={sweep === 'quick'} onclick={() => (sweep = 'quick')}
-						>Бързо сравнение</button
+					<button type="button" aria-pressed={sweep === 'quick'} onclick={() => (sweep = 'quick')}>
+						Бързо сравнение
+					</button>
+					<button
+						type="button"
+						aria-pressed={sweep === 'normal'}
+						onclick={() => (sweep = 'normal')}
 					>
-					<button type="button" aria-pressed={sweep === 'normal'} onclick={() => (sweep = 'normal')}
-						>Нормално</button
-					>
-					<button type="button" aria-pressed={sweep === 'deep'} onclick={() => (sweep = 'deep')}
-						>Задълбочено</button
-					>
+						Нормално
+					</button>
+					<button type="button" aria-pressed={sweep === 'deep'} onclick={() => (sweep = 'deep')}>
+						Задълбочено
+					</button>
 				</div>
 				<p class="muted small" data-testid="sweep-size">
 					{configs} настройки × {nnSeeds}
@@ -467,35 +485,39 @@
 					<button
 						type="button"
 						aria-pressed={ttSource === 'example'}
-						onclick={() => (ttSource = 'example')}>Примерно училище</button
+						onclick={() => (ttSource = 'example')}
 					>
+						Примерно училище
+					</button>
 					<button
 						type="button"
 						aria-pressed={ttSource === 'file'}
 						onclick={() => (ttSource = 'file')}
-						data-testid="tt-file-mode">Данни от файл</button
+						data-testid="tt-file-mode"
 					>
+						Данни от файл
+					</button>
 				</div>
 				{#if ttSource === 'example'}
-					<label
-						>Паралелки
+					<label>
+						Паралелки
 						<select bind:value={ttClasses} data-testid="tt-classes">
 							{#each [5, 10, 20, 30, 40, 60] as n (n)}
 								<option value={n}>{n} (гимназия, 8.–12. клас)</option>
 							{/each}
-						</select></label
-					>
+						</select>
+					</label>
 				{:else}
-					<label
-						>Файл с училището (JSON)
+					<label>
+						Файл с училището (JSON)
 						<input
 							type="file"
 							accept=".json,application/json"
 							required
 							data-testid="tt-file"
 							onchange={(e) => (ttFile = e.currentTarget.files?.[0] ?? null)}
-						/></label
-					>
+						/>
+					</label>
 				{/if}
 				<p class="muted">
 					Своето училище въведете или внесете от таблица в раздел
@@ -506,38 +528,44 @@
 						type="button"
 						aria-pressed={ttEffort === 'quick'}
 						onclick={() => (ttEffort = 'quick')}
-						data-testid="tt-quick">Бързо</button
+						data-testid="tt-quick"
 					>
+						Бързо
+					</button>
 					<button
 						type="button"
 						aria-pressed={ttEffort === 'normal'}
-						onclick={() => (ttEffort = 'normal')}>Нормално</button
+						onclick={() => (ttEffort = 'normal')}
 					>
+						Нормално
+					</button>
 					<button
 						type="button"
 						aria-pressed={ttEffort === 'deep'}
-						onclick={() => (ttEffort = 'deep')}>Задълбочено</button
+						onclick={() => (ttEffort = 'deep')}
 					>
+						Задълбочено
+					</button>
 				</div>
 				<div class="fields">
-					<label
-						>Търсения <input
+					<label>
+						Търсения <input
 							type="number"
 							min="1"
 							max="500"
 							bind:value={ttSearches}
 							data-testid="tt-searches"
-						/></label
-					>
+						/>
+					</label>
 					{#if !network.view?.public}
-						<label
-							>Проверка
+						<label>
+							Проверка
 							<select bind:value={quorum} data-testid="tt-quorum">
 								<option value={1}>1 резултат (вярвам на устройствата)</option>
 								<option value={2}>2 съвпадащи резултата</option>
 								<option value={3}>3 съвпадащи резултата</option>
-							</select></label
-						>
+							</select>
+						</label>
 					{/if}
 				</div>
 			{:else if template === 'ai'}
@@ -548,85 +576,89 @@
 					изчисляват другите видове задачи.
 				</p>
 				<div class="fields">
-					<label
-						>Модел
+					<label>
+						Модел
 						<select bind:value={aiModel} data-testid="ai-model">
 							{#each aiModels as m (m.id)}
-								<option value={m.id}
-									>{m.name} ({aiSize(m)} MB{m.test ? ', само за тестове' : ''})</option
-								>
+								<option value={m.id}>
+									{m.name} ({aiSize(m)} MB{m.test ? ', само за тестове' : ''})
+								</option>
 							{/each}
-						</select></label
-					>
-					<label
-						>Дължина на отговора
+						</select>
+					</label>
+					<label>
+						Дължина на отговора
 						<select bind:value={aiTokens} data-testid="ai-tokens">
 							<option value={32}>кратък (до 32 токена)</option>
 							<option value={128}>нормален (до 128 токена)</option>
 							<option value={256}>дълъг (до 256 токена)</option>
 							<option value={512}>много дълъг (до 512 токена)</option>
-						</select></label
-					>
+						</select>
+					</label>
 					{#if !network.view?.public}
-						<label
-							>Проверка
+						<label>
+							Проверка
 							<select bind:value={quorum} data-testid="ai-quorum">
 								<option value={1}>1 отговор (вярвам на устройствата)</option>
 								<option value={2}>2 еднакви отговора</option>
 								<option value={3}>3 еднакви отговора</option>
-							</select></label
-						>
+							</select>
+						</label>
 					{/if}
 				</div>
 				<p class="muted small">
 					Устройствата изтеглят модела веднъж ({aiChosen ? aiSize(aiChosen) : 0} MB) и го пазят. Лиценз:
 					{aiChosen?.licence}.
 				</p>
-				<label
-					>Указания към модела
-					<input bind:value={aiSystem} maxlength="2000" data-testid="ai-system" /></label
-				>
+				<label>
+					Указания към модела
+					<input bind:value={aiSystem} maxlength="2000" data-testid="ai-system" />
+				</label>
 				<div class="segmented stack-sm" role="group" aria-label="Въпроси">
 					<button
 						type="button"
 						aria-pressed={aiSource === 'text'}
-						onclick={() => (aiSource = 'text')}>Написани тук</button
+						onclick={() => (aiSource = 'text')}
 					>
+						Написани тук
+					</button>
 					<button
 						type="button"
 						aria-pressed={aiSource === 'file'}
 						onclick={() => (aiSource = 'file')}
-						data-testid="ai-file-mode">От файл</button
+						data-testid="ai-file-mode"
 					>
+						От файл
+					</button>
 				</div>
 				{#if aiSource === 'text'}
-					<label
-						>Въпроси, по един на ред
+					<label>
+						Въпроси, по един на ред
 						<textarea
 							rows="6"
 							bind:value={aiText}
 							required
 							placeholder="Какво е фотосинтеза?&#10;Назови три реки в България."
-							data-testid="ai-prompts"></textarea></label
-					>
+							data-testid="ai-prompts"></textarea>
+					</label>
 				{:else}
-					<label
-						>Файл с въпроси (по един на ред или JSON Lines с поле "prompt")
+					<label>
+						Файл с въпроси (по един на ред или JSON Lines с поле "prompt")
 						<input
 							type="file"
 							accept=".txt,.jsonl,.csv,text/plain"
 							required
 							data-testid="ai-file"
 							onchange={(e) => (aiFile = e.currentTarget.files?.[0] ?? null)}
-						/></label
-					>
+						/>
+					</label>
 				{/if}
 			{:else if template === 'program'}
 				{#if programs.length === 0}
 					<p class="muted">
-						Първо качете програма в раздел <a href={resolve('/app/n/[id]/programs', { id })}
-							>„Програми“</a
-						>.
+						Първо качете програма в раздел <a href={resolve('/app/n/[id]/programs', { id })}>
+							„Програми“
+						</a>.
 					</p>
 				{:else}
 					<p class="muted">
@@ -634,81 +666,85 @@
 						файл.
 					</p>
 					<div class="fields">
-						<label
-							>Програма
+						<label>
+							Програма
 							<select bind:value={programId} data-testid="job-program">
 								{#each programs as p (p.id)}
 									<option value={p.id}>{p.name}</option>
 								{/each}
-							</select></label
-						>
+							</select>
+						</label>
 						{#if !(canGoPublic && onPublic) && !network.view?.public}
-							<label
-								>Проверка
+							<label>
+								Проверка
 								<select bind:value={quorum} data-testid="job-quorum">
 									<option value={1}>1 резултат (вярвам на устройствата)</option>
 									<option value={2}>2 съвпадащи резултата</option>
 									<option value={3}>3 съвпадащи резултата</option>
-								</select></label
-							>
+								</select>
+							</label>
 						{/if}
 					</div>
 					<div class="segmented stack-sm" role="group" aria-label="Входове">
 						<button
 							type="button"
 							aria-pressed={inputMode === 'count'}
-							onclick={() => (inputMode = 'count')}>Брой части</button
+							onclick={() => (inputMode = 'count')}
 						>
+							Брой части
+						</button>
 						<button
 							type="button"
 							aria-pressed={inputMode === 'file'}
 							onclick={() => (inputMode = 'file')}
-							data-testid="inputs-file-mode">Входове от файл</button
+							data-testid="inputs-file-mode"
 						>
+							Входове от файл
+						</button>
 					</div>
 					{#if inputMode === 'count'}
 						<p class="muted small">
 							Част <em>i</em> получава числото <em>i</em> (4 байта) и общите аргументи.
 						</p>
 						<div class="fields">
-							<label
-								>Части <input
+							<label>
+								Части <input
 									type="number"
 									min="1"
 									max="20000"
 									bind:value={count}
 									data-testid="job-count"
-								/></label
-							>
-							<label
-								>Общи аргументи <input
+								/>
+							</label>
+							<label>
+								Общи аргументи <input
 									bind:value={args}
 									placeholder={argsHex ? '40420f0000000000' : 'текст'}
-								/></label
-							>
-							<label class="check"
-								><input type="checkbox" bind:checked={argsHex} /> шестнадесетично</label
-							>
+								/>
+							</label>
+							<label class="check">
+								<input type="checkbox" bind:checked={argsHex} /> шестнадесетично
+							</label>
 						</div>
 					{:else}
 						<p class="muted small">
 							По един вход на ред (текст) или JSON масив от низове в base64.
 						</p>
-						<label
-							>Файл с входове
+						<label>
+							Файл с входове
 							<input
 								type="file"
 								required
 								data-testid="job-inputs"
 								onchange={(e) => (inputsFile = e.currentTarget.files?.[0] ?? null)}
-							/></label
-						>
+							/>
+						</label>
 					{/if}
 					{#if canGoPublic}
-						<label class="check"
-							><input type="checkbox" bind:checked={onPublic} data-testid="job-public" />
-							На общата мрежа: програмата е одобрена и може да се изчислява от всички доброволци</label
-						>
+						<label class="check">
+							<input type="checkbox" bind:checked={onPublic} data-testid="job-public" />
+							На общата мрежа: програмата е одобрена и може да се изчислява от всички доброволци
+						</label>
 					{/if}
 				{/if}
 			{:else}
@@ -727,43 +763,33 @@
 						<label>Скорост на учене <input bind:value={nnLr} inputmode="decimal" /></label>
 						<label>Партида <input bind:value={nnBatch} inputmode="numeric" /></label>
 						<label>Стъпки <input type="number" min="1" max="5000" bind:value={nnSteps} /></label>
-						<label
-							>Обучения на настройка <input
-								type="number"
-								min="1"
-								max="5"
-								bind:value={nnSeeds}
-							/></label
-						>
+						<label>
+							Обучения на настройка <input type="number" min="1" max="5" bind:value={nnSeeds} />
+						</label>
 					{:else if template === 'pi'}
 						<label>Части <input type="number" min="1" max="10000" bind:value={units} /></label>
-						<label
-							>Проби на част <input
-								type="number"
-								min="1"
-								max="1073741824"
-								bind:value={samples}
-							/></label
-						>
+						<label>
+							Проби на част <input type="number" min="1" max="1073741824" bind:value={samples} />
+						</label>
 					{:else}
 						<label>Ширина <input type="number" min="16" max="2048" bind:value={width} /></label>
 						<label>Височина <input type="number" min="16" max="2048" bind:value={height} /></label>
 						<label>Плочка <input type="number" min="8" max="128" bind:value={tile} /></label>
-						<label
-							>Проби на проход <input type="number" min="1" max="1024" bind:value={spp} /></label
-						>
+						<label>
+							Проби на проход <input type="number" min="1" max="1024" bind:value={spp} />
+						</label>
 						<label>Проходи <input type="number" min="1" max="256" bind:value={passes} /></label>
 					{/if}
 					<label>Начално число <input type="number" min="0" bind:value={seed} /></label>
 					{#if !network.view?.public}
-						<label
-							>Проверка
+						<label>
+							Проверка
 							<select bind:value={check} data-testid="job-check">
 								<option value="">Както е по правилата на сървъра</option>
 								<option value="1">1 резултат: върви и с едно устройство</option>
 								<option value="2">2 съвпадащи резултата: нужни са две устройства</option>
-							</select></label
-						>
+							</select>
+						</label>
 					{/if}
 				</div>
 			</details>
@@ -806,41 +832,52 @@
 						{#if job.template === 'pt'}
 							<a href="{resolve('/app/n/[id]/live', { id })}?job={job.id}">На живо</a>
 							{#if job.result}
-								<span class="muted">{ptResult(job.result).width}×{ptResult(job.result).height}</span
-								>
+								<span class="muted">
+									{ptResult(job.result).width}×{ptResult(job.result).height}
+								</span>
 							{/if}
 						{:else if job.template === 'nn'}
 							<a
 								href={resolve('/app/n/[id]/jobs/[job]', { id, job: job.id })}
-								data-testid="sweep-link">Класация</a
+								data-testid="sweep-link"
 							>
+								Класация
+							</a>
 							{#if job.result && nnResult(job.result).rows.length > 0}
-								<span class="muted"
-									>най-добра: {(nnResult(job.result).rows[0].accuracy * 100).toFixed(1)} %</span
-								>
+								<span class="muted">
+									най-добра: {(nnResult(job.result).rows[0].accuracy * 100).toFixed(1)} %
+								</span>
 							{/if}
 						{:else if job.template === 'tt'}
 							<a
 								href={resolve('/app/n/[id]/jobs/[job]/timetable', { id, job: job.id })}
-								data-testid="timetable-link">Разписание</a
+								data-testid="timetable-link"
 							>
+								Разписание
+							</a>
 							{#if job.result}
-								<span class="muted"
-									>{ttResult(job.result).cost.hard === 0 ? 'валидно' : 'с нарушения'} · оценка {ttResult(
+								<span class="muted">
+									{ttResult(job.result).cost.hard === 0 ? 'валидно' : 'с нарушения'} · оценка {ttResult(
 										job.result
-									).cost.total}</span
-								>
+									).cost.total}
+								</span>
 							{/if}
 						{:else if job.template === 'ai'}
 							<a
 								href={resolve('/app/n/[id]/jobs/[job]/answers', { id, job: job.id })}
-								data-testid="answers-link">Отговори</a
+								data-testid="answers-link"
 							>
+								Отговори
+							</a>
 						{:else if job.template === 'program'}
 							{#if job.status === 'done'}
-								<button class="secondary sm" data-testid="download" onclick={() => download(job.id)}
-									>Изтегли резултатите</button
+								<button
+									class="secondary sm"
+									data-testid="download"
+									onclick={() => download(job.id)}
 								>
+									Изтегли резултатите
+								</button>
 							{/if}
 						{:else if job.result}
 							<span>π ≈ <strong>{piResult(job.result).pi.toFixed(6)}</strong></span>

@@ -383,18 +383,19 @@
 						class:bad={cost.hard > 0}
 						data-testid="timetable-valid"
 						data-valid={cost.hard === 0}
-						>{cost.hard === 0 ? 'валидно разписание' : 'има нарушени задължителни правила'}</span
 					>
-					<span class="muted"
-						>Оценка <strong data-testid="timetable-cost">{cost.total}</strong> (по-малко е по-добре){#if edit || dirty},
+						{cost.hard === 0 ? 'валидно разписание' : 'има нарушени задължителни правила'}
+					</span>
+					<span class="muted">
+						Оценка <strong data-testid="timetable-cost">{cost.total}</strong> (по-малко е по-добре){#if edit || dirty},
 							след ръчни промени; намереното има {result.cost.total}{:else}, най-доброто от {result
-								.costs.length} търсения{/if}.</span
-					>
+								.costs.length} търсения{/if}.
+					</span>
 				{/if}
 				{#if edit || dirty}
-					<span class="badge" class:ok={!dirty} data-testid="edit-state" data-dirty={dirty}
-						>{dirty ? 'незапазени промени' : 'редактирано'}</span
-					>
+					<span class="badge" class:ok={!dirty} data-testid="edit-state" data-dirty={dirty}>
+						{dirty ? 'незапазени промени' : 'редактирано'}
+					</span>
 				{/if}
 			</div>
 			{#if rules.length === 0}
@@ -416,12 +417,12 @@
 			<div class="actions">
 				<button class="secondary sm" onclick={saveCsv} data-testid="save-csv">Изтегли CSV</button>
 				<button class="secondary sm" onclick={saveJson}>Изтегли JSON</button>
-				<button class="secondary sm" onclick={() => print('class')} data-testid="print-classes"
-					>Печат: всички паралелки</button
-				>
-				<button class="secondary sm" onclick={() => print('teacher')} data-testid="print-teachers"
-					>Печат: всички учители</button
-				>
+				<button class="secondary sm" onclick={() => print('class')} data-testid="print-classes">
+					Печат: всички паралелки
+				</button>
+				<button class="secondary sm" onclick={() => print('teacher')} data-testid="print-teachers">
+					Печат: всички учители
+				</button>
 				{#if admin && !editing}
 					<button class="sm" onclick={startEditing} data-testid="edit-timetable">Редактирай</button>
 				{/if}
@@ -438,15 +439,19 @@
 						class="sm"
 						disabled={!dirty || busy}
 						onclick={save}
-						data-testid="save-edit">Запази</button
+						data-testid="save-edit"
 					>
+						Запази
+					</button>
 					<button
 						type="button"
 						class="secondary sm"
 						disabled={history.length === 0}
 						onclick={undo}
-						data-testid="undo">Назад</button
+						data-testid="undo"
 					>
+						Назад
+					</button>
 					{#if edit || moved.size > 0 || pins.size > 0}
 						<ConfirmButton
 							label="Върни намереното"
@@ -460,8 +465,10 @@
 						class="secondary sm"
 						disabled={busy || (pins.size === 0 && !school.lessons.some((l) => l.pinned?.length))}
 						onclick={searchAgain}
-						data-testid="search-again">Търси отново около закрепените</button
+						data-testid="search-again"
 					>
+						Търси отново около закрепените
+					</button>
 					<button
 						type="button"
 						class="ghost sm"
@@ -469,8 +476,10 @@
 							editing = false;
 							selected = null;
 						}}
-						data-testid="edit-done">Готово</button
+						data-testid="edit-done"
 					>
+						Готово
+					</button>
 				</div>
 				<p class="muted small" data-testid="edit-help">
 					{#if pickedHour}
@@ -483,10 +492,9 @@
 							class="ghost sm"
 							onclick={() => togglePin(pickedHour!.hour)}
 							data-testid="toggle-pin"
-							>{pins.has(pickedHour.hour)
-								? 'Откачи (търсенето може да го мести)'
-								: '📌 Закрепи'}</button
 						>
+							{pins.has(pickedHour.hour) ? 'Откачи (търсенето може да го мести)' : '📌 Закрепи'}
+						</button>
 					{:else}
 						Изберете час, за да го преместите. 📌 — закрепен на ръка: следващото търсене го оставя
 						там. 🔒 — закрепен в данните на училището. Променени: {moved.size}.
@@ -505,13 +513,17 @@
 				<div class="segmented" role="group" aria-label="Изглед">
 					<button
 						aria-pressed={view.kind === 'class'}
-						onclick={() => changeView({ kind: 'class', index: 0 })}>Паралелки</button
+						onclick={() => changeView({ kind: 'class', index: 0 })}
 					>
+						Паралелки
+					</button>
 					<button
 						aria-pressed={view.kind === 'teacher'}
 						onclick={() => changeView({ kind: 'teacher', index: 0 })}
-						data-testid="view-teachers">Учители</button
+						data-testid="view-teachers"
 					>
+						Учители
+					</button>
 				</div>
 				<select
 					aria-label={view.kind === 'class' ? 'Паралелка' : 'Учител'}
@@ -535,8 +547,9 @@
 				class="secondary sm print-one"
 				onclick={() => print('shown')}
 				data-testid="print-shown"
-				>Печат на {view.kind === 'class' ? 'паралелката' : 'учителя'}</button
 			>
+				Печат на {view.kind === 'class' ? 'паралелката' : 'учителя'}
+			</button>
 		</section>
 		{#if sheets.length > 0}<PrintSheets {school} {placed} {sheets} />{/if}
 
