@@ -507,7 +507,9 @@ mod tests {
             assert!(from_package(Path::new(
                 r"C:\Users\a\AppData\Local\Programs\Swarm Agent\swarm-agent.exe"
             )));
-            assert!(!from_package(Path::new(r"C:\Users\a\Downloads\swarm-agent.exe")));
+            assert!(!from_package(Path::new(
+                r"C:\Users\a\Downloads\swarm-agent.exe"
+            )));
         } else {
             assert!(from_package(Path::new("/usr/bin/swarm-agent")));
             assert!(from_package(Path::new("/usr/local/bin/swarm-agent")));
