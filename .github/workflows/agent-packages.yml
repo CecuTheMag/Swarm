@@ -49,7 +49,10 @@ jobs:
             dist/*.tar.gz
 
   macos:
-    runs-on: macos-latest
+    # Intel: Apple-silicon runners went unassigned for 15 minutes three times in a row
+    # (GitHub's capacity). The job cross-compiles both architectures either way, and the
+    # smoke test then runs the Intel half natively.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.95
