@@ -26,6 +26,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Must stay the exact version @huggingface/transformers depends on: the model
+      # runner hands transformers.js this package's WebAssembly, and with any other
+      # version every model unit fails (src/lib/ai/runtime-version.spec.ts). It moves by
+      # hand, together with transformers.js.
+      - dependency-name: "onnxruntime-web"
     groups:
       web-minor-and-patch:
         update-types: [minor, patch]
