@@ -50,7 +50,8 @@ pub fn plaintext_allowed(addr: SocketAddr, tls: bool, allow: bool) -> Result<boo
 }
 
 /// The server side of the coordinator's TLS: TLS 1.3 only, HTTP/1.1 (WebSockets upgrade
-/// from it).
+/// from it), on aws-lc-rs, whose key exchange prefers the post-quantum hybrid
+/// X25519MLKEM768 and falls back to X25519 for a client without it.
 pub fn server_config(files: &TlsFiles) -> anyhow::Result<Arc<rustls::ServerConfig>> {
     let certs = CertificateDer::pem_file_iter(&files.cert)
         .with_context(|| format!("reading {}", files.cert.display()))?
@@ -64,7 +65,7 @@ pub fn server_config(files: &TlsFiles) -> anyhow::Result<Arc<rustls::ServerConfi
     let key = PrivateKeyDer::from_pem_file(&files.key)
         .with_context(|| format!("reading {}", files.key.display()))?;
     let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13])?
     .with_no_client_auth()
@@ -453,10 +454,10 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// TLS 1.2 is refused: only 1.3 is offered.
-    #[tokio::test]
-    async fn refuses_tls_12() {
-        let dir = scratch("tls12");
+    /// A coordinator serving `server_config` on an ephemeral loopback port, for `localhost`;
+    /// returns its scratch directory, its port and its CA's certificate.
+    async fn serve_localhost(name: &str) -> (PathBuf, u16, Vec<u8>) {
+        let dir = scratch(name);
         init(&dir, &["coordinator=localhost".parse().unwrap()]).unwrap();
         let files = TlsFiles {
             cert: dir.join("coordinator.crt"),
@@ -467,29 +468,76 @@ mod tests {
         let listener = TlsListener::new(tcp, server_config(&files).unwrap()).unwrap();
         let app = axum::Router::new().route("/", axum::routing::get(|| async { "ok" }));
         tokio::spawn(async move { axum::serve(listener, app).await });
-
         let ca = std::fs::read(dir.join(CA_CERT)).unwrap();
+        (dir, port, ca)
+    }
+
+    /// A client that trusts `ca`, offers only `version`, and the key exchange groups of
+    /// `provider`.
+    fn client(
+        ca: &[u8],
+        version: &'static rustls::SupportedProtocolVersion,
+        provider: rustls::crypto::CryptoProvider,
+    ) -> rustls::ClientConfig {
         let mut roots = rustls::RootCertStore::empty();
-        for cert in CertificateDer::pem_slice_iter(&ca) {
+        for cert in CertificateDer::pem_slice_iter(ca) {
             roots.add(cert.unwrap()).unwrap();
         }
-        let handshake = |version: &'static rustls::SupportedProtocolVersion| {
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let config = rustls::ClientConfig::builder_with_provider(provider)
-                .with_protocol_versions(&[version])
-                .unwrap()
-                .with_root_certificates(roots.clone())
-                .with_no_client_auth();
-            async move {
-                let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-                let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-                let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
-                connector.connect(name, tcp).await
-            }
-        };
+        rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[version])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth()
+    }
+
+    /// A handshake with `localhost:port`; returns the key exchange group the server chose.
+    async fn handshake(port: u16, config: rustls::ClientConfig) -> io::Result<rustls::NamedGroup> {
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+        let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+        let tls = connector.connect(name, tcp).await?;
+        Ok(tls
+            .get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .unwrap()
+            .name())
+    }
+
+    /// TLS 1.2 is refused: only 1.3 is offered.
+    #[tokio::test]
+    async fn refuses_tls_12() {
+        let (dir, port, ca) = serve_localhost("tls12").await;
+        let provider = rustls::crypto::aws_lc_rs::default_provider;
         // The same client, offering only 1.2, is refused; offering 1.3 it gets in.
-        assert!(handshake(&rustls::version::TLS12).await.is_err());
-        assert!(handshake(&rustls::version::TLS13).await.is_ok());
+        let tls12 = client(&ca, &rustls::version::TLS12, provider());
+        assert!(handshake(port, tls12).await.is_err());
+        let tls13 = client(&ca, &rustls::version::TLS13, provider());
+        assert!(handshake(port, tls13).await.is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The key exchange is the post-quantum hybrid X25519MLKEM768 with a client that offers
+    /// it, as the workers' own client does, and classical X25519 with one that does not.
+    #[tokio::test]
+    async fn prefers_post_quantum_key_exchange() {
+        let (dir, port, ca) = serve_localhost("pq").await;
+        let tokio_tungstenite::Connector::Rustls(worker) = sim_worker::private_ca(&ca).unwrap()
+        else {
+            panic!("the worker's private CA client is not rustls");
+        };
+        let group = handshake(port, (*worker).clone()).await.unwrap();
+        assert_eq!(group, rustls::NamedGroup::X25519MLKEM768);
+
+        let classical = rustls::crypto::CryptoProvider {
+            kx_groups: vec![rustls::crypto::aws_lc_rs::kx_group::X25519],
+            ..rustls::crypto::aws_lc_rs::default_provider()
+        };
+        let classical = client(&ca, &rustls::version::TLS13, classical);
+        assert_eq!(
+            handshake(port, classical).await.unwrap(),
+            rustls::NamedGroup::X25519
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

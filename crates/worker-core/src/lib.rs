@@ -425,8 +425,10 @@ const IDLE_ANSWERS: u32 = 3;
 const IDLE_RETRY: Duration = Duration::from_millis(50);
 
 async fn connect(opts: &Options) -> anyhow::Result<Socket> {
-    // Both rustls providers end up in the workspace; pick one. Errors when already set.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // aws-lc-rs, which offers the post-quantum X25519MLKEM768 first (spec 0023). Named
+    // here rather than left to rustls's crate features, so that a dependency switching on
+    // another provider cannot make the default ambiguous. Errors when already set.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let connector = opts.ca_pem.as_deref().map(private_ca).transpose()?;
     let ws = match opts.connect_to {
         None => {
@@ -453,7 +455,7 @@ pub fn private_ca(pem: &[u8]) -> anyhow::Result<Connector> {
     }
     anyhow::ensure!(!roots.is_empty(), "no certificate in the CA file");
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()?
     .with_root_certificates(roots)
