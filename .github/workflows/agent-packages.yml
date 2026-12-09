@@ -1,0 +1,135 @@
+# swarm-agent's installers (spec 0022, step 5): each built on its own system, installed
+# and run there as a smoke test, kept as the run's artifacts. A tag `agent-v<version>`
+# also publishes them as a release with their SHA-256 sums.
+name: Agent packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["agent-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb,cargo-generate-rpm
+      - run: sh packaging/linux.sh
+      - name: The .deb installs and runs
+        run: |
+          # dpkg-shlibdeps found the libraries it needs.
+          dpkg-deb -f dist/swarm-agent_*.deb Depends | grep -q libc6
+          sudo apt-get install -y ./dist/swarm-agent_*.deb
+          swarm-agent --version
+          swarm-agent info
+          dpkg -L swarm-agent
+          sudo apt-get remove -y swarm-agent
+          test ! -e /usr/bin/swarm-agent
+      - name: The .rpm installs and runs
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -c \
+            'dnf install -y /dist/swarm-agent-*.rpm && swarm-agent --version && rpm -ql swarm-agent'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ runner.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - run: sh packaging/macos.sh
+      - name: The .pkg installs and runs
+        run: |
+          pkgutil --payload-files dist/swarm-agent-*.pkg
+          ! pkgutil --payload-files dist/swarm-agent-*.pkg | grep -q '/\._'
+          sudo installer -pkg dist/swarm-agent-*.pkg -target /
+          lipo -archs /usr/local/bin/swarm-agent | grep -q "x86_64 arm64"
+          swarm-agent --version
+          swarm-agent info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/*.pkg
+            dist/*.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - run: ./packaging/windows.ps1
+        shell: pwsh
+      - name: The .msi installs per user, runs, and its removal leaves nothing
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist\*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "install: $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Swarm Agent\swarm-agent.exe"
+          if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          & $exe --version
+          $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          if ($userPath -notlike '*Swarm Agent*') { throw "not on the user's PATH: $userPath" }
+          # A service from the package runs it in place, not a copy. The agent's own
+          # state folder, as for any user: the removal's uninstall step looks there.
+          $state = "$env:APPDATA\swarm-agent"
+          & $exe install --url ws://127.0.0.1:9/ws/worker --when always --status-port 17711
+          if ($LASTEXITCODE -ne 0) { throw 'swarm-agent install failed' }
+          if (-not (Test-Path "$state\client-id")) { Start-Sleep 5 }
+          if (Test-Path "$state\bin") { throw 'copied the executable' }
+          schtasks /Query /TN "Swarm agent" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'no scheduled task' }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /l*v remove.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content remove.log -Tail 40; throw "remove: $($p.ExitCode)" }
+          if (Test-Path $exe) { throw 'executable left behind' }
+          schtasks /Query /TN "Swarm agent" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw 'scheduled task left behind' }
+          if (Test-Path $state) { throw 'state left behind' }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.msi
+            dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/agent-v')
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * | tee SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "swarm-agent ${GITHUB_REF_NAME#agent-v}" \
+            --notes "Installers of the native agent; see docs/agent.md. Not signed yet: SmartScreen and Gatekeeper ask once."

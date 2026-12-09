@@ -275,11 +275,33 @@ const TASK_NAME: &str = "Swarm agent";
 
 /// Installs and starts the service; a second install replaces the first.
 pub fn install(state: &Path, args: &[String]) -> anyhow::Result<()> {
-    let bin = installed_binary(state);
+    let me = std::env::current_exe().context("finding this program")?;
     // A running service holds the old executable: stop it first.
     let _ = stop_service();
-    copy_self(&bin)?;
+    // Installed by a package: run it where it is, so the package's upgrades reach the
+    // service. Downloaded somewhere: copy it to where nothing moves it.
+    let bin = if from_package(&me) {
+        me
+    } else {
+        let bin = installed_binary(state);
+        copy_self(&bin)?;
+        bin
+    };
     install_service(&bin, args, state)
+}
+
+/// Whether `exe` sits where the project's packages put it (`packaging/`): `/usr/bin`
+/// (.deb, .rpm), `/usr/local/bin` (macOS .pkg), or a `Swarm Agent` folder (Windows
+/// .msi).
+pub fn from_package(exe: &Path) -> bool {
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    if cfg!(windows) {
+        dir.file_name().is_some_and(|n| n == "Swarm Agent")
+    } else {
+        dir == Path::new("/usr/bin") || dir == Path::new("/usr/local/bin")
+    }
 }
 
 /// Stops and removes the service, then the state directory with the executable, the
@@ -477,6 +499,21 @@ mod tests {
             "--power".into(),
             "50".into(),
         ]
+    }
+
+    #[test]
+    fn package_locations_are_run_in_place() {
+        if cfg!(windows) {
+            assert!(from_package(Path::new(
+                r"C:\Users\a\AppData\Local\Programs\Swarm Agent\swarm-agent.exe"
+            )));
+            assert!(!from_package(Path::new(r"C:\Users\a\Downloads\swarm-agent.exe")));
+        } else {
+            assert!(from_package(Path::new("/usr/bin/swarm-agent")));
+            assert!(from_package(Path::new("/usr/local/bin/swarm-agent")));
+            assert!(!from_package(Path::new("/home/a/Downloads/swarm-agent")));
+            assert!(!from_package(Path::new("/usr/bin/x/swarm-agent")));
+        }
     }
 
     #[test]

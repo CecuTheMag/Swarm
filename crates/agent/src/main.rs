@@ -22,6 +22,7 @@ use worker_core::Progress;
 
 #[derive(Parser)]
 #[command(
+    name = "swarm-agent",
     about = "Swarm's native agent: lends this computer to a Swarm network",
     version
 )]

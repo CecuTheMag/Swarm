@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Swarm's native agent for Windows, macOS and Linux (spec 0022)"
+description = "Lends this computer to a Swarm network: Swarm's native agent for Windows, macOS and Linux"
 
 [[bin]]
 name = "swarm-agent"
@@ -39,3 +39,35 @@ user-idle = { version = "0.6", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+
+# Packages (spec 0022, step 5): built by .github/workflows/agent-packages.yml.
+[package.metadata.deb]
+name = "swarm-agent"
+maintainer = "Swarm contributors"
+copyright = "Swarm contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Swarm's native agent lends this computer to a Swarm network (a school lab, a team or \
+the public network): it computes verified units on every core and the graphics card, \
+at the lowest priority, and steps aside while someone uses the computer. Run \
+`swarm-agent install --join CODE` after installing."""
+section = "net"
+priority = "optional"
+depends = "$auto"
+recommends = "libvulkan1, mesa-vulkan-drivers"
+assets = [
+    ["target/release/swarm-agent", "usr/bin/", "755"],
+    ["../../docs/agent.md", "usr/share/doc/swarm-agent/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "swarm-agent"
+summary = "Lends this computer to a Swarm network"
+assets = [
+    { source = "target/release/swarm-agent", dest = "/usr/bin/swarm-agent", mode = "755" },
+    { source = "../../docs/agent.md", dest = "/usr/share/doc/swarm-agent/README.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/swarm-agent/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.recommends]
+vulkan-loader = "*"

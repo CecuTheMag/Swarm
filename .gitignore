@@ -39,3 +39,4 @@ playwright-report/
 # Office and LibreOffice lock files (they hold the user's and the machine's name)
 ~$*
 .~lock.*#
+/dist/

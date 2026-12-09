@@ -165,6 +165,11 @@ backup-check server=env_var_or_default("SWARM_SERVER", "") key="~/.config/swarm/
     @test -n "{{server}}" || { echo "usage: just backup-check user@host (or set SWARM_SERVER)"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore-check.sh' < {{key}}
 
+# The releases come from the "Agent packages" workflow, which builds all three systems.
+# swarm-agent's installers for this machine, into dist/ (packaging/, spec 0022).
+package:
+    {{ if os() == "macos" { "sh packaging/macos.sh" } else if os() == "windows" { "pwsh packaging/windows.ps1" } else { "sh packaging/linux.sh" } }}
+
 # Per-device speed of completed pi units.
 bench-report:
     docker compose exec -T postgres psql -U swarm swarm < deploy/sql/benchmarks.sql
