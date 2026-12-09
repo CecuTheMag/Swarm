@@ -1,7 +1,7 @@
 //! Swarm's native agent (spec 0022): the same coordinator, templates and verification
-//! as the browser, as a program that stays. This is phase A, step 1–2 of the spec's
-//! build order: headless, every core, π on the GPU; the service, the status page,
-//! idle telemetry and packaging follow.
+//! as the browser, as a program that stays. This is phase A, steps 1–2 of the spec's
+//! build order: headless, every core, π, the path tracer and the neural sweep on the
+//! GPU; the service, the status page, idle telemetry and packaging follow.
 
 pub mod gpu;
 
@@ -55,8 +55,8 @@ impl Default for Pins {
         let hash = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
         Self {
             pi: hash(gpu::PI_WGSL),
-            pt: hash(include_str!("../../../templates/pt/pt.wgsl")),
-            nn: hash(include_str!("../../../templates/nn/nn.wgsl")),
+            pt: hash(gpu::PT_WGSL),
+            nn: hash(gpu::NN_WGSL),
             tt: hash(include_str!("../../../templates/tt/vectors.json")),
         }
     }
@@ -74,17 +74,18 @@ impl Pins {
     }
 }
 
-/// Computes units on this machine: π on the GPU when it passed its self-check and is
-/// free, everything else (and π while the GPU is busy) with the reference kernels on
-/// the CPU. Both give the same bits.
+/// Computes units on this machine: π, the path tracer and the neural sweep on the GPU
+/// when its kernel passed its check and the GPU is free; everything else, and those
+/// while the GPU is busy, with the reference kernels on the CPU. π and the sweep give
+/// the same bits either way; path-tracer tiles agree within the coordinator's tolerance.
 pub struct Agent {
     pins: Pins,
-    gpu: Option<Mutex<gpu::GpuPi>>,
+    gpu: Option<Mutex<gpu::Gpu>>,
     fuel: u64,
 }
 
 impl Agent {
-    pub fn new(gpu: Option<gpu::GpuPi>) -> Self {
+    pub fn new(gpu: Option<gpu::Gpu>) -> Self {
         Self {
             pins: Pins::default(),
             gpu: gpu.map(Mutex::new),
@@ -127,19 +128,51 @@ impl Engine for Agent {
                 "template {id} hash mismatch; refusing to run (this agent may be out of date)"
             ));
         }
-        if id == pi::ID
-            && let Some(gpu) = &self.gpu
+        if let Some(gpu) = &self.gpu
             && let Ok(gpu) = gpu.try_lock()
+            && let Some(on_gpu) = on_gpu(&gpu, &unit)
         {
-            let on_gpu = serde_json::from_value::<pi::UnitParams>(unit.params.clone())
-                .map_err(anyhow::Error::from)
-                .and_then(|p| gpu.count_inside(p.seed, p.unit_index, p.samples));
-            return match on_gpu {
-                Ok(inside) => Outcome::Done(serde_json::json!(pi::UnitOutput { inside })),
-                Err(e) => Outcome::failed(format!("{e:#}")),
-            };
+            return on_gpu.into();
         }
         worker_core::compute_unit(&unit, self.fuel).into()
+    }
+}
+
+/// The unit computed on `gpu`, or None when its template does not run there.
+fn on_gpu(gpu: &gpu::Gpu, unit: &Unit) -> Option<anyhow::Result<serde_json::Value>> {
+    fn params<T: serde::de::DeserializeOwned>(v: &serde_json::Value) -> anyhow::Result<T> {
+        Ok(serde_json::from_value(v.clone())?)
+    }
+    fn output<T: serde::Serialize>(v: anyhow::Result<T>) -> anyhow::Result<serde_json::Value> {
+        v.and_then(|o| Ok(serde_json::to_value(o)?))
+    }
+    match unit.template.id.as_str() {
+        pi::ID => {
+            let p: pi::UnitParams = match params(&unit.params) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let inside = gpu.count_inside(p.seed, p.unit_index, p.samples)?;
+            Some(output(inside.map(|inside| pi::UnitOutput { inside })))
+        }
+        pt::ID => {
+            let p: pt::UnitParams = match params(&unit.params) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let rgb = gpu.render_tile(&p)?;
+            Some(output(rgb.map(|rgb| pt::UnitOutput {
+                rgb: pt::encode_rgb(&rgb),
+            })))
+        }
+        nn::ID => {
+            let p: nn::UnitParams = match params(&unit.params) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            Some(output(gpu.train(&p)?))
+        }
+        _ => None,
     }
 }
 
@@ -253,12 +286,15 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The GPU, where there is one, gives the reference kernel's bits on every vector
-    /// and on units across a chunk boundary. Skipped without a GPU, unless
-    /// `SWARM_REQUIRE_GPU=1`: CI sets it and runs it on a software Vulkan driver.
+    /// The GPU, where there is one, passes every kernel's check, and gives the
+    /// reference kernels' answers on units the vectors do not cover: π across a chunk
+    /// boundary (to the bit), a path-tracer tile over several dispatches (within the
+    /// coordinator's tolerance) and a network over several submissions (to the bit).
+    /// Skipped without a GPU, unless `SWARM_REQUIRE_GPU=1`: CI sets it and runs it on a
+    /// software Vulkan driver.
     #[test]
-    fn gpu_pi_matches_the_reference() {
-        let gpu = match gpu::GpuPi::new() {
+    fn gpu_kernels_match_the_reference() {
+        let gpu = match gpu::Gpu::new() {
             Ok(gpu) => gpu,
             Err(e) if std::env::var("SWARM_REQUIRE_GPU").is_ok_and(|v| v == "1") => {
                 panic!("SWARM_REQUIRE_GPU=1 but no GPU passed its check: {e:#}")
@@ -269,6 +305,11 @@ mod tests {
             }
         };
         eprintln!("GPU: {} ({})", gpu.info.name, gpu.info.backend);
+        assert_eq!(
+            gpu.templates(),
+            [pi::ID, pt::ID, nn::ID],
+            "every kernel passes"
+        );
         for (seed, unit_index, samples) in [
             (1, 2, 1),
             (7, 3, (1 << 22) - 1),
@@ -281,7 +322,54 @@ mod tests {
                 unit_index,
                 samples,
             });
-            assert_eq!(gpu.count_inside(seed, unit_index, samples).unwrap(), want);
+            assert_eq!(
+                gpu.count_inside(seed, unit_index, samples)
+                    .unwrap()
+                    .unwrap(),
+                want
+            );
         }
+
+        // 32×24 pixels at 256 paths each: four dispatches.
+        let tile = pt::UnitParams {
+            width: 320,
+            height: 240,
+            x: 64,
+            y: 96,
+            w: 32,
+            h: 24,
+            spp: 256,
+            pass: 3,
+            seed: 11,
+        };
+        let mut want = vec![0.0; 32 * 24 * 3];
+        kernels::pt::render_tile(
+            &kernels::pt::TileParams {
+                width: tile.width,
+                height: tile.height,
+                x: tile.x,
+                y: tile.y,
+                w: tile.w,
+                h: tile.h,
+                spp: tile.spp,
+                pass: tile.pass,
+                seed: tile.seed,
+            },
+            &mut want,
+        );
+        let got = gpu.render_tile(&tile).unwrap().unwrap();
+        assert!(
+            pt::tiles_agree(&got, &want),
+            "the GPU tile is not the reference's"
+        );
+
+        // 45 steps: three submissions, the last one short.
+        let net: nn::UnitParams = serde_json::from_value(json!({
+            "dataset": "glyphs", "config": 0, "hidden": 12, "layers": 2, "lr_q16": 9000,
+            "batch_log2": 5, "steps": 45, "seed": 77
+        }))
+        .unwrap();
+        let (want, _) = worker_core::network::train_unit(&net).unwrap();
+        assert_eq!(gpu.train(&net).unwrap().unwrap(), want);
     }
 }

@@ -62,6 +62,33 @@ pub mod pt {
     pub const ID: &str = "pt";
     pub const VERSION: u32 = 1;
 
+    /// Whether two tiles are the same render. CPU backends agree bit for bit; GPUs may fuse
+    /// or approximate floating-point operations, so now and then one sample takes another
+    /// branch. Same rule as the browser self-test: at least 90 % of values within 0.1 % (or
+    /// 0.001), and the totals within 5 %.
+    pub fn tiles_agree(a: &[f32], b: &[f32]) -> bool {
+        if a.len() != b.len() || a.is_empty() {
+            return false;
+        }
+        if a == b {
+            return true;
+        }
+        let close = a
+            .iter()
+            .zip(b)
+            .filter(|(x, y)| (*x - *y).abs() <= 1e-3f32.max(1e-3 * y.abs()))
+            .count();
+        let (sum_a, sum_b): (f64, f64) = a.iter().zip(b).fold((0.0, 0.0), |(sa, sb), (x, y)| {
+            (sa + f64::from(*x), sb + f64::from(*y))
+        });
+        let sum_error = if sum_b == 0.0 {
+            sum_a.abs()
+        } else {
+            (sum_a - sum_b).abs() / sum_b
+        };
+        close * 10 >= a.len() * 9 && sum_error <= 0.05
+    }
+
     pub const MIN_SIZE: u32 = 16;
     pub const MAX_SIZE: u32 = 2048;
     pub const MIN_TILE: u32 = 8;

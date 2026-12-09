@@ -1,6 +1,6 @@
 //! `swarm-agent`: Swarm's native agent (spec 0022).
 
-use agent::{Agent, PUBLIC_URL, check_url, client_id, gpu::GpuPi, state_dir};
+use agent::{Agent, PUBLIC_URL, check_url, client_id, gpu::Gpu, state_dir};
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::{
@@ -72,14 +72,15 @@ fn cores() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
 
-fn open_gpu() -> Option<GpuPi> {
-    match GpuPi::new() {
+fn open_gpu() -> Option<Gpu> {
+    match Gpu::new() {
         Ok(gpu) => {
             tracing::info!(
                 gpu = %gpu.info.name,
                 vendor = %gpu.info.vendor,
                 backend = %gpu.info.backend,
-                "GPU passed its check; π units run there"
+                templates = ?gpu.templates(),
+                "GPU passed its checks; these templates run there"
             );
             Some(gpu)
         }
@@ -93,10 +94,13 @@ fn open_gpu() -> Option<GpuPi> {
 fn info() -> anyhow::Result<()> {
     println!("swarm-agent {}", env!("CARGO_PKG_VERSION"));
     println!("cores: {}", cores());
-    match GpuPi::new() {
+    match Gpu::new() {
         Ok(gpu) => println!(
-            "GPU: {} ({}, {}), passed its π check",
-            gpu.info.name, gpu.info.vendor, gpu.info.backend
+            "GPU: {} ({}, {}), computes {}",
+            gpu.info.name,
+            gpu.info.vendor,
+            gpu.info.backend,
+            gpu.templates().join(", ")
         ),
         Err(e) => println!("GPU: none usable ({e:#}); the CPU computes everything"),
     }
