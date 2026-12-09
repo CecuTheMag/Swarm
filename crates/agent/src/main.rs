@@ -7,6 +7,7 @@ use agent::{
     rules::{self, Readings, Rules, When},
     service, state_dir,
     status::{self, Setup, Status},
+    telemetry::{CpuMeter, Minute, Telemetry},
 };
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -79,6 +80,14 @@ struct RunArgs {
     /// spec 0023).
     #[arg(long)]
     ca: Option<PathBuf>,
+    /// Send the network hourly counts of how much this computer was free (spec 0022):
+    /// minutes on, idle, in use, computing, on battery. Only with --join; off by
+    /// default, for the network's administrator to turn on.
+    #[arg(long, requires = "join")]
+    telemetry: bool,
+    /// Seconds between telemetry samples (tests only).
+    #[arg(long, default_value_t = 60, hide = true)]
+    telemetry_every: u64,
 }
 
 impl RunArgs {
@@ -108,6 +117,9 @@ impl RunArgs {
         }
         if self.no_community {
             a.push("--no-community".into());
+        }
+        if self.telemetry {
+            a.push("--telemetry".into());
         }
         if let Some(ca) = &self.ca {
             let ca = ca
@@ -248,6 +260,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             threads: parallel,
             gpu: gpu_name,
             gpu_templates,
+            telemetry: args.telemetry,
             when: match rules.when {
                 When::Always => "винаги".into(),
                 When::Idle(d) => format!("след {} мин. без работа на компютъра", d.as_secs() / 60),
@@ -277,6 +290,22 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     opts.power = Some(args.power);
     opts.community = !args.no_community;
     opts.ca_pem = ca_pem;
+    if args.telemetry {
+        let idle_after = args.idle_minutes.min(u64::from(u16::MAX)) as u16;
+        let telemetry = Arc::new(Telemetry::open(&state, idle_after));
+        opts.telemetry = Some(telemetry.clone());
+        // Tests that sample every few seconds want to see the hours sooner, too.
+        if args.telemetry_every < 60 {
+            opts.telemetry_every = Duration::from_secs(args.telemetry_every * 5);
+        }
+        tokio::spawn(sample(
+            telemetry,
+            progress.clone(),
+            Duration::from_secs(args.idle_minutes * 60),
+            Duration::from_secs(args.telemetry_every.max(1)),
+        ));
+        tracing::info!("idle telemetry on: hourly counts go to the network");
+    }
     opts.progress = Some(progress);
     let (hold_tx, hold_rx) = watch::channel(true);
     opts.stop = Some(hold_rx.clone());
@@ -370,6 +399,44 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
         }
         hold_tx.send_if_modified(|held| std::mem::replace(held, hold.is_some()) != hold.is_some());
         tokio::time::sleep(RULES_EVERY).await;
+    }
+}
+
+/// Notes the computer's minute every `every` (a minute) for the idle telemetry.
+async fn sample(
+    telemetry: Arc<Telemetry>,
+    progress: Arc<Progress>,
+    idle_after: Duration,
+    every: Duration,
+) {
+    let mut meter = CpuMeter::new();
+    if meter.is_none() {
+        tracing::warn!("cannot read the processor's load; no minute will count as idle");
+    }
+    let mut tick = tokio::time::interval(every);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick.tick().await;
+    loop {
+        tick.tick().await;
+        let (idle, power) = tokio::task::spawn_blocking(|| (probe::idle_time(), probe::power()))
+            .await
+            .unwrap_or((None, None));
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        telemetry.record(Minute {
+            at,
+            in_use: idle.map(|i| i < idle_after),
+            others_cpu: meter.as_mut().and_then(CpuMeter::others),
+            computing: progress
+                .connected
+                .load(std::sync::atomic::Ordering::Relaxed)
+                && progress
+                    .computing
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    > 0,
+            on_battery: power.is_some_and(|p| p.on_battery),
+        });
     }
 }
 

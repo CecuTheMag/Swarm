@@ -40,6 +40,8 @@ pub struct Setup {
     pub gpu: Option<String>,
     pub gpu_templates: Vec<&'static str>,
     pub when: String,
+    /// Hourly idle telemetry goes to the network (spec 0022).
+    pub telemetry: bool,
 }
 
 /// Shared between the agent's loop, its rules and the page.
@@ -232,6 +234,7 @@ mod tests {
                 gpu: None,
                 gpu_templates: vec![],
                 when: "idle 5 min".into(),
+                telemetry: false,
             },
             Arc::default(),
             dir,

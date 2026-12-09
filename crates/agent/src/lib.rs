@@ -8,6 +8,7 @@ pub mod probe;
 pub mod rules;
 pub mod service;
 pub mod status;
+pub mod telemetry;
 
 use anyhow::bail;
 use protocol::{

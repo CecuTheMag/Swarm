@@ -41,6 +41,9 @@ async function refresh() {
 	$('gpu').textContent = s.setup.gpu
 		? `${s.setup.gpu}: ${s.setup.gpu_templates.join(', ')}`
 		: 'няма, изчислява с процесора';
+	$('telemetry').textContent = s.setup.telemetry
+		? 'изпращат се на мрежата: по колко минути на час компютърът е бил свободен'
+		: 'не се изпращат';
 	$('version').textContent = s.setup.version;
 	const b = $('toggle');
 	b.hidden = false;
