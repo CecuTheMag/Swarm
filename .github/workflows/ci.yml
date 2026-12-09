@@ -62,6 +62,37 @@ jobs:
             cargo run -q -p programs --features cli -- check "$module"
           done
 
+  # The native agent on the other systems it installs on (spec 0022): its tests, then a
+  # real install as a service of the runner's user, its status page, and an uninstall
+  # that must leave nothing behind. Linux runs its tests in the rust job above.
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p agent -p worker-core
+      - name: Install, status page, uninstall
+        shell: bash
+        env:
+          SWARM_AGENT_STATE: ${{ runner.temp }}/swarm-agent
+        run: |
+          cargo build -p agent
+          bin=target/debug/swarm-agent
+          # No coordinator: the agent keeps reconnecting, and its page still answers.
+          $bin install --url ws://127.0.0.1:9/ws/worker --when always --status-port 17711
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:17711/status && break; sleep 1; done
+          echo
+          curl -sf http://127.0.0.1:17711/status > /dev/null
+          $bin uninstall
+          sleep 2
+          ! curl -sf -m 2 http://127.0.0.1:17711/status
+          test ! -e "$SWARM_AGENT_STATE"
+
   web:
     runs-on: ubuntu-latest
     defaults:

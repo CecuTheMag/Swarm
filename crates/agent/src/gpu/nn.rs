@@ -2,10 +2,11 @@
 //! integer training, bit-identical to `kernels::nn::train`, so the digest of the final
 //! weights is exact.
 
-use super::{Gpu, words};
+use super::{Gpu, check_stop, words};
 use anyhow::{Context, bail};
 use protocol::templates::nn::{UnitOutput, UnitParams};
 use sha2::{Digest, Sha256};
+use std::sync::atomic::AtomicBool;
 use std::{collections::HashMap, num::NonZeroU64, sync::Mutex};
 
 /// The browser's network kernel, byte for byte: its SHA-256 is the template's pin.
@@ -115,9 +116,9 @@ struct Pass {
 impl Gpu {
     /// Trains the unit's network as `kernels::nn::train` does, to the bit; None when the
     /// neural sweep does not run here.
-    pub fn train(&self, p: &UnitParams) -> Option<anyhow::Result<UnitOutput>> {
+    pub fn train(&self, p: &UnitParams, stop: &AtomicBool) -> Option<anyhow::Result<UnitOutput>> {
         let k = self.nn.as_ref()?;
-        Some(self.run_nn(k, p))
+        Some(self.run_nn(k, p, stop))
     }
 
     fn dataset_buffers(&self, k: &Nn, name: &str) -> anyhow::Result<(wgpu::Buffer, wgpu::Buffer)> {
@@ -140,7 +141,7 @@ impl Gpu {
         Ok(buffers)
     }
 
-    fn run_nn(&self, k: &Nn, p: &UnitParams) -> anyhow::Result<UnitOutput> {
+    fn run_nn(&self, k: &Nn, p: &UnitParams, stop: &AtomicBool) -> anyhow::Result<UnitOutput> {
         let cfg = worker_core::network::config(p);
         cfg.validate().map_err(anyhow::Error::msg)?;
         let data = worker_core::network::dataset(&p.dataset).map_err(anyhow::Error::msg)?;
@@ -310,6 +311,7 @@ impl Gpu {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut step = 0;
         while step < p.steps {
+            check_stop(stop)?;
             let mut encoder = self.device.create_command_encoder(&Default::default());
             {
                 let mut cp = encoder.begin_compute_pass(&Default::default());
@@ -384,7 +386,7 @@ impl Gpu {
         }
         let Some(k) = &self.nn else { return Ok(()) };
         for v in serde_json::from_str::<Vec<Vector>>(VECTORS)? {
-            let got = self.run_nn(k, &v.params)?;
+            let got = self.run_nn(k, &v.params, &AtomicBool::new(false))?;
             if got.correct != v.correct || got.curve != v.curve || got.digest != v.digest {
                 bail!(
                     "{} hidden {}×{}, {} steps: a different network than the reference",

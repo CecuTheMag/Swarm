@@ -1,6 +1,13 @@
 //! `swarm-agent`: Swarm's native agent (spec 0022).
 
-use agent::{Agent, PUBLIC_URL, check_url, client_id, gpu::Gpu, state_dir};
+use agent::{
+    Agent, PUBLIC_URL, check_url, client_id,
+    gpu::Gpu,
+    probe,
+    rules::{self, Readings, Rules, When},
+    service, state_dir,
+    status::{self, Setup, Status},
+};
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::{
@@ -8,7 +15,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
+use worker_core::Progress;
 
 #[derive(Parser)]
 #[command(
@@ -25,8 +34,12 @@ enum Command {
     /// Join a network and compute until stopped (Ctrl-C or SIGTERM), reconnecting after
     /// a lost connection.
     Run(RunArgs),
-    /// Show what this machine would compute with: cores, GPU, and whether the GPU
-    /// passed its check.
+    /// Run as a service of this user that starts with the computer (systemd, launchd or
+    /// Task Scheduler), with these options; a second install replaces the first.
+    Install(RunArgs),
+    /// Stop and remove the service, and everything the agent keeps on this computer.
+    Uninstall,
+    /// Show what this machine would compute with: cores, GPU, idle time, battery.
     Info,
 }
 
@@ -38,13 +51,24 @@ struct RunArgs {
     /// Join this network (the code from its join link) instead of the public one.
     #[arg(long)]
     join: Option<String>,
-    /// Share of the time to compute, in percent (25, 50, 75 or 100 as on the worker
-    /// page; any value 1–100). The network's own cap lowers it further.
+    /// Share of the time to compute, in percent. The network's own cap lowers it.
     #[arg(long, default_value_t = 75, value_parser = clap::value_parser!(u32).range(1..=100))]
     power: u32,
     /// Units computed at once; one per core by default.
     #[arg(long)]
     threads: Option<u32>,
+    /// `idle`: compute only when nobody has used the keyboard or mouse for
+    /// --idle-minutes; `always`: whenever the computer is on.
+    #[arg(long, default_value = "idle", value_parser = ["idle", "always"])]
+    when: String,
+    #[arg(long, default_value_t = 5)]
+    idle_minutes: u64,
+    /// On battery, hold below this charge, in percent.
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(0..=100))]
+    battery_min: u32,
+    /// The status page's port on 127.0.0.1; 0 turns it off.
+    #[arg(long, default_value_t = status::DEFAULT_PORT)]
+    status_port: u16,
     /// Compute on the CPU only, even if there is a GPU.
     #[arg(long)]
     cpu_only: bool,
@@ -57,6 +81,54 @@ struct RunArgs {
     ca: Option<PathBuf>,
 }
 
+impl RunArgs {
+    /// These options as `run` takes them, for the service's command line. The CA file
+    /// is given by its absolute path, as the service does not start where install ran.
+    fn argv(&self) -> anyhow::Result<Vec<String>> {
+        let mut a = vec!["--url".into(), self.url.clone()];
+        if let Some(join) = &self.join {
+            a.extend(["--join".into(), join.clone()]);
+        }
+        a.extend(["--power".into(), self.power.to_string()]);
+        if let Some(t) = self.threads {
+            a.extend(["--threads".into(), t.to_string()]);
+        }
+        a.extend([
+            "--when".into(),
+            self.when.clone(),
+            "--idle-minutes".into(),
+            self.idle_minutes.to_string(),
+            "--battery-min".into(),
+            self.battery_min.to_string(),
+            "--status-port".into(),
+            self.status_port.to_string(),
+        ]);
+        if self.cpu_only {
+            a.push("--cpu-only".into());
+        }
+        if self.no_community {
+            a.push("--no-community".into());
+        }
+        if let Some(ca) = &self.ca {
+            let ca = ca
+                .canonicalize()
+                .with_context(|| format!("finding {}", ca.display()))?;
+            a.extend(["--ca".into(), ca.display().to_string()]);
+        }
+        Ok(a)
+    }
+
+    fn rules(&self) -> Rules {
+        Rules {
+            when: match self.when.as_str() {
+                "always" => When::Always,
+                _ => When::Idle(Duration::from_secs(self.idle_minutes * 60)),
+            },
+            battery_min: self.battery_min as f32 / 100.0,
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -65,6 +137,21 @@ async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Info => info(),
         Command::Run(args) => run(args).await,
+        Command::Install(args) => {
+            check_url(&args.url)?;
+            let state = state_dir()?;
+            service::install(&state, &args.argv()?)?;
+            if args.status_port != 0 {
+                println!("Status: http://127.0.0.1:{}/", args.status_port);
+            }
+            Ok(())
+        }
+        Command::Uninstall => {
+            let state = state_dir()?;
+            service::uninstall(&state)?;
+            println!("Removed the service and {}.", state.display());
+            Ok(())
+        }
     }
 }
 
@@ -104,6 +191,18 @@ fn info() -> anyhow::Result<()> {
         ),
         Err(e) => println!("GPU: none usable ({e:#}); the CPU computes everything"),
     }
+    match probe::idle_time() {
+        Some(idle) => println!("idle for: {} s", idle.as_secs()),
+        None => println!("idle for: cannot tell on this computer"),
+    }
+    match probe::power() {
+        Some(p) => println!(
+            "battery: {:.0} %{}",
+            p.charge * 100.0,
+            if p.on_battery { ", discharging" } else { "" }
+        ),
+        None => println!("battery: none"),
+    }
     println!("state: {}", state_dir()?.display());
     Ok(())
 }
@@ -112,6 +211,11 @@ fn info() -> anyhow::Result<()> {
 /// a connection that lasted a minute.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// How often the rules look at the machine: the agent stops within this (plus the
+/// piece of a unit in progress) of the user's first input.
+const RULES_EVERY: Duration = Duration::from_secs(2);
+/// The battery changes slowly.
+const POWER_EVERY: Duration = Duration::from_secs(30);
 
 async fn run(args: RunArgs) -> anyhow::Result<()> {
     check_url(&args.url)?;
@@ -123,18 +227,49 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let state = state_dir()?;
     let id = client_id(&state).with_context(|| format!("keeping state in {}", state.display()))?;
     let gpu = if args.cpu_only { None } else { open_gpu() };
+    let (gpu_name, gpu_templates) = gpu.as_ref().map_or((None, vec![]), |g| {
+        (Some(g.info.name.clone()), g.templates())
+    });
     let engine = Arc::new(Agent::new(gpu));
+
+    // A connection holds at most MAX_LEASES_PER_WORKER units, so that many slots at
+    // most, with the rest of the allowance fetched ahead so no slot idles for a round
+    // trip.
+    let limit = protocol::MAX_LEASES_PER_WORKER;
+    let parallel = args.threads.unwrap_or_else(cores).clamp(1, limit);
+    let rules = args.rules();
+    let progress = Arc::new(Progress::default());
+    let status = Arc::new(Status::new(
+        Setup {
+            version: env!("CARGO_PKG_VERSION"),
+            url: args.url.clone(),
+            network: args.join.clone(),
+            power: args.power,
+            threads: parallel,
+            gpu: gpu_name,
+            gpu_templates,
+            when: match rules.when {
+                When::Always => "винаги".into(),
+                When::Idle(d) => format!("след {} мин. без работа на компютъра", d.as_secs() / 60),
+            },
+        },
+        progress.clone(),
+        &state,
+    ));
+    if args.status_port != 0 {
+        let (status, port) = (status.clone(), args.status_port);
+        tokio::spawn(async move {
+            if let Err(e) = status::serve(status, port).await {
+                tracing::warn!("no status page: {e:#}");
+            }
+        });
+    }
 
     let mut opts = worker_core::Options::new(
         args.url.clone(),
         concat!("swarm-agent-", env!("CARGO_PKG_VERSION")),
         engine.device_info(),
     );
-    // A connection holds at most MAX_LEASES_PER_WORKER units, so that many slots at
-    // most, with the rest of the allowance fetched ahead so no slot idles for a round
-    // trip.
-    let limit = protocol::MAX_LEASES_PER_WORKER;
-    let parallel = args.threads.unwrap_or_else(cores).clamp(1, limit);
     opts.client_id = Some(id);
     opts.join_code = args.join;
     opts.parallel = parallel;
@@ -142,10 +277,20 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     opts.power = Some(args.power);
     opts.community = !args.no_community;
     opts.ca_pem = ca_pem;
+    opts.progress = Some(progress);
+    let (hold_tx, hold_rx) = watch::channel(true);
+    opts.stop = Some(hold_rx.clone());
+    tokio::spawn(watch_rules(rules, status.clone(), hold_tx));
     tracing::info!(url = %args.url, %id, threads = parallel, power = args.power, "starting");
 
     let mut wait = FIRST_WAIT;
     loop {
+        // Until the rules allow computing.
+        let mut allowed = hold_rx.clone();
+        tokio::select! {
+            r = allowed.wait_for(|held| !*held) => { r?; }
+            () = stop_signal() => return Ok(()),
+        }
         let started = Instant::now();
         let session = worker_core::run(opts.clone(), engine.clone());
         let ended = tokio::select! {
@@ -155,6 +300,11 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 return Ok(());
             }
         };
+        if *hold_rx.borrow() {
+            // Left because of a rule; it comes back as soon as the rule allows.
+            wait = FIRST_WAIT;
+            continue;
+        }
         match ended {
             Ok(stats) => tracing::info!(
                 completed = stats.completed,
@@ -172,6 +322,54 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             () = stop_signal() => return Ok(()),
         }
         wait = (wait * 2).min(LONGEST_WAIT);
+    }
+}
+
+/// Reads the machine every [`RULES_EVERY`] and tells the loop whether to hold back.
+async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<bool>) {
+    let mut power = None;
+    let mut power_read: Option<Instant> = None;
+    let mut warned = false;
+    let mut last = None;
+    loop {
+        let idle = tokio::task::spawn_blocking(probe::idle_time)
+            .await
+            .ok()
+            .flatten();
+        if power_read.is_none_or(|at| at.elapsed() >= POWER_EVERY) {
+            power = tokio::task::spawn_blocking(probe::power)
+                .await
+                .ok()
+                .flatten();
+            power_read = Some(Instant::now());
+        }
+        if idle.is_none() && matches!(rules.when, When::Idle(_)) && !warned {
+            tracing::warn!(
+                "cannot tell whether someone uses this computer; computing at low priority \
+                 regardless (--when always says so on purpose)"
+            );
+            warned = true;
+        }
+        let hold = rules::hold(
+            &rules,
+            &Readings {
+                idle,
+                power,
+                paused_here: status.paused_here(),
+            },
+        );
+        if hold != last {
+            match hold {
+                Some(h) => tracing::info!(?h, "holding back"),
+                None => tracing::info!("computing"),
+            }
+            last = hold;
+        }
+        if let Ok(mut h) = status.hold.lock() {
+            *h = hold;
+        }
+        hold_tx.send_if_modified(|held| std::mem::replace(held, hold.is_some()) != hold.is_some());
+        tokio::time::sleep(RULES_EVERY).await;
     }
 }
 

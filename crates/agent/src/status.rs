@@ -1,0 +1,319 @@
+//! The status page (spec 0022): on 127.0.0.1 only, for whoever sits at this computer.
+//! It shows what the agent does and pauses or resumes it. No remote access.
+//!
+//! - Bound to the loopback address, and answers only requests that name it (the `Host`
+//!   check stops another site from reaching it through DNS rebinding).
+//! - Pause and resume need the `x-swarm-agent` header, which a page of another site
+//!   cannot send without a CORS preflight this server never grants.
+
+use crate::rules::Hold;
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::Serialize;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use worker_core::Progress;
+
+/// The status page's default port (`--status-port`; 0 turns the page off).
+pub const DEFAULT_PORT: u16 = 7710;
+
+/// What does not change while the agent runs.
+#[derive(Debug, Clone, Serialize)]
+pub struct Setup {
+    pub version: &'static str,
+    pub url: String,
+    /// The network's join code, or None for the public network.
+    pub network: Option<String>,
+    pub power: u32,
+    pub threads: u32,
+    pub gpu: Option<String>,
+    pub gpu_templates: Vec<&'static str>,
+    pub when: String,
+}
+
+/// Shared between the agent's loop, its rules and the page.
+pub struct Status {
+    pub setup: Setup,
+    pub progress: Arc<Progress>,
+    pub hold: Mutex<Option<Hold>>,
+    paused_here: AtomicBool,
+    /// Its existence means paused here; kept across restarts.
+    pause_file: PathBuf,
+}
+
+impl Status {
+    pub fn new(setup: Setup, progress: Arc<Progress>, state_dir: &std::path::Path) -> Self {
+        let pause_file = state_dir.join("paused");
+        Self {
+            setup,
+            progress,
+            hold: Mutex::new(None),
+            paused_here: AtomicBool::new(pause_file.exists()),
+            pause_file,
+        }
+    }
+
+    pub fn paused_here(&self) -> bool {
+        self.paused_here.load(Ordering::Relaxed)
+    }
+
+    pub fn set_paused_here(&self, paused: bool) -> std::io::Result<()> {
+        if paused {
+            std::fs::write(&self.pause_file, b"paused on the status page\n")?;
+        } else if self.pause_file.exists() {
+            std::fs::remove_file(&self.pause_file)?;
+        }
+        self.paused_here.store(paused, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let p = &self.progress;
+        Snapshot {
+            setup: self.setup.clone(),
+            connected: p.connected.load(Ordering::Relaxed),
+            computing: p.computing.load(Ordering::Relaxed),
+            completed: p.completed.load(Ordering::Relaxed),
+            accepted: p.accepted.load(Ordering::Relaxed),
+            network_power: p.network_power.load(Ordering::Relaxed),
+            control: p.control.lock().ok().and_then(|c| {
+                c.as_ref()
+                    .map(|c| serde_json::to_value(c).unwrap_or_default())
+            }),
+            hold: self.hold.lock().ok().and_then(|h| *h),
+            paused_here: self.paused_here(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    setup: Setup,
+    connected: bool,
+    computing: u32,
+    completed: u64,
+    accepted: u64,
+    network_power: u32,
+    control: Option<serde_json::Value>,
+    hold: Option<Hold>,
+    paused_here: bool,
+}
+
+#[derive(Clone)]
+struct App {
+    status: Arc<Status>,
+    hosts: Arc<[String]>,
+}
+
+/// The page's routes, answering only for `port` on this machine.
+pub fn router(status: Arc<Status>, port: u16) -> Router {
+    let hosts: Arc<[String]> = ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .map(|h| format!("{h}:{port}"))
+        .collect();
+    let app = App { status, hosts };
+    Router::new()
+        .route("/", get(page))
+        .route("/app.js", get(script))
+        .route("/status", get(snapshot))
+        .route("/pause", post(pause))
+        .route("/resume", post(resume))
+        .layer(middleware::from_fn_with_state(app.clone(), guard))
+        .with_state(app)
+}
+
+/// Serves the page on 127.0.0.1:`port` until the process ends.
+pub async fn serve(status: Arc<Status>, port: u16) -> anyhow::Result<()> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    tracing::info!("status page on http://127.0.0.1:{port}/");
+    axum::serve(listener, router(status, port)).await?;
+    Ok(())
+}
+
+async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    if !app.hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+        return (
+            StatusCode::MISDIRECTED_REQUEST,
+            "this page answers on 127.0.0.1 only",
+        )
+            .into_response();
+    }
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'; base-uri 'none'"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+fn from_this_page(headers: &HeaderMap) -> bool {
+    headers.get("x-swarm-agent").is_some_and(|v| v == "1")
+}
+
+async fn page() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        include_str!("status.html"),
+    )
+}
+
+async fn script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("status.js"),
+    )
+}
+
+async fn snapshot(State(app): State<App>) -> impl IntoResponse {
+    Json(app.status.snapshot())
+}
+
+async fn pause(State(app): State<App>, headers: HeaderMap) -> StatusCode {
+    set(&app, &headers, true)
+}
+
+async fn resume(State(app): State<App>, headers: HeaderMap) -> StatusCode {
+    set(&app, &headers, false)
+}
+
+fn set(app: &App, headers: &HeaderMap, paused: bool) -> StatusCode {
+    if !from_this_page(headers) {
+        return StatusCode::FORBIDDEN;
+    }
+    match app.status.set_paused_here(paused) {
+        Ok(()) => {
+            tracing::info!(paused, "set on the status page");
+            StatusCode::NO_CONTENT
+        }
+        Err(e) => {
+            tracing::warn!("keeping the pause: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    fn status(dir: &std::path::Path) -> Arc<Status> {
+        Arc::new(Status::new(
+            Setup {
+                version: "test",
+                url: "wss://swarm.example/ws/worker".into(),
+                network: None,
+                power: 75,
+                threads: 4,
+                gpu: None,
+                gpu_templates: vec![],
+                when: "idle 5 min".into(),
+            },
+            Arc::default(),
+            dir,
+        ))
+    }
+
+    fn req(method: &str, path: &str, host: &str, header: bool) -> Request {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, host);
+        if header {
+            b = b.header("x-swarm-agent", "1");
+        }
+        b.body(Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_this_machine_only_and_pauses_from_its_own_page() {
+        let dir = std::env::temp_dir().join(format!("swarm-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = status(&dir);
+        let app = router(s.clone(), 7710);
+        let call = |r| app.clone().oneshot(r);
+
+        assert_eq!(
+            call(req("GET", "/status", "127.0.0.1:7710", false))
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        assert_eq!(
+            call(req("GET", "/", "localhost:7710", false))
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        // Another name for this address (DNS rebinding), or another port: refused.
+        assert_eq!(
+            call(req("GET", "/status", "evil.example:7710", false))
+                .await
+                .unwrap()
+                .status(),
+            421
+        );
+        assert_eq!(
+            call(req("GET", "/status", "127.0.0.1:80", false))
+                .await
+                .unwrap()
+                .status(),
+            421
+        );
+
+        // A form of another site cannot send the header.
+        assert_eq!(
+            call(req("POST", "/pause", "127.0.0.1:7710", false))
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert!(!s.paused_here());
+        assert_eq!(
+            call(req("POST", "/pause", "127.0.0.1:7710", true))
+                .await
+                .unwrap()
+                .status(),
+            204
+        );
+        assert!(s.paused_here());
+        // Kept across a restart.
+        assert!(status(&dir).paused_here());
+        assert_eq!(
+            call(req("POST", "/resume", "127.0.0.1:7710", true))
+                .await
+                .unwrap()
+                .status(),
+            204
+        );
+        assert!(!status(&dir).paused_here());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

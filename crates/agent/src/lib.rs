@@ -4,6 +4,10 @@
 //! GPU; the service, the status page, idle telemetry and packaging follow.
 
 pub mod gpu;
+pub mod probe;
+pub mod rules;
+pub mod service;
+pub mod status;
 
 use anyhow::bail;
 use protocol::{
@@ -134,8 +138,53 @@ impl Engine for Agent {
         {
             return on_gpu.into();
         }
-        worker_core::compute_unit(&unit, self.fuel).into()
+        match id {
+            pi::ID | pt::ID => on_cpu_in_pieces(&unit).into(),
+            _ => worker_core::compute_unit(&unit, self.fuel).into(),
+        }
     }
+}
+
+/// π and the path tracer on the CPU in pieces, so a unit stops soon after its session
+/// ends (the user came back). The pieces add up to the reference's exact answer.
+fn on_cpu_in_pieces(unit: &Unit) -> anyhow::Result<serde_json::Value> {
+    let stopped = || -> anyhow::Result<()> {
+        anyhow::ensure!(!unit.is_stopped(), "stopped");
+        Ok(())
+    };
+    if unit.template.id == pi::ID {
+        let p: pi::UnitParams = serde_json::from_value(unit.params.clone())?;
+        let mut inside = 0u32;
+        let mut start = 0u32;
+        while start < p.samples {
+            stopped()?;
+            let end = start.saturating_add(1 << 22).min(p.samples);
+            inside += kernels::pi::count_inside_range(p.seed, p.unit_index, start, end);
+            start = end;
+        }
+        return Ok(serde_json::to_value(pi::UnitOutput { inside })?);
+    }
+    let p: pt::UnitParams = serde_json::from_value(unit.params.clone())?;
+    let tile = kernels::pt::TileParams {
+        width: p.width,
+        height: p.height,
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+        spp: p.spp,
+        pass: p.pass,
+        seed: p.seed,
+    };
+    let row = p.w as usize * 3;
+    let mut rgb = vec![0.0; row * p.h as usize];
+    for (y, out) in rgb.chunks_exact_mut(row).enumerate() {
+        stopped()?;
+        kernels::pt::render_rows(&tile, y as u32, y as u32 + 1, out);
+    }
+    Ok(serde_json::to_value(pt::UnitOutput {
+        rgb: pt::encode_rgb(&rgb),
+    })?)
 }
 
 /// The unit computed on `gpu`, or None when its template does not run there.
@@ -152,7 +201,7 @@ fn on_gpu(gpu: &gpu::Gpu, unit: &Unit) -> Option<anyhow::Result<serde_json::Valu
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let inside = gpu.count_inside(p.seed, p.unit_index, p.samples)?;
+            let inside = gpu.count_inside(p.seed, p.unit_index, p.samples, &unit.stopped)?;
             Some(output(inside.map(|inside| pi::UnitOutput { inside })))
         }
         pt::ID => {
@@ -160,7 +209,7 @@ fn on_gpu(gpu: &gpu::Gpu, unit: &Unit) -> Option<anyhow::Result<serde_json::Valu
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            let rgb = gpu.render_tile(&p)?;
+            let rgb = gpu.render_tile(&p, &unit.stopped)?;
             Some(output(rgb.map(|rgb| pt::UnitOutput {
                 rgb: pt::encode_rgb(&rgb),
             })))
@@ -170,7 +219,7 @@ fn on_gpu(gpu: &gpu::Gpu, unit: &Unit) -> Option<anyhow::Result<serde_json::Valu
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            Some(output(gpu.train(&p)?))
+            Some(output(gpu.train(&p, &unit.stopped)?))
         }
         _ => None,
     }
@@ -234,15 +283,15 @@ mod tests {
     }
 
     fn unit(id: &str, sha256: &str, params: serde_json::Value) -> Unit {
-        Unit {
-            template: TemplateRef {
+        Unit::new(
+            TemplateRef {
                 id: id.into(),
                 version: 1,
                 sha256: sha256.into(),
             },
             params,
-            input: None,
-        }
+            None,
+        )
     }
 
     #[test]
@@ -323,7 +372,7 @@ mod tests {
                 samples,
             });
             assert_eq!(
-                gpu.count_inside(seed, unit_index, samples)
+                gpu.count_inside(seed, unit_index, samples, &Default::default())
                     .unwrap()
                     .unwrap(),
                 want
@@ -357,7 +406,10 @@ mod tests {
             },
             &mut want,
         );
-        let got = gpu.render_tile(&tile).unwrap().unwrap();
+        let got = gpu
+            .render_tile(&tile, &Default::default())
+            .unwrap()
+            .unwrap();
         assert!(
             pt::tiles_agree(&got, &want),
             "the GPU tile is not the reference's"
@@ -370,6 +422,6 @@ mod tests {
         }))
         .unwrap();
         let (want, _) = worker_core::network::train_unit(&net).unwrap();
-        assert_eq!(gpu.train(&net).unwrap().unwrap(), want);
+        assert_eq!(gpu.train(&net, &Default::default()).unwrap().unwrap(), want);
     }
 }

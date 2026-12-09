@@ -13,7 +13,11 @@ pub use pi::PI_WGSL;
 pub use pt::PT_WGSL;
 
 use anyhow::Context;
-use std::sync::{Arc, mpsc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 
 /// What the agent reports about its GPU.
 #[derive(Debug, Clone)]
@@ -152,6 +156,12 @@ impl Gpu {
         buffer.unmap();
         buffer
     }
+}
+
+/// An error once the unit's session has ended: nobody wants the answer any more.
+fn check_stop(stop: &AtomicBool) -> anyhow::Result<()> {
+    anyhow::ensure!(!stop.load(Ordering::Relaxed), "stopped");
+    Ok(())
 }
 
 fn words(values: &[u32]) -> Vec<u8> {

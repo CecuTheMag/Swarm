@@ -2,9 +2,10 @@
 //! a GPU may fuse or approximate operations, so its tiles agree with the reference within
 //! the coordinator's tolerance (`protocol::templates::pt::tiles_agree`), not to the bit.
 
-use super::{Gpu, words};
+use super::{Gpu, check_stop, words};
 use anyhow::{bail, ensure};
 use protocol::templates::pt::{UnitParams, tiles_agree};
+use std::sync::atomic::AtomicBool;
 
 /// The browser's path tracer, byte for byte: its SHA-256 is the template's pin.
 pub const PT_WGSL: &str = include_str!("../../../../templates/pt/pt.wgsl");
@@ -76,12 +77,16 @@ impl Pt {
 impl Gpu {
     /// The tile's radiance sums (`w × h × 3`, row by row), as `kernels::pt::render_tile`
     /// computes them within GPU rounding; None when the path tracer does not run here.
-    pub fn render_tile(&self, p: &UnitParams) -> Option<anyhow::Result<Vec<f32>>> {
+    pub fn render_tile(
+        &self,
+        p: &UnitParams,
+        stop: &AtomicBool,
+    ) -> Option<anyhow::Result<Vec<f32>>> {
         let k = self.pt.as_ref()?;
-        Some(self.run_pt(k, p))
+        Some(self.run_pt(k, p, stop))
     }
 
-    fn run_pt(&self, k: &Pt, p: &UnitParams) -> anyhow::Result<Vec<f32>> {
+    fn run_pt(&self, k: &Pt, p: &UnitParams, stop: &AtomicBool) -> anyhow::Result<Vec<f32>> {
         ensure!(
             (1..=MAX_TILE).contains(&p.w) && (1..=MAX_TILE).contains(&p.h),
             "tile {}×{} outside 1..={MAX_TILE}",
@@ -96,6 +101,7 @@ impl Gpu {
         let chunk = (PATHS_PER_DISPATCH / (p.w * p.h)).max(1);
         let mut done = 0u32;
         while done < p.spp {
+            check_stop(stop)?;
             let count = chunk.min(p.spp - done);
             let first = p.pass.wrapping_mul(p.spp).wrapping_add(done);
             self.queue.write_buffer(
@@ -131,7 +137,7 @@ impl Gpu {
         }
         let Some(k) = &self.pt else { return Ok(()) };
         for v in serde_json::from_str::<Vec<Vector>>(VECTORS)? {
-            let got = self.run_pt(k, &v.params)?;
+            let got = self.run_pt(k, &v.params, &AtomicBool::new(false))?;
             if !tiles_agree(&got, &v.rgb) {
                 bail!(
                     "tile {}×{} at ({}, {}) differs from the reference",

@@ -1,7 +1,8 @@
 //! Monte Carlo π (spec 0001) on the GPU, as `web/src/lib/gpu/pi.ts` runs it.
 
-use super::{Gpu, words};
+use super::{Gpu, check_stop, words};
 use anyhow::bail;
+use std::sync::atomic::AtomicBool;
 
 /// The browser's π kernel, byte for byte: its SHA-256 is the template's pin.
 pub const PI_WGSL: &str = include_str!("../../../../templates/pi/pi.wgsl");
@@ -86,15 +87,24 @@ impl Gpu {
         seed: u32,
         unit_index: u32,
         samples: u32,
+        stop: &AtomicBool,
     ) -> Option<anyhow::Result<u32>> {
         let k = self.pi.as_ref()?;
-        Some(self.run_pi(k, seed, unit_index, samples))
+        Some(self.run_pi(k, seed, unit_index, samples, stop))
     }
 
-    fn run_pi(&self, k: &Pi, seed: u32, unit_index: u32, samples: u32) -> anyhow::Result<u32> {
+    fn run_pi(
+        &self,
+        k: &Pi,
+        seed: u32,
+        unit_index: u32,
+        samples: u32,
+        stop: &AtomicBool,
+    ) -> anyhow::Result<u32> {
         self.queue.write_buffer(&k.count, 0, &0u32.to_le_bytes());
         let mut start = 0u32;
         while start < samples {
+            check_stop(stop)?;
             let end = start.saturating_add(CHUNK_SAMPLES).min(samples);
             let invocations = (end - start).div_ceil(SAMPLES_PER_INVOCATION);
             let workgroups = invocations.div_ceil(WORKGROUP_SIZE).max(1);
@@ -128,7 +138,7 @@ impl Gpu {
         }
         let Some(k) = &self.pi else { return Ok(()) };
         for v in serde_json::from_str::<Vec<Vector>>(VECTORS)? {
-            let got = self.run_pi(k, v.seed, v.unit_index, v.samples)?;
+            let got = self.run_pi(k, v.seed, v.unit_index, v.samples, &AtomicBool::new(false))?;
             if got != v.inside {
                 bail!(
                     "seed {}, unit {}, {} samples: {got} inside, not {}",
