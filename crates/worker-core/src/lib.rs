@@ -21,7 +21,10 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::pending,
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::{net::TcpStream, task::JoinSet, time::sleep_until};
@@ -39,6 +42,41 @@ pub struct Unit {
     /// What the unit needs besides its params, already checked against its hash: a
     /// program's module or a school (see [`needs_input`]). None for the rest.
     pub input: Option<Arc<Vec<u8>>>,
+    /// Set once the session ends (stopped, disconnected): nobody wants the answer any
+    /// more, so an engine that can stop part-way should.
+    pub stopped: Arc<AtomicBool>,
+}
+
+impl Unit {
+    pub fn new(template: TemplateRef, params: Value, input: Option<Arc<Vec<u8>>>) -> Self {
+        Self {
+            template,
+            params,
+            input,
+            stopped: Arc::default(),
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+}
+
+/// What a worker is doing, for a status page to show while [`run`] works.
+#[derive(Debug, Default)]
+pub struct Progress {
+    /// Connected to the coordinator and greeted.
+    pub connected: AtomicBool,
+    /// Units assigned and not yet answered.
+    pub computing: AtomicU32,
+    /// Results the coordinator acknowledged, and of those it accepted, since the
+    /// process started.
+    pub completed: AtomicU64,
+    pub accepted: AtomicU64,
+    /// The network's power cap, in percent.
+    pub network_power: AtomicU32,
+    /// What the network's owner decided about this device (spec 0010).
+    pub control: Mutex<Option<DeviceControl>>,
 }
 
 /// What an [`Engine`] answers for a unit.
@@ -141,6 +179,11 @@ pub struct Options {
     /// PEM certificates of a private CA to trust instead of the public roots, for a
     /// coordinator whose certificate `coordinator tls-init` issued (spec 0023).
     pub ca_pem: Option<Vec<u8>>,
+    /// Leave as soon as this turns true (the device's owner paused it, the user came
+    /// back): the coordinator gives the units held to other devices.
+    pub stop: Option<tokio::sync::watch::Receiver<bool>>,
+    /// Updated as the worker goes, for a status page.
+    pub progress: Option<Arc<Progress>>,
 }
 
 impl Options {
@@ -166,6 +209,8 @@ impl Options {
             delay: Duration::ZERO,
             community: true,
             ca_pem: None,
+            stop: None,
+            progress: None,
         }
     }
 }
@@ -420,6 +465,30 @@ enum Event {
     Frame(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
 }
 
+/// Ends with the session: tells the units still computing, and the status page.
+struct Session {
+    stopped: Arc<AtomicBool>,
+    progress: Arc<Progress>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.progress.connected.store(false, Ordering::Relaxed);
+        self.progress.computing.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Returns once `stop` turns true; never without one, or once its sender is gone.
+async fn stop_requested(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) {
+    let Some(rx) = stop else {
+        return pending().await;
+    };
+    if rx.wait_for(|s| *s).await.is_err() {
+        pending::<()>().await;
+    }
+}
+
 /// Sleeps until `at`, or forever when there is no such instant.
 async fn sleep_until_opt(at: Option<tokio::time::Instant>) {
     match at {
@@ -431,9 +500,20 @@ async fn sleep_until_opt(at: Option<tokio::time::Instant>) {
 /// Connects, then computes units with `engine` until the deadline, `max_units`, an
 /// empty queue (`exit_when_idle`), removal from the network or the end of the connection.
 pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats> {
+    let mut stop = opts.stop.clone();
+    if stop.as_ref().is_some_and(|s| *s.borrow()) {
+        return Ok(Stats::default());
+    }
     let mut ws = connect(&opts)
         .await
         .with_context(|| format!("connecting to {}", opts.url))?;
+    let progress = opts.progress.clone().unwrap_or_default();
+    // However the session ends, units still computing are told, and the status says so.
+    let session = Session {
+        stopped: Arc::default(),
+        progress: progress.clone(),
+    };
+    progress.connected.store(true, Ordering::Relaxed);
 
     let mut stats = Stats::default();
     let send = async |ws: &mut Socket, stats: &mut Stats, msg: WorkerMessage| {
@@ -512,7 +592,11 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 None => pending().await,
             }
         };
+        progress
+            .computing
+            .store(computing.len() as u32, Ordering::Relaxed);
         let event = tokio::select! {
+            () = stop_requested(&mut stop) => Event::Stop,
             _ = sleep_until_opt(deadline) => Event::Stop,
             _ = sleep_until_opt(retry_at) => Event::Retry,
             _ = beat => Event::Beat,
@@ -616,14 +700,9 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                         }
                     },
                 };
-                queue.push_back((
-                    lease_id,
-                    Unit {
-                        template,
-                        params,
-                        input,
-                    },
-                ));
+                let mut unit = Unit::new(template, params, input);
+                unit.stopped = session.stopped.clone();
+                queue.push_back((lease_id, unit));
             }
             CoordinatorMessage::Ack {
                 lease_id, accepted, ..
@@ -634,6 +713,10 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
                 stats.completed += 1;
                 stats.accepted += u32::from(accepted);
+                progress.completed.fetch_add(1, Ordering::Relaxed);
+                progress
+                    .accepted
+                    .fetch_add(u64::from(accepted), Ordering::Relaxed);
                 if opts.max_units.is_some_and(|max| stats.completed >= max) {
                     draining = true;
                 }
@@ -660,7 +743,12 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             // from the next unit on.
             CoordinatorMessage::Control { control, max_power } => {
                 network_power = max_power;
-                if control == DeviceControl::Removed {
+                progress.network_power.store(max_power, Ordering::Relaxed);
+                let removed = control == DeviceControl::Removed;
+                if let Ok(mut c) = progress.control.lock() {
+                    *c = Some(control);
+                }
+                if removed {
                     break;
                 }
             }
@@ -723,15 +811,15 @@ mod tests {
 
     #[test]
     fn the_reference_engine_computes_pi_as_the_kernel() {
-        let unit = Unit {
-            template: TemplateRef {
+        let unit = Unit::new(
+            TemplateRef {
                 id: pi::ID.into(),
                 version: pi::VERSION,
                 sha256: String::new(),
             },
-            params: serde_json::json!({ "seed": 42, "unit_index": 0, "samples": 65536 }),
-            input: None,
-        };
+            serde_json::json!({ "seed": 42, "unit_index": 0, "samples": 65536 }),
+            None,
+        );
         assert_eq!(
             Reference::default().compute(unit),
             Outcome::Done(serde_json::json!({ "inside": 51425 }))
