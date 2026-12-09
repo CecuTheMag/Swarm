@@ -1,8 +1,9 @@
 # 0022 — Native agent
 
-Status: build order steps 1–2 built 8–9 December 2026: `worker-core` extracted, the
-agent runs headless on every core, π, the path tracer and the neural sweep on the GPU.
-Steps 3–7 planned. See "Built" at
+Status: build order steps 1–3 built 8–9 December 2026: `worker-core` extracted, the
+agent runs headless on every core, π, the path tracer and the neural sweep on the GPU,
+installs as a service with a status page and the rules that yield to the user. Steps
+4–7 planned. See "Built" at
 the end.
 
 ## Why
@@ -238,6 +239,39 @@ runs. On a coordinator with redundancy 2, an agent computing everything on its G
 (`--threads 1`) against a CPU `sim-worker`: 64 path-tracer tiles agreed, and all 16 MNIST
 networks of a sweep had the same digest as the CPU's.
 
-Next: `install`, the status page and the resource rules that watch the user (step 3).
-The lease limit per connection should grow with the cores a native agent declares.
+**9 December: the service, the status page and the resource rules** (step 3).
+
+- `swarm-agent install [run options]` copies the executable into the state directory
+  and registers it for the user who runs it: a systemd user unit (Linux, `Nice=19`,
+  idle CPU and I/O scheduling), a launchd agent (macOS, `ProcessType` Background,
+  `Nice` 19, log in the state directory), a Task Scheduler task at log-on (Windows,
+  priority 7). It restarts after a crash; a second install replaces the first.
+  `uninstall` removes the service and the state directory (executable, client id,
+  pause, log). Linux starts it with the session; `loginctl enable-linger` starts it at
+  boot.
+- **Status page** on `127.0.0.1:7710` (`--status-port`, 0 off), in Bulgarian: state,
+  network, units, power, GPU, and a pause button that is kept across restarts. It
+  answers only requests that name it (`Host`), and pause/resume need a header another
+  site cannot send.
+- **Rules** (`--when idle|always`, `--idle-minutes 5`, `--battery-min 30`), read every
+  2 s: hold while paused here, while discharging below the minimum, and, with `idle`,
+  until nobody has used the keyboard or mouse for the set minutes. Idle time from the
+  system on macOS and Windows, from logind's idle hint on Linux (desktops set it once
+  the session idles); where it cannot be read, the agent computes at low priority and
+  says so. Holding back leaves the network: the coordinator gives the units held to
+  other devices. π and path-tracer units stop part-way (between chunks on the GPU,
+  between pieces on the CPU); a network, timetable or program unit on the CPU
+  finishes first, at the lowest priority. Metered connections and a full-screen
+  application on the GPU are not detected yet.
+
+Checked on this Mac: pause on the page took the agent from 8 busy cores (775 % CPU) to
+0 % within about 4 s as `ps` reports it; its 8 units went back as released; resume
+reconnected. A request without the header got 403, another `Host` 421. As a launchd
+service: running at nice 19, restarted after `kill -9`, reinstalled three times with
+other options, and after `uninstall` no process, plist, state or page was left.
+`plutil -lint` accepts the plist; `systemd-analyze verify` the unit (Linux, in CI). A
+CI job installs, reads the page and uninstalls on macOS and Windows runners.
+
+Next: idle telemetry (step 4). The lease limit per connection should grow with the
+cores a native agent declares.
 
