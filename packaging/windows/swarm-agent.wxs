@@ -20,15 +20,17 @@
     </StandardDirectory>
 
     <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
-      <!-- Per-user components keep their key in the user's registry. -->
-      <Component Id="Executable">
+      <!-- Per-user components keep their key in the user's registry, and a component
+           with a file and a registry key path needs a GUID of its own. Never change
+           them: upgrades find the components by these. -->
+      <Component Id="Executable" Guid="541CBA2C-5094-4B7E-BADA-B1061D371304">
         <File Id="SwarmAgentExe" Source="$(Bin)" Name="swarm-agent.exe" />
         <RegistryValue Root="HKCU" Key="Software\Swarm Agent" Name="executable"
                        Type="integer" Value="1" KeyPath="yes" />
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
       </Component>
-      <Component Id="UserPath">
+      <Component Id="UserPath" Guid="9FF71F94-8193-4B99-A9AC-A4ED91ADDD61">
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
                      Action="set" System="no" />
         <RegistryValue Root="HKCU" Key="Software\Swarm Agent" Name="path" Type="integer"
