@@ -199,7 +199,7 @@ What changed, and what it does not cover yet.
   `SWARM_ALLOW_PLAINTEXT=1` (logged as a warning). Its default address is now
   `127.0.0.1:7700`; development and the browser tests already used loopback.
 - **Coordinator TLS.** With them it serves HTTPS and WSS itself, TLS 1.3 only, through
-  `rustls` (ring); handshakes run in their own tasks with a 10 s limit, so one stalled
+  `rustls` (ring at first; aws-lc-rs since 9 December, below); handshakes run in their own tasks with a 10 s limit, so one stalled
   client holds up no other. Session cookies are then always `Secure`. The chaos panel's
   cheaters connect over WSS to `localhost` and trust `SWARM_TLS_CA`.
 - **`coordinator tls-init DIR [--owner UID:GID] NAME=HOST,... ...`** keeps a private CA
@@ -232,3 +232,41 @@ by tests and on a test stack (above). Left from step 1: HSTS `includeSubDomains`
 our own domain); the Funnel container (`--profile public`) reaches the proxy over HTTPS
 without checking its certificate (`https+insecure`), as Tailscale cannot be given our
 CA; the CI job with `tcpdump` (done by hand so far).
+
+## Decided (9 December 2026): aws-lc-rs, post-quantum key exchange inside
+
+rustls 0.23.48 deprecated its *ring* provider ("no support for post-quantum
+algorithms"), which stopped CI (`clippy -D warnings`) on the dependency update. Two
+ways out: keep ring behind a narrow `#[allow(deprecated)]`, or move to rustls's
+aws-lc-rs provider. **Moved to aws-lc-rs.**
+
+- **It was already built.** reqwest's `rustls` feature pulls aws-lc-rs in, so every
+  build (the coordinator's image, the agent on Windows, macOS and both Linux
+  architectures, the packages) already compiled aws-lc-sys's C next to ring. The move
+  adds no C build anywhere; it removes ring. A clean release build of the agent and
+  the coordinator took the same time (93 s both ways on the dev laptop) and both
+  binaries are about 0.5 MB smaller. The hybrid key exchange adds about 30–60 µs to a
+  handshake, once per connection ([measurements](../measurements.md#encrypted-traffic-spec-0023)).
+- **Post-quantum key exchange on every hop we terminate.** The coordinator, the
+  workers' client (`sim-worker`, the agent) and the coordinator's database client
+  (sqlx, now `tls-rustls-aws-lc-rs`) offer and prefer the hybrid X25519MLKEM768
+  (rustls feature `prefer-post-quantum`, set explicitly: rustls 0.23.46 needs it, newer
+  versions do it anyway). A client without it still gets X25519; TLS 1.2 is still
+  refused. The proxy (Caddy 2.11, Go) and the site (Node 24, OpenSSL 3.5) already
+  offer it, so those hops become post-quantum with the coordinator's change.
+- **PostgreSQL** offers only classical groups by default (`ssl_groups` =
+  `X25519:prime256v1`); `compose.server.yaml` now sets
+  `ssl_groups=X25519MLKEM768:X25519:prime256v1`. Takes effect at the next deploy.
+- ring is gone from the dependency graph (`cargo tree -i ring` prints nothing), so
+  rustls has one provider again; the worker still names it when it installs the
+  process default, so a dependency that switches ring back on cannot make it ambiguous.
+- Keeping ring with an allow was rejected: it would keep a deprecated, classical-only
+  provider in a spec whose point is encryption that holds up, to save a build step
+  that every build already pays.
+
+Checked by `tls::tests::prefers_post_quantum_key_exchange` (the workers' own client
+gets X25519MLKEM768 from the coordinator, a classical client X25519),
+`refuses_tls_12`, and `tests/tls.rs`; by hand, `openssl s_client -groups` against the
+coordinator, the site's Node and PostgreSQL with and without `ssl_groups`, and the
+coordinator starting against a PostgreSQL that allows nothing but X25519MLKEM768.
+
