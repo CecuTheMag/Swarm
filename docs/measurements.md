@@ -381,6 +381,23 @@ proxy's plain loopback port found the marker, so the method sees plaintext where
 is any. A `sim-worker` on the laptop completed units through the public address and
 through the Funnel; a browser joined the public network.
 
+**Crypto provider: ring → aws-lc-rs, 2026-12-09.** Dev laptop (Apple M1 Max, 10 cores,
+macOS, Rust 1.95, `strip=none` as on every Mac build). Clean `cargo build --release -p
+agent -p coordinator` into an empty target directory, main against the change:
+
+| | ring + aws-lc-rs (before) | aws-lc-rs only (after) |
+|---|---|---|
+| Wall time | 93.3 s | 92.9 s |
+| Crates compiled | 322 | 320 |
+| `coordinator` | 29,216,176 bytes | 28,693,600 bytes (−1.8 %) |
+| `swarm-agent` | 24,331,136 bytes | 23,769,936 bytes (−2.3 %) |
+
+aws-lc-sys was compiled before the change too (reqwest's `rustls` feature), so nothing
+new is built; ring no longer is. Handshake cost, one client in a loop over loopback
+against the coordinator's `server_config` (release, 2,000 handshakes each, two rounds):
+X25519MLKEM768 836 and 792 µs, X25519 773 and 760 µs per handshake including the TCP
+connection, so the post-quantum share costs about 30–60 µs once per connection.
+
 ## A phone on mobile data through the public address
 
 2026-11-03: Nothing Phone (1), Chrome, on 5G (A1), opened `https://swarmrelay.duckdns.org/worker`
