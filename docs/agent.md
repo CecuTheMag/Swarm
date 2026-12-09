@@ -1,0 +1,69 @@
+# swarm-agent
+
+Swarm's native agent lends a computer to a Swarm network: a school lab, a team, or the
+public network. It is the same as opening the worker page in a browser, as a program
+that starts with the computer, uses every core and the graphics card, and steps aside
+when someone sits down at it. Design and rules: [spec 0022](specs/0022-native-agent.md).
+
+## Install
+
+Download the package for your system from the project's releases. Each file has its
+SHA-256 in `SHA256SUMS`.
+
+| System | File | Then |
+|---|---|---|
+| Windows 10/11 | `swarm-agent-<version>-windows-x86_64.msi` | Double-click. It installs for your user only, without administrator rights, and adds `swarm-agent` to your PATH (open a new terminal). |
+| macOS 12+ (Apple silicon and Intel) | `swarm-agent-<version>-macos-universal.pkg` | Double-click; it puts `swarm-agent` in `/usr/local/bin`. |
+| Debian, Ubuntu | `swarm-agent_<version>-1_amd64.deb` (or `arm64`) | `sudo apt install ./swarm-agent_*.deb` |
+| Fedora, RHEL, openSUSE | `swarm-agent-<version>-1.x86_64.rpm` (or `aarch64`) | `sudo dnf install ./swarm-agent-*.rpm` |
+| Any Linux, or without a package | `swarm-agent-<version>-<system>.tar.gz` / `.zip` | Unpack and run `swarm-agent` from there. |
+
+The installers are not signed yet. Windows SmartScreen says "Windows protected your PC":
+choose **More info → Run anyway**. macOS says the package "cannot be opened because it
+is from an unidentified developer": right-click it, **Open**, then **Open** again.
+
+## Join a network
+
+With the join code from the network's page in the console (the part after `/join/` in its
+link):
+
+```
+swarm-agent install --join CODE
+```
+
+That registers the agent as a service of the user who runs it: it starts at log-in
+(Windows, macOS) or with the session (Linux), runs at the lowest priority, and restarts
+if it crashes. On Linux, `loginctl enable-linger` once lets it start at boot, before
+anyone logs in.
+
+Useful options (`swarm-agent install --help` lists them all):
+
+| Option | Default | |
+|---|---|---|
+| `--join CODE` | the public network | The network to compute for. |
+| `--when idle\|always` | `idle` | `idle` computes only after nobody has used the keyboard or mouse for `--idle-minutes`; `always` whenever the computer is on. |
+| `--idle-minutes N` | 5 | |
+| `--power P` | 75 | Share of the time to compute, in percent; the network's cap lowers it further. |
+| `--battery-min P` | 30 | On battery, pause below this charge. |
+| `--telemetry` | off | Send the network hourly counts of how free this computer was (only with `--join`). |
+| `--cpu-only` | | Leave the graphics card alone. |
+
+Install again with other options to change them.
+
+## While it runs
+
+`http://127.0.0.1:7710/` on the computer itself shows what the agent is doing and has a
+**Pause** button; the pause lasts until **Resume**, across restarts. `swarm-agent info`
+shows the cores, the graphics card and which kernels pass their checks there.
+
+## Remove
+
+```
+swarm-agent uninstall
+```
+
+stops the service and removes everything the agent keeps (its id, settings, log). Then
+remove the package as usual (Windows: Settings → Apps; Debian/Ubuntu: `sudo apt remove
+swarm-agent`; Fedora: `sudo dnf remove swarm-agent`; macOS: `sudo rm
+/usr/local/bin/swarm-agent`). On Windows, removing the app also runs `swarm-agent
+uninstall`.

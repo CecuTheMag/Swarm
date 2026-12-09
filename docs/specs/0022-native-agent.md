@@ -1,9 +1,10 @@
 # 0022 — Native agent
 
-Status: build order steps 1–4 built 8–9 December 2026: `worker-core` extracted, the
+Status: build order steps 1–5 built 8–9 December 2026: `worker-core` extracted, the
 agent runs headless on every core, π, the path tracer and the neural sweep on the GPU,
-installs as a service with a status page and the rules that yield to the user, and
-sends idle telemetry that the console shows. Steps 5–7 planned. See "Built" at
+installs as a service with a status page and the rules that yield to the user, sends
+idle telemetry that the console shows, and has installers for the three systems. Steps
+6–7 planned. See "Built" at
 the end.
 
 ## Why
@@ -303,7 +304,36 @@ weekdays and roles. A real run: an agent with telemetry on this Mac against the
 development coordinator; the console's „Заетост“ showed its minutes (in use, on battery,
 as the Mac was), and an empty state outside the opening hours.
 
-Next: packaging (step 5). The two-week measurement on a real lab **(owner)**: install
+**9 December: installers** (step 5). How to install and use them: [docs/agent.md](../agent.md).
+
+| System | Built | Installs to |
+|---|---|---|
+| Linux x86_64 and aarch64 | `.deb` (cargo-deb), `.rpm` (cargo-generate-rpm), `.tar.gz` | `/usr/bin` |
+| macOS, one universal binary (Apple silicon + Intel, `lipo`) | `.pkg` (`pkgbuild`), `.tar.gz` | `/usr/local/bin` |
+| Windows x86_64 | per-user `.msi` (WiX 5), `.zip` | `%LOCALAPPDATA%\Programs\Swarm Agent`, added to the user's PATH; no administrator rights |
+
+- `packaging/linux.sh`, `macos.sh`, `windows.ps1` build them (`just package` on the
+  machine at hand); the "Agent packages" workflow builds all on their own runners,
+  installs each on a clean one, runs it, and removes it. A tag `agent-v<version>`
+  publishes them as a release with `SHA256SUMS`.
+- A package only puts the program in place; `swarm-agent install --join CODE` makes
+  the service. Run from where a package put it, the service uses that executable
+  instead of a copy, so the package's upgrades reach it after a restart.
+- Removing the Windows app runs `swarm-agent uninstall` first (task and state gone);
+  on Linux and macOS, `swarm-agent uninstall` comes before removing the package
+  (docs/agent.md), as a package manager running as root cannot reach a user's service.
+- Not signed: SmartScreen and Gatekeeper ask once (docs/agent.md says how).
+  **(owner)** Code-signing and notarisation accounts.
+- AppImage moves to step 6: it bundles desktop applications, and the tray is the first
+  one; the tarball serves the headless agent on any Linux meanwhile. WiX stays at 5,
+  the last version without the maintenance-fee licence of WiX 6 and later.
+
+Checked here: the macOS universal package built on this Mac (both halves run, the Intel
+one under Rosetta, the GPU found by both); the Linux packages built for aarch64 in a
+container, the `.deb` installed and run on Debian and the `.rpm` installed, run and
+removed on Fedora. The workflow's run on the three systems is in its log.
+
+Next: the tray (step 6). The two-week measurement on a real lab **(owner)**: install
 with `--telemetry` on the lab's PCs, then compare the idle share with the timetable's
 "no class in the room" figure in `docs/measurements.md`. The lease limit per connection
 should grow with the cores a native agent declares.
