@@ -69,7 +69,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Intel macOS: GitHub left Apple-silicon runners unassigned for 15 minutes several
+        # times on 9 December (its capacity), failing runs in which nothing of ours ran.
+        # The packaging workflow does the same; Apple silicon is tested on the owner's Mac.
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
