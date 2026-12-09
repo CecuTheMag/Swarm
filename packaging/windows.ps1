@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Force dist | Out-Null
 wix build packaging\windows\swarm-agent.wxs -arch x64 -d "Version=$version" `
   -d "Bin=target\release\swarm-agent.exe" -o "dist\swarm-agent-$version-windows-x86_64.msi"
 if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
+Remove-Item -ErrorAction SilentlyContinue dist\*.wixpdb
 $name = "swarm-agent-$version-windows-x86_64"
 New-Item -ItemType Directory -Force "dist\$name" | Out-Null
 Copy-Item target\release\swarm-agent.exe "dist\$name\"

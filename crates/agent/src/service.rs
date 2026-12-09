@@ -276,6 +276,9 @@ const TASK_NAME: &str = "Swarm agent";
 /// Installs and starts the service; a second install replaces the first.
 pub fn install(state: &Path, args: &[String]) -> anyhow::Result<()> {
     let me = std::env::current_exe().context("finding this program")?;
+    // The service's files (its log, the Windows task) go in the state directory, which
+    // a package installation has not made yet.
+    std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
     // A running service holds the old executable: stop it first.
     let _ = stop_service();
     // Installed by a package: run it where it is, so the package's upgrades reach the
