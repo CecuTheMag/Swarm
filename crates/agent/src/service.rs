@@ -286,8 +286,20 @@ pub fn install(state: &Path, args: &[String]) -> anyhow::Result<()> {
 /// client id and the log.
 pub fn uninstall(state: &Path) -> anyhow::Result<()> {
     remove_service()?;
-    if state.exists() {
-        std::fs::remove_dir_all(state).with_context(|| format!("removing {}", state.display()))?;
+    // A process that just ended may hold its files a moment longer (Windows locks a
+    // running executable): try again for a few seconds.
+    let mut tries = 0;
+    while state.exists() {
+        match std::fs::remove_dir_all(state) {
+            Ok(()) => break,
+            Err(_) if tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(e) => {
+                return Err(e).with_context(|| format!("removing {}", state.display()));
+            }
+        }
     }
     Ok(())
 }
@@ -408,8 +420,28 @@ fn install_service(bin: &Path, args: &[String], state: &Path) -> anyhow::Result<
 }
 
 #[cfg(windows)]
+/// Ends the task and waits until it no longer runs: `/End` returns before the process
+/// is gone, and its executable stays locked until then.
 fn stop_service() -> anyhow::Result<()> {
-    run("schtasks", &["/End", "/TN", TASK_NAME])
+    let running = || {
+        Command::new("schtasks")
+            .args(["/Query", "/TN", TASK_NAME, "/FO", "CSV", "/NH"])
+            .output()
+            .is_ok_and(|o| {
+                o.status.success() && String::from_utf8_lossy(&o.stdout).contains("\"Running\"")
+            })
+    };
+    if !running() {
+        return Ok(());
+    }
+    run("schtasks", &["/End", "/TN", TASK_NAME])?;
+    for _ in 0..100 {
+        if !running() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    bail!("the task \"{TASK_NAME}\" still runs after 10 s")
 }
 
 #[cfg(windows)]
