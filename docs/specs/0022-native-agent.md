@@ -1,7 +1,8 @@
 # 0022 — Native agent
 
-Status: build order steps 1–2 started 8 December 2026: `worker-core` extracted, the
-agent runs headless on every core and π on the GPU. Steps 3–7 planned. See "Built" at
+Status: build order steps 1–2 built 8–9 December 2026: `worker-core` extracted, the
+agent runs headless on every core, π, the path tracer and the neural sweep on the GPU.
+Steps 3–7 planned. See "Built" at
 the end.
 
 ## Why
@@ -215,7 +216,28 @@ its GPU (`--threads 1`) and other devices on the CPU: all 16 units of 2²⁴+1 s
 agreed. The busy share at `--power` 100 / 50 / 25 measured 1.00 / 0.50 / 0.25. It joins the
 public server over `wss://` with the public roots.
 
-Next: the path tracer and the neural sweep on the GPU (step 2), then `install`, the
-status page and the resource rules that watch the user (step 3). The lease limit per
-connection should grow with the cores a native agent declares.
+**9 December: the path tracer and the neural sweep on the GPU** (step 2 done).
+
+- `templates/pt/pt.wgsl` and `templates/nn/nn.wgsl`, unchanged, dispatched as
+  `web/src/lib/gpu/pt.ts` and `nn.ts` dispatch them: the path tracer in chunks of
+  2¹⁶ paths, the network 20 steps per submission inside a validation error scope, so a
+  rejected command fails the unit instead of returning the initial weights. The
+  network starts from the reference's initial weights (`kernels::nn::init_layers`) and
+  the built-in datasets, as the browser takes them from its WebAssembly reference.
+- Each kernel must reproduce its template's vectors first: π and the network exactly
+  (score, loss curve and the weights' digest, all six including two on MNIST), path
+  tracer tiles within the coordinator's tolerance, the rule now shared from
+  `protocol::templates::pt::tiles_agree`. A kernel that fails leaves its template to
+  the CPU; the others still run on the GPU.
+- `swarm-agent info` lists what the GPU computes.
+
+Checked: the agent's GPU test (π across chunks to the bit, a 32×24 tile at 256 paths
+over four dispatches within tolerance, a 2-layer network of 45 steps over three
+submissions to the bit) on Metal (M1 Max) and on lavapipe (llvmpipe, Linux), which CI
+runs. On a coordinator with redundancy 2, an agent computing everything on its GPU
+(`--threads 1`) against a CPU `sim-worker`: 64 path-tracer tiles agreed, and all 16 MNIST
+networks of a sweep had the same digest as the CPU's.
+
+Next: `install`, the status page and the resource rules that watch the user (step 3).
+The lease limit per connection should grow with the cores a native agent declares.
 
