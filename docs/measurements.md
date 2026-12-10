@@ -865,3 +865,37 @@ first round; **three were solved** after the checks with the hidden tests. One
 tests caught; one (ludic numbers) never ended within the fuel in four rounds. Stopping
 the agent in the middle of a write stops llama-server with it; idle, llama-server
 stops after two minutes.
+
+### MBPP on four machines (2026-12-10)
+
+MBPP's 500 test problems (task ids 11–510, `scripts/mbpp-tasks.py`): the statement is
+MBPP's text, the visible test its first assert, the hidden tests the other asserts
+(1,000+ in all). MBPP's own reference solutions pass all their tests in the sandbox on
+497 of the 500, so the harness itself costs at most 3 points. Up to 4 rounds per task.
+One coordinator on the MacBook (checks with quorum 2); the other machines reached it
+through SSH tunnels.
+
+- **Writers:** the MacBook (M1 Max, Metal, model on the external SSD) and King
+  (i5-14600KF + RTX 4060 8 GB, attention on the GPU and the experts on the CPU:
+  `--llama-arg=--n-cpu-moe --llama-arg=99`), two slots each.
+- **Checkers:** both writers, the ThinkPad (Ryzen 7 7730U, Arch Linux) and the home
+  server (Ubuntu 24.04, 4 threads at half power, an agent built in a Debian container).
+
+| | |
+|---|---|
+| **Solved** (every visible and hidden test passes, checked by two devices) | **385 of 500 (77.0 %)** |
+| Passed the visible test on the writing device | 444 of 500; 59 of them then failed a hidden test |
+| Rounds used | 1: 384 · 2: 40 · 3: 5 · 4: 71 |
+| Writing, 500 tasks | 2,348 s (39 min): **767 tasks an hour** with two writers |
+| Tasks written | MacBook 263 (median 6.1 s, mean 17.6 s), King 237 (median 7.0 s, mean 19.4 s) |
+| Tokens generated | 218,401 |
+| Checking, 500 tasks | **9.1 s** after the writes were done |
+| Checks computed | 553 for 500 units (trusted devices with spot checks): King 291, ThinkPad 125, MacBook 116, server 21; mean 0.26–0.70 s each |
+| Disagreements between checkers | 0 of 553 |
+
+The first attempt failed: one task's long expected values made the retries outgrow
+llama-server's context of 8,192 tokens, the agent reported the refused request as a
+failure, and after eight tries the coordinator failed the whole job. Since then each
+round sends only the task, the last solution and its failures (cut to 3,000 bytes),
+and a request the server refuses ends the unit with the best solution so far. The
+rerun above refused nothing; that task used four rounds.

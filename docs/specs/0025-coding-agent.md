@@ -89,7 +89,8 @@ built-in example set), and a result page: each task with its solution and test t
    its own template, `pytest` (below); phase 3's write units add their checks as its
    units.
 3. **Write units**: the agent runs `llama-server` with the owner's model and the loop.
-4. **Measure**: a public task set (MBPP, CC BY 4.0, its 500 test problems; hidden tests
+4. **Measure** (done 10 December: 385 of 500 solved, 767 tasks an hour on two writers;
+   [measurements](../measurements.md#mbpp-on-four-machines-2026-12-10)): a public task set (MBPP, CC BY 4.0, its 500 test problems; hidden tests
    are MBPP's own, the visible ones the first assert of each) on King's RTX 4060 and the
    MacBook, solved share and tasks per hour, in `docs/measurements.md`.
 

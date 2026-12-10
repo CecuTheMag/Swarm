@@ -28,7 +28,9 @@ Second place at the National Autumn Tournament in Information Technologies "John
 ## Why it is different
 
 - **No installation and no administrator rights.** BOINC and Folding@home need both; in a
-  school that is often impossible. (A native agent for schools that want one is planned.)
+  school that is often impossible. Labs that want more can install the agent for Windows,
+  macOS and Linux: it computes while nobody uses the PC, on every core and the GPU, and
+  updates itself with signed releases.
 - **Every school has its own network:** roles, device approval, pause, working hours and
   its own jobs.
 - **Results are verified.** Redundant devices compute each unit; known-answer honeypots and
@@ -44,6 +46,8 @@ Second place at the National Autumn Tournament in Information Technologies "John
 | **Neural network sweeps** | Each device trains one configuration, bit-identical everywhere; the leaderboard fills in live. |
 | **Rendering and Monte Carlo** | An image fills in tile by tile; π with a checked random number generator. |
 | **Language models** | A small model answers a file of prompts; every device with a GPU runs the whole model in the browser. |
+| **Code by AI, checked by tests** | A PC with a large model (Qwen4 35B) writes a Python solution to each task and fixes it until the visible tests pass; then two other devices run it with hidden tests too, in a sandbox. A task counts as solved when its tests pass, not when the text looks right. |
+| **DNA and protein search** | Exact Smith-Waterman: your sequences against a whole database (say every protein of *E. coli*), on the GPU through WebGPU or on the CPU. |
 | **Your own programs** | WebAssembly with no network, file or clock access, checked on upload. |
 
 ## How it works
@@ -65,6 +69,11 @@ flowchart LR
   with shared vectors.
 - **Known code only.** A browser runs only a kernel whose hash matches the one the coordinator
   sent.
+- **A sandbox for other people's code.** Python tests run in CPython compiled to WebAssembly:
+  no network, none of the computer's files, a fixed clock; so two machines give byte-identical
+  results that can be compared ([spec 0025](docs/specs/0025-coding-agent.md)).
+- **Encrypted everywhere.** TLS 1.3 to devices and between internal services, a key per device,
+  encrypted backups ([spec 0023](docs/specs/0023-encrypted-traffic.md)).
 - **OpenAPI 3.1.** Everything the console does is available through the API, described by the
   code itself, with a test that every route is documented.
 
@@ -82,6 +91,10 @@ Every number comes from [docs/measurements.md](docs/measurements.md), with its m
 | 1,000 simulated devices | About 1,000 results per second, none dropped |
 | A cheater; two colluding | Caught in 3.1–3.4 s; the pair in about 70 s, their accepted units recomputed |
 | Cost of verification | 1.20–1.26 computations per unit instead of 2.0 |
+| The agent on a 20-thread PC (Intel i5-14600KF) | 41 % more work than with the old limit of 8 threads |
+| 10 *B. subtilis* proteins against all 4,403 of *E. coli* | Each finds its counterpart; 51 ms a unit on a MacBook's GPU (690 ms on its CPU); an RTX 4060 computes up to 20.7 billion cells per second |
+| Python in the sandbox on macOS and two Linux PCs | Byte-identical results (after finding and fixing a difference in file order) |
+| Code by AI: MBPP's 500 tasks on 4 PCs (2 writing with Qwen4 35B, 4 checking) | 385 solved (77 %), checked with the hidden tests too; 767 tasks an hour; all 500 checked in 9 s, no disagreement |
 
 Not yet measured: the speed-up curve on the lab's PCs, an iPhone, and a real school's data.
 The labs' "about 75 % idle" is an estimate from timetables, not a measurement.
@@ -103,20 +116,23 @@ just sim 4                # four simulated devices
 
 ## Tests
 
-303 Rust tests covering 92 % of lines (many against a real PostgreSQL: concurrent queue
-access, property tests of the timetable search, full scenarios with simulated devices and
-cheaters), 151 browser unit tests, and end-to-end tests in Chromium with and without WebGPU,
+Over 420 Rust tests (many against a real PostgreSQL: concurrent queue access, property tests
+of the timetable search, full scenarios with simulated devices and cheaters, attempts to
+escape the sandbox; the GPU kernels are checked against the CPU in CI), 166 browser unit tests, and end-to-end tests in Chromium with and without WebGPU,
 Firefox and WebKit. CI runs on every push and a nightly job checks the public site as a
 visitor would use it.
 
 ## What is next
 
-Stage 2 of the competition ([roadmap](docs/roadmap.md)); each item gets a spec before code:
+Stage 2 of the competition ([roadmap](docs/roadmap.md)); each item gets a spec before code.
+Done so far, following the jury's advice: the native agent ([0022](docs/specs/0022-native-agent.md)),
+encrypted traffic ([0023](docs/specs/0023-encrypted-traffic.md)), sequence search
+([0024](docs/specs/0024-sequence-alignment.md)) and code by AI checked by tests ([0025](docs/specs/0025-coding-agent.md)).
 
-- a **native agent** for Windows, macOS and Linux ([0022](docs/specs/0022-native-agent.md));
-- **encrypted traffic** on every hop, device keys, encrypted backups ([0023](docs/specs/0023-encrypted-traffic.md));
-- **one large model split across a lab's PCs**, after a measurement ([0017](docs/specs/0017-ai-on-the-swarm.md));
-- science and engineering engines: sequence alignment, molecular docking, parameter sweeps.
+- **Measurements on a real lab:** the PCs' real idle time, and one large model split across
+  them against a written bar ([0017](docs/specs/0017-ai-on-the-swarm.md)); the dry run at
+  home is in the [measurements](docs/measurements.md).
+- more science and engineering engines: molecular docking, parameter sweeps.
 
 ## Security and contributing
 
