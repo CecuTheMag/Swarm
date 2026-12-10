@@ -842,3 +842,26 @@ it, reconnected offering `python`, and checked both: the right solution passed 2
 an endless loop ended `out_of_time`. Coordinator test with simulated devices: a device
 without the sandbox gets no unit; one claiming every test passed loses to two honest
 ones.
+
+## Code written by a model, then checked (spec 0025, 2026-12-10)
+
+MacBook M1 Max, 32 GB; Qwen4-35B-A3B, Unsloth's UD-IQ2_XXS GGUF (23 GB, two files) on
+the external SSD; llama.cpp 1.1.1 built from source (the Homebrew build, 0.9.0, does not
+know Qwen4's tokenizer); two slots of 8,192 tokens; no thinking; temperature 0.2.
+
+| Step | Time |
+|---|---|
+| Checking the model's two files against the catalog (first time) | 40 s |
+| The same, remembered | under 1 s |
+| llama-server loading the model from the SSD (first time) | 41 s |
+| The same, files in the page cache | 1 s |
+| One answer of about 300 tokens | 8 s (41 tokens/s) |
+| Five tasks written, model already loaded | 34 s |
+
+Five small tasks in MBPP's style, each with one visible and one to three hidden tests,
+written and checked on the local coordinator: four passed their visible test at the
+first round; **three were solved** after the checks with the hidden tests. One
+(`remove_Occ`) passed its visible test with a wrong solution, which only the hidden
+tests caught; one (ludic numbers) never ended within the fuel in four rounds. Stopping
+the agent in the middle of a write stops llama-server with it; idle, llama-server
+stops after two minutes.

@@ -139,6 +139,7 @@ async fn main() -> anyhow::Result<()> {
             .ca
             .map(|path| std::fs::read(&path).with_context(|| format!("reading {}", path.display())))
             .transpose()?,
+        writer: None,
         #[cfg(feature = "sandbox")]
         python: args
             .python_wasi

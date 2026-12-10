@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, program, pt, pytest, sw, tt},
+    templates::{ai, code, nn, pi, program, pt, pytest, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -67,6 +67,19 @@ pub struct Options {
     /// Runs `pytest` units (spec 0025) and says so in `hello`.
     #[cfg(feature = "sandbox")]
     pub python: Option<Arc<sandbox::Python>>,
+    /// Writes `code` units for this model, as a device holding it would, without one
+    /// (spec 0025): for tests of the coordinator.
+    pub writer: Option<(String, Writer)>,
+}
+
+/// What a simulated device answers for a write unit.
+#[derive(Clone)]
+pub struct Writer(pub Arc<dyn Fn(&code::UnitParams) -> code::UnitOutput + Send + Sync>);
+
+impl std::fmt::Debug for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Writer")
+    }
 }
 
 impl Default for Options {
@@ -91,6 +104,7 @@ impl Default for Options {
             ca_pem: None,
             #[cfg(feature = "sandbox")]
             python: None,
+            writer: None,
         }
     }
 }
@@ -196,6 +210,7 @@ struct Simulated {
     fuel: u64,
     #[cfg(feature = "sandbox")]
     python: Option<Arc<sandbox::Python>>,
+    writer: Option<Writer>,
 }
 
 impl Engine for Simulated {
@@ -208,6 +223,17 @@ impl Engine for Simulated {
         }
         if let Some(fake) = self.cheat.falsify(&unit.template.id, &unit.params) {
             return Outcome::Done(fake);
+        }
+        if unit.template.id == code::ID {
+            let Some(writer) = &self.writer else {
+                return Outcome::failed("no model on this device");
+            };
+            return match serde_json::from_value::<code::UnitParams>(unit.params) {
+                Ok(p) => {
+                    Outcome::Done(serde_json::to_value((writer.0)(&p)).expect("outputs serialise"))
+                }
+                Err(e) => Outcome::failed(e),
+            };
         }
         #[cfg(feature = "sandbox")]
         if unit.template.id == pytest::ID {
@@ -243,18 +269,22 @@ pub fn load_python(dir: &std::path::Path) -> anyhow::Result<sandbox::Python> {
 /// Runs one simulated worker until it is done (see [`Options`]).
 pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     #[cfg(feature = "sandbox")]
-    let capabilities = match opts.python {
+    let mut capabilities = match opts.python {
         Some(_) => vec![pytest::NEEDS.to_owned()],
         None => Vec::new(),
     };
     #[cfg(not(feature = "sandbox"))]
-    let capabilities = Vec::new();
+    let mut capabilities = Vec::new();
+    if let Some((model, _)) = &opts.writer {
+        capabilities.push(code::needs(model));
+    }
     let engine = Arc::new(Simulated {
         cheat: opts.cheat,
         ai_unfit: opts.ai_unfit,
         fuel: opts.fuel,
         #[cfg(feature = "sandbox")]
         python: opts.python,
+        writer: opts.writer.map(|(_, w)| w),
     });
     let mut core = worker_core::Options::new(
         opts.url,

@@ -801,3 +801,128 @@ pub mod pytest {
         pub tasks: Vec<TaskResult>,
     }
 }
+
+pub mod code {
+    //! Code written by a language model and checked by tests (spec 0025): one write unit
+    //! per task on a device that has the model; then a `pytest` job checks every
+    //! solution against its visible and hidden tests.
+
+    use super::pytest::Outcome;
+    use serde::{Deserialize, Serialize};
+    use ts_rs::TS;
+
+    pub const ID: &str = "code";
+    pub const VERSION: u32 = 1;
+    /// The capability a device declares for a model of the catalog.
+    pub fn needs(model: &str) -> String {
+        format!("model:{model}")
+    }
+    /// Write units a device holds at once: llama-server's slots.
+    pub const SLOTS: i64 = 2;
+    pub const MAX_TASKS: usize = 500;
+    pub const MAX_ROUNDS: u32 = 8;
+    pub const DEFAULT_ROUNDS: u32 = 4;
+    pub const MAX_STATEMENT_BYTES: usize = 16 << 10;
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "CodeTask")]
+    pub struct Task {
+        pub id: String,
+        /// What to write, in words; it names the function the tests call.
+        pub statement: String,
+        /// Tests the writing device runs while it works (`test_*` functions).
+        pub visible: String,
+        /// Tests only the checkers see.
+        pub hidden: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "CodeJobParams")]
+    pub struct JobParams {
+        /// A model of `templates/code/catalog.json`.
+        pub model: String,
+        pub tasks: Vec<Task>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub rounds: Option<u32>,
+    }
+
+    /// What the writing device gets: no hidden tests.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "CodeUnitParams")]
+    pub struct UnitParams {
+        pub model: String,
+        pub id: String,
+        pub statement: String,
+        pub visible: String,
+        pub rounds: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "CodeUnitOutput")]
+    pub struct UnitOutput {
+        /// The whole `solution.py`.
+        pub solution: String,
+        pub rounds: u32,
+        /// The visible tests as the device saw them: shown, not trusted.
+        pub visible: Vec<Outcome>,
+        pub tokens: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeTaskResult")]
+    pub struct TaskResult {
+        pub id: String,
+        pub solution: String,
+        pub rounds: u32,
+        pub visible_passed: u32,
+        pub visible_total: u32,
+        pub tokens: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeResult")]
+    pub struct JobResult {
+        pub tasks: Vec<TaskResult>,
+        /// The `pytest` job checking these solutions, once created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub check_job: Option<uuid::Uuid>,
+    }
+
+    /// A model of the catalog: its GGUF files in order (the first is the one to load).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeModel")]
+    pub struct Model {
+        pub id: String,
+        pub name: String,
+        pub license: String,
+        pub files: Vec<ModelFile>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeModelFile")]
+    pub struct ModelFile {
+        pub name: String,
+        #[ts(type = "number")]
+        pub size: u64,
+        pub sha256: String,
+    }
+
+    /// `templates/code/catalog.json`: the models, and the prompt every writer uses.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeCatalog")]
+    pub struct Catalog {
+        pub system: String,
+        pub retry: String,
+        pub temperature: f32,
+        pub max_tokens: u32,
+        /// Whether the model thinks before answering (a chat template's `enable_thinking`).
+        pub thinking: bool,
+        pub models: Vec<Model>,
+    }
+}

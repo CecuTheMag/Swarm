@@ -116,6 +116,36 @@ built-in example set), and a result page: each task with its solution and test t
   code cached there. The agent loads it in the background and reconnects to offer
   Python when it is ready.
 
+## Write units: the `code` template (phase 3)
+
+- **Params:** `{"model", "tasks": [{"id", "statement", "visible", "hidden"}], "rounds"}`
+  (rounds 1 to 8, default 4). One write unit per task: the model's id, the task's id,
+  statement and **visible** tests, and the rounds. The hidden tests never leave the
+  coordinator until the checks.
+- **Who writes:** a device that declared `model:<id>` in `hello`: it holds the model's
+  files (checked against the catalog's hashes once and remembered) and `llama-server`,
+  and its sandbox is ready. At most two write units per device at a time (llama-server
+  runs two slots); a write unit is never a honeypot.
+- **One device per write.** A model's text differs between GPUs, so two writes cannot
+  be compared; the write's quorum is 1 whatever the network's. Trust comes from the
+  checks: when the `code` job finishes, the coordinator creates a `pytest` job in the
+  same network with each solution against its visible **and** hidden tests, with the
+  network's quorum, and records its id in the `code` job's result. A device may check
+  a solution it wrote: it gains nothing, as the other checkers outvote a false pass and
+  the solution is fixed by then. (This replaces "never the device that wrote it" above.)
+- **The loop on the agent:** llama-server on 127.0.0.1, started on the first write unit
+  and stopped after two idle minutes. Each round asks for the whole `solution.py`
+  (a fenced `python` block), runs the visible tests in the sandbox and, while some
+  fail, sends their messages back. A unit stops early when the visible tests pass, its
+  session ends, or after 8 minutes (leases last at most 10), returning the best
+  solution so far: the one that passed the most visible tests.
+- **Output:** the solution, the rounds used, the visible tests' outcomes as the device
+  saw them (shown, not trusted), and the tokens generated.
+- **Pin:** `templates/code/catalog.json`: the models (files, sizes, SHA-256) and the
+  prompt. First model: Qwen4-35B-A3B (Apache-2.0, Unsloth's UD-IQ2_XXS GGUF, two files,
+  23 GB) — the owner's copy; the coder model on the owner's disk is MLX-only, which
+  llama.cpp cannot load.
+
 ## Acceptance criteria
 
 1. The sandbox cannot read or write outside its folder, open a socket, read the real

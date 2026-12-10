@@ -47,6 +47,9 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--battery-min P` | 30 | On battery, pause below this charge. |
 | `--telemetry` | off | Send the network hourly counts of how free this computer was (only with `--join`). |
 | `--cpu-only` | | Leave the graphics card alone. |
+| `--model FILE` | | Write code with this language model (spec 0025): the first GGUF file of a model in `templates/code/catalog.json`. Its files are checked against the catalog's hashes once (a minute or two for 20 GB) and remembered. Needs llama-server and the Python sandbox. |
+| `--llama-server FILE` | beside the agent, else the PATH | The llama.cpp server to run the model with; it must know the model's architecture (Qwen4 needs llama.cpp 1.1 or newer). |
+| `--llama-arg ARG` | | One more argument for llama-server, repeatable, e.g. `--llama-arg=--n-cpu-moe --llama-arg=30` for a graphics card with little memory. |
 | `--no-python` | | Do not check others' Python code (spec 0025). Otherwise the agent fetches CPython for WebAssembly once (16 MB) and runs tests in its sandbox: no files, network or real clock reach the code. On the public network only with community work allowed. |
 | `--no-tray` | | No tray icon. |
 | `--no-updates` | | Do not update itself. |

@@ -1,0 +1,26 @@
+{
+  "system": "You are a careful Python programmer. Write the module solution.py that solves the task. Answer with the whole file in one ```python fenced block and nothing after it. Use only the standard library; do not read input, print, or run anything at import time. The tests import every name from solution.py and call the function the task names.",
+  "retry": "These tests failed:\n\n{failures}\n\nFix solution.py. Answer with the whole file in one ```python fenced block.",
+  "temperature": 0.2,
+  "max_tokens": 2048,
+  "thinking": false,
+  "models": [
+    {
+      "id": "qwen4-35b-a3b-ud-iq2_xxs",
+      "name": "Qwen4 35B A3B (UD-IQ2_XXS)",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+          "size": 11876524128,
+          "sha256": "514843cfeff9b3d621db01b91ede4607b8796b2a3ad84a22120914bbc1cfa295"
+        },
+        {
+          "name": "Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+        }
+      ]
+    }
+  ]
+}

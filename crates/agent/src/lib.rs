@@ -4,6 +4,7 @@
 //! GPU; the service, the status page, idle telemetry and packaging follow.
 
 pub mod gpu;
+pub mod model;
 pub mod probe;
 pub mod python;
 pub mod rules;
@@ -12,11 +13,12 @@ pub mod status;
 pub mod telemetry;
 pub mod tray_start;
 pub mod update;
+pub mod writer;
 
 use anyhow::bail;
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, pt, pytest, sw, tt},
+    templates::{ai, code, nn, pi, pt, pytest, sw, tt},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -58,6 +60,7 @@ pub struct Pins {
     tt: String,
     sw: String,
     pytest: String,
+    code: String,
 }
 
 impl Default for Pins {
@@ -70,6 +73,7 @@ impl Default for Pins {
             tt: hash(include_str!("../../../templates/tt/vectors.json")),
             sw: hash(include_str!("../../../templates/sw/vectors.json")),
             pytest: hash(sandbox::RUNTIME_JSON),
+            code: hash(model::CATALOG_JSON),
         }
     }
 }
@@ -83,6 +87,7 @@ impl Pins {
             tt::ID => Some(&self.tt),
             sw::ID => Some(&self.sw),
             pytest::ID => Some(&self.pytest),
+            code::ID => Some(&self.code),
             _ => None,
         }
     }
@@ -98,6 +103,8 @@ pub struct Agent {
     fuel: u64,
     /// The Python sandbox (spec 0025), once it is ready on this computer.
     pub python: python::Ready,
+    /// The owner's model for writing code (spec 0025), once its files are checked.
+    pub writer: std::sync::OnceLock<std::sync::Arc<writer::Writer>>,
 }
 
 impl Agent {
@@ -107,6 +114,14 @@ impl Agent {
             gpu: gpu.map(Mutex::new),
             fuel: worker_core::DEFAULT_FUEL,
             python: python::Ready::default(),
+            writer: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Stops what the agent started besides itself: llama-server.
+    pub fn shutdown(&self) {
+        if let Some(w) = self.writer.get() {
+            w.shutdown();
         }
     }
 
@@ -125,9 +140,13 @@ impl Agent {
             architecture: std::env::consts::ARCH.into(),
             // No language models yet: reporting a GPU buffer would bring their units.
             max_buffer_size: None,
-            capabilities: match self.python.get() {
-                Some(_) => vec![pytest::NEEDS.to_owned()],
-                None => Vec::new(),
+            // Writing needs the sandbox too: the visible tests run there.
+            capabilities: match (self.python.get(), self.writer.get()) {
+                (Some(_), Some(w)) => {
+                    vec![pytest::NEEDS.to_owned(), code::needs(&w.model.model.id)]
+                }
+                (Some(_), None) => vec![pytest::NEEDS.to_owned()],
+                _ => Vec::new(),
             },
         }
     }
@@ -148,6 +167,18 @@ impl Engine for Agent {
             return Outcome::failed(format!(
                 "template {id} hash mismatch; refusing to run (this agent may be out of date)"
             ));
+        }
+        if id == code::ID {
+            let (Some(python), Some(writer)) = (self.python.get(), self.writer.get()) else {
+                return Outcome::failed("no model or no Python sandbox on this computer");
+            };
+            let write = || -> anyhow::Result<serde_json::Value> {
+                let p: code::UnitParams = serde_json::from_value(unit.params.clone())?;
+                Ok(serde_json::to_value(
+                    writer.write(python, &p, &|| unit.is_stopped())?,
+                )?)
+            };
+            return write().into();
         }
         if id == pytest::ID {
             return match self.python.get() {

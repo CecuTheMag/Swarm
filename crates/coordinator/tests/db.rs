@@ -1523,3 +1523,86 @@ async fn accepting_leaves_units_without_a_result_and_banned_clients_out(db: PgPo
     let job = db::get_job(&db, job_id).await.unwrap().unwrap();
     assert_eq!((job.units_done, job.status), (1, JobStatus::Running));
 }
+
+/// A device's model serves two write units at once (spec 0025): it gets no third until
+/// one is done, and devices without the model get none.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_model_gets_no_more_units_than_its_slots(db: PgPool) {
+    use protocol::templates::code;
+    let catalog: code::Catalog =
+        serde_json::from_str(include_str!("../../../templates/code/catalog.json")).unwrap();
+    let model = &catalog.models[0].id;
+    let tasks: Vec<Value> = (0..4)
+        .map(|i| {
+            json!({"id": format!("t{i}"), "statement": "Write f().",
+                   "visible": "def test_a():\n    assert f() == 1\n",
+                   "hidden": "def test_b():\n    assert f() == 1\n"})
+        })
+        .collect();
+    let params = json!({"model": model, "tasks": tasks});
+    let t = templates::get(code::ID).unwrap();
+    db::create_job(
+        &db,
+        db::NewJob::new(
+            PUBLIC_NETWORK,
+            t,
+            &params,
+            t.template.split(&params).unwrap(),
+            2,
+        ),
+    )
+    .await
+    .unwrap();
+
+    let plain = worker(&db).await;
+    assert!(
+        db::claim_unit(&db, plain, PUBLIC_NETWORK, false, &cfg())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let writer = Uuid::now_v7();
+    let device = DeviceInfo {
+        backend: Backend::Native,
+        vendor: "test".into(),
+        architecture: "test".into(),
+        max_buffer_size: None,
+        capabilities: vec![code::needs(model)],
+    };
+    db::insert_worker(
+        &db,
+        writer,
+        &device,
+        "test",
+        Uuid::now_v7(),
+        db::Joining {
+            network_id: PUBLIC_NETWORK,
+            approval: false,
+            community: true,
+        },
+    )
+    .await
+    .unwrap();
+    let mut claimed = Vec::new();
+    while let Some(c) = db::claim_unit(&db, writer, PUBLIC_NETWORK, false, &cfg())
+        .await
+        .unwrap()
+    {
+        claimed.push(c);
+        assert!(claimed.len() <= 4);
+    }
+    assert_eq!(claimed.len(), code::SLOTS as usize);
+    // One done: room for one more.
+    let done =
+        json!({"solution": "def f():\n    return 1\n", "rounds": 1, "visible": [], "tokens": 1});
+    db::complete_lease(&db, writer, claimed[0].lease_id, &done, 10, &cfg())
+        .await
+        .unwrap();
+    assert!(
+        db::claim_unit(&db, writer, PUBLIC_NETWORK, false, &cfg())
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

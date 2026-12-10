@@ -21,9 +21,12 @@
 	import { parseQueries } from '#lib/sw.ts';
 	import { EXAMPLE_TEXT as pyExample, parseTasks } from '#lib/console/pytest.ts';
 	import type { PytestResult } from '#lib/protocol/PytestResult.ts';
+	import { EXAMPLE_TEXT as codeExample, parseCodeTasks } from '#lib/console/code.ts';
+	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
+	import type { CodeResult } from '#lib/protocol/CodeResult.ts';
 	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
-	import { aiCatalogText } from '#lib/templates.ts';
+	import { aiCatalogText, codeCatalogText } from '#lib/templates.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 
@@ -41,7 +44,9 @@
 	const jobs = $derived(live ? sortedJobs(live.state) : []);
 
 	// What to compute, in plain terms; the technical fields stay one click away.
-	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'ai'>('pt');
+	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'code' | 'ai'>(
+		'pt'
+	);
 	let quality = $state<'fast' | 'normal' | 'high'>('normal');
 	const QUALITY = {
 		fast: { width: 960, height: 540, spp: 64, passes: 4 },
@@ -256,6 +261,30 @@
 		};
 	}
 
+	// Code written by a language model on installed agents, then checked with hidden
+	// tests (spec 0025).
+	const codeModels = (JSON.parse(codeCatalogText) as CodeCatalog).models;
+	let codeModel = $state(codeModels[0]?.id ?? '');
+	let codeRounds = $state(4);
+	let codeSource = $state<'text' | 'file'>('text');
+	let codeText = $state('');
+	let codeFile = $state<File | null>(null);
+	const gb = (m: (typeof codeModels)[number]) =>
+		(m.files.reduce((sum, f) => sum + f.size, 0) / 1e9).toFixed(0);
+
+	/** The body of a code job, from the form. */
+	async function codeJob() {
+		const tasks = parseCodeTasks(
+			codeSource === 'text' ? codeText : ((await codeFile?.text()) ?? '')
+		);
+		if (tasks.length === 0) throw new Error('Добавете поне една задача.');
+		return {
+			template: 'code',
+			params: { model: codeModel, tasks, rounds: codeRounds },
+			...(network.view?.public ? {} : { quorum })
+		};
+	}
+
 	// Questions for a language model (spec 0017): every capable device runs the whole
 	// model and answers some of them. Test models are listed only when the address asks.
 	const aiModels = $derived(
@@ -313,28 +342,34 @@
 									? await alignmentJob()
 									: template === 'pytest'
 										? await pytestJob()
-										: template === 'pi'
-											? { template, params: { units, samples_per_unit: samples, seed }, ...checked }
-											: template === 'nn'
+										: template === 'code'
+											? await codeJob()
+											: template === 'pi'
 												? {
 														template,
-														params: {
-															dataset,
-															steps: nnSteps,
-															hidden: list(nnHidden),
-															layers: list(nnLayers),
-															learning_rate: list(nnLr),
-															batch: list(nnBatch),
-															seeds: nnSeeds,
-															seed
-														},
+														params: { units, samples_per_unit: samples, seed },
 														...checked
 													}
-												: {
-														template,
-														params: { width, height, tile, spp, passes, seed },
-														...checked
-													}
+												: template === 'nn'
+													? {
+															template,
+															params: {
+																dataset,
+																steps: nnSteps,
+																hidden: list(nnHidden),
+																layers: list(nnLayers),
+																learning_rate: list(nnLr),
+																batch: list(nnBatch),
+																seeds: nnSeeds,
+																seed
+															},
+															...checked
+														}
+													: {
+															template,
+															params: { width, height, tile, spp, passes, seed },
+															...checked
+														}
 			});
 		} catch (e) {
 			error = failureText(e);
@@ -451,9 +486,17 @@
 					onclick={() => (template = 'pytest')}
 					data-testid="kind-pytest"
 				>
-					<Icon name="code" size={16} /> Python тестове
+					<Icon name="check" size={16} /> Python тестове
 				</button>
 				{#if flags.on('ai_jobs')}
+					<button
+						type="button"
+						aria-pressed={template === 'code'}
+						onclick={() => (template = 'code')}
+						data-testid="kind-code"
+					>
+						<Icon name="code" size={16} /> Код с ИИ
+					</button>
 					<button
 						type="button"
 						aria-pressed={template === 'ai'}
@@ -771,6 +814,76 @@
 							type="file"
 							accept=".jsonl,.json,.txt"
 							onchange={(e) => (pyFile = e.currentTarget.files?.[0] ?? null)}
+						/>
+					</label>
+				{/if}
+			{:else if template === 'code'}
+				<p class="muted">
+					Езиков модел пише решение на всяка задача на Python. Пише го инсталирана програма Рояк,
+					която има модела: тя пуска видимите тестове и поправя кода, докато минат. После две други
+					програми проверяват решението и със скритите тестове, които пишещата не вижда. Решена е
+					задачата, чиито тестове минават при проверката.
+				</p>
+				<div class="fields">
+					<label>
+						Модел
+						<select bind:value={codeModel} data-testid="code-model">
+							{#each codeModels as m (m.id)}
+								<option value={m.id}>{m.name} · {gb(m)} GB · {m.license}</option>
+							{/each}
+						</select>
+					</label>
+					<label>
+						Опити на задача
+						<select bind:value={codeRounds}>
+							{#each [1, 2, 4, 6, 8] as n (n)}
+								<option value={n}>{n}</option>
+							{/each}
+						</select>
+					</label>
+				</div>
+				<div class="segmented stack-sm" role="group" aria-label="Откъде са задачите">
+					<button
+						type="button"
+						aria-pressed={codeSource === 'text'}
+						onclick={() => (codeSource = 'text')}
+					>
+						Въвеждане
+					</button>
+					<button
+						type="button"
+						aria-pressed={codeSource === 'file'}
+						onclick={() => (codeSource = 'file')}
+					>
+						От файл
+					</button>
+				</div>
+				{#if codeSource === 'text'}
+					<label>
+						Задачи (JSON Lines: по една на ред, с полета „id“, „statement“, „visible“ и „hidden“)
+						<textarea
+							rows="6"
+							bind:value={codeText}
+							spellcheck="false"
+							class="mono"
+							data-testid="code-tasks"
+							placeholder={codeExample.split('\n')[0]}></textarea>
+					</label>
+					<button
+						type="button"
+						class="ghost sm"
+						onclick={() => (codeText = codeExample)}
+						data-testid="code-example"
+					>
+						Попълни пример с три задачи
+					</button>
+				{:else}
+					<label>
+						Файл със задачите (JSON Lines или JSON, до 500 задачи)
+						<input
+							type="file"
+							accept=".jsonl,.json,.txt"
+							onchange={(e) => (codeFile = e.currentTarget.files?.[0] ?? null)}
 						/>
 					</label>
 				{/if}
@@ -1092,6 +1205,23 @@
 									решени {(job.result as unknown as PytestResult).solved} от {(
 										job.result as unknown as PytestResult
 									).tasks.length}
+								</span>
+							{/if}
+						{:else if job.template === 'code'}
+							<a
+								href={resolve('/app/n/[id]/jobs/[job]/code', { id, job: job.id })}
+								data-testid="code-link"
+							>
+								Решения
+							</a>
+							{#if job.result}
+								{@const check = jobs.find(
+									(j) => j.id === (job.result as unknown as CodeResult).check_job
+								)}
+								<span class="muted">
+									{check?.result
+										? `решени ${(check.result as unknown as PytestResult).solved} от ${(job.result as unknown as CodeResult).tasks.length}`
+										: 'проверява се'}
 								</span>
 							{/if}
 						{:else if job.template === 'ai'}

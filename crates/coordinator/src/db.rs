@@ -127,6 +127,20 @@ impl<'a> NewJob<'a> {
 
 /// Creates a job and all its units in one transaction.
 pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary> {
+    let mut tx = db.begin().await?;
+    // Results are committed without waiting for the disk (see `connect`); a job the
+    // API confirmed must survive a crash.
+    sqlx::query("SET LOCAL synchronous_commit = on")
+        .execute(&mut *tx)
+        .await?;
+    let job = insert_job(&mut tx, new).await?;
+    tx.commit().await?;
+    Ok(job.into())
+}
+
+/// Inserts a job and its units. A template whose units are not compared between
+/// devices runs them with its own quorum; `quorum` is then kept for its follow-up.
+async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx::Result<JobRow> {
     let NewJob {
         network_id,
         template,
@@ -137,19 +151,14 @@ pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary
         program_id,
         owner_network_id,
     } = new;
-    let quorum = quorum.max(1) as i32;
+    let follow_up_quorum = quorum.max(1) as i32;
+    let quorum = template.template.fixed_quorum().unwrap_or(quorum).max(1) as i32;
     let job_id = Uuid::now_v7();
-    let mut tx = db.begin().await?;
-    // Results are committed without waiting for the disk (see `connect`); a job the
-    // API confirmed must survive a crash.
-    sqlx::query("SET LOCAL synchronous_commit = on")
-        .execute(&mut *tx)
-        .await?;
     let job: JobRow = sqlx::query_as(concat!(
         "INSERT INTO jobs (id, template, template_version, template_sha256, params, status,
                            units_total, network_id, quorum, program_id, owner_network_id,
-                           min_gpu_buffer, needs)
-         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12)
+                           min_gpu_buffer, needs, follow_up_quorum)
+         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING ",
         job_columns!(),
         ""
@@ -170,8 +179,9 @@ pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary
             .min_gpu_buffer(params)
             .map(|b| i64::try_from(b).unwrap_or(i64::MAX)),
     )
-    .bind(template.template.needs())
-    .fetch_one(&mut *tx)
+    .bind(template.template.needs(params))
+    .bind(follow_up_quorum)
+    .fetch_one(&mut **tx)
     .await?;
 
     let ids: Vec<Uuid> = (0..unit_params.len()).map(|_| Uuid::now_v7()).collect();
@@ -188,11 +198,9 @@ pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary
     .bind(job.created_at)
     .bind(quorum)
     .bind(network_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-
-    tx.commit().await?;
-    Ok(job.into())
+    Ok(job)
 }
 
 /// Stores bytes that units refer to by their hash; storing them again changes nothing.
@@ -662,6 +670,12 @@ async fn pending_unit(
            -- Units that need a capability only for a device that has it (spec 0025).
            AND (j.needs IS NULL OR
                 (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[j.needs])
+           -- A model's units no more at once than the device's model serves (spec 0025).
+           AND (j.needs IS NULL OR j.needs NOT LIKE 'model:%' OR $5 > (
+                SELECT count(*) FROM leases l
+                JOIN units lu ON lu.id = l.unit_id JOIN jobs lj ON lj.id = lu.job_id
+                WHERE l.worker_id = $2 AND l.completed_at IS NULL AND l.released_at IS NULL
+                  AND lj.needs LIKE 'model:%'))
            -- Nor for one that computes the job's model wrongly.
            AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.id = $2 AND j.id = ANY(w.unfit_jobs))
            AND NOT EXISTS (
@@ -677,6 +691,7 @@ async fn pending_unit(
     .bind(worker_id)
     .bind(network_id)
     .bind(programs)
+    .bind(protocol::templates::code::SLOTS)
     .fetch_optional(&mut **tx)
     .await
 }
@@ -738,10 +753,10 @@ async fn pick_honeypot(
          FROM (SELECT id, floor(random() * units_total)::int AS seq
                FROM jobs WHERE status = 'done' AND template_sha256 = ANY($3)
                  AND network_id = ANY($4)
-                 -- Not language models yet: an honest device on another kind of GPU may
+                 -- Not language models: an honest device on another kind of GPU may
                  -- choose a different token at a near-tie, and a wrong answer to a
-                 -- known unit bans (spec 0017, phase 3).
-                 AND template <> 'ai'
+                 -- known unit bans (spec 0017, phase 3; a model's code, spec 0025).
+                 AND template NOT IN ('ai', 'code')
                  -- A known unit that needs a capability only for a device that has it.
                  AND (needs IS NULL OR
                       (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[needs])
@@ -848,6 +863,8 @@ pub enum Completion {
         units_total: u32,
         /// Present when this completion finished the job.
         job_finished: Option<JobSummary>,
+        /// The job that finishing it created (spec 0025: the checks of written code).
+        job_created: Option<Box<JobSummary>>,
         /// Clients this completion got banned, and what that reopened.
         bans: Bans,
     },
@@ -1290,6 +1307,7 @@ async fn decide(
         .fetch_one(&mut **tx)
         .await?;
 
+    let mut job_created = None;
     let job_finished = if units_done == units_total {
         load_template_blob(tx, template.template, &job_params).await?;
         let outputs: Vec<Json<Value>> =
@@ -1298,13 +1316,16 @@ async fn decide(
                 .fetch_all(&mut **tx)
                 .await?;
         let outputs: Vec<Value> = outputs.into_iter().map(|j| j.0).collect();
-        let (status, result, error) = match template.template.aggregate(&job_params, &outputs) {
+        let (status, mut result, error) = match template.template.aggregate(&job_params, &outputs) {
             Ok(result) => ("done", Some(result), None),
             Err(e) => {
                 tracing::error!(%job_id, error = %e, "aggregation failed");
                 ("failed", None, Some(format!("aggregation failed: {e}")))
             }
         };
+        if let Some(result) = &mut result {
+            job_created = follow_up(tx, template, job_id, &job_params, result).await?;
+        }
         let row: JobRow = sqlx::query_as(concat!(
             "UPDATE jobs SET status = $2, result = $3, error = $4, finished_at = now()
              WHERE id = $1 RETURNING ",
@@ -1332,8 +1353,60 @@ async fn decide(
         units_done: units_done as u32,
         units_total: units_total as u32,
         job_finished,
+        job_created,
         bans,
     })
+}
+
+/// The follow-up of a finished job, created in the same network with the quorum the job
+/// was given; its id goes into the job's result as `check_job`.
+async fn follow_up(
+    tx: &mut Transaction<'_, Postgres>,
+    template: &templates::Registered,
+    job_id: Uuid,
+    job_params: &Value,
+    result: &mut Value,
+) -> sqlx::Result<Option<Box<JobSummary>>> {
+    let Some((next, params)) = template.template.follow_up(job_params, result) else {
+        return Ok(None);
+    };
+    let Some(next) = templates::get(next) else {
+        tracing::error!(%job_id, template = next, "follow-up of an unknown template");
+        return Ok(None);
+    };
+    let units = match next.template.split(&params) {
+        Ok(units) => units,
+        Err(e) => {
+            tracing::error!(%job_id, error = %e, "the follow-up job is invalid");
+            return Ok(None);
+        }
+    };
+    let (network_id, owner_network_id, quorum): (Uuid, Option<Uuid>, Option<i32>) = sqlx::query_as(
+        "SELECT network_id, owner_network_id, follow_up_quorum FROM jobs WHERE id = $1",
+    )
+    .bind(job_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let stored = next.template.stored_params(&params);
+    let job = insert_job(
+        tx,
+        NewJob {
+            owner_network_id,
+            ..NewJob::new(
+                network_id,
+                next,
+                &stored,
+                units,
+                quorum.unwrap_or(1).max(1) as u32,
+            )
+        },
+    )
+    .await?;
+    if let Some(r) = result.as_object_mut() {
+        r.insert("check_job".into(), Value::String(job.id.to_string()));
+    }
+    tracing::info!(%job_id, follow_up = %job.id, template = next.template.id(), "follow-up job created");
+    Ok(Some(Box::new(job.into())))
 }
 
 /// The error of a job its organiser stopped.

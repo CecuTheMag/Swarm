@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
-/// Language-model jobs (spec 0017).
+/// Language-model jobs: text (spec 0017) and code (spec 0025).
 pub const AI_JOBS: &str = "ai_jobs";
 /// The chaos panel: switching devices off, cutting them off, adding cheaters (spec 0008).
 pub const CHAOS_PANEL: &str = "chaos_panel";

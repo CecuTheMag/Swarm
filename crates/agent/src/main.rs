@@ -93,6 +93,18 @@ struct RunArgs {
     /// clock of this computer reach the code.
     #[arg(long)]
     no_python: bool,
+    /// Write code with this language model (spec 0025): the first GGUF file of a model
+    /// in the catalog, checked against its hashes once. Needs llama-server.
+    #[arg(long, conflicts_with = "no_python")]
+    model: Option<PathBuf>,
+    /// llama-server to run the model with (default: the one beside this program, else
+    /// the one on the PATH).
+    #[arg(long, requires = "model")]
+    llama_server: Option<PathBuf>,
+    /// One more argument for llama-server, e.g. `--llama-arg=--n-cpu-moe --llama-arg=30`
+    /// for a graphics card with little memory. Repeatable.
+    #[arg(long, requires = "model", allow_hyphen_values = true)]
+    llama_arg: Vec<String>,
     /// Trust only the CA certificates in this PEM file (a private network's coordinator,
     /// spec 0023).
     #[arg(long)]
@@ -156,6 +168,21 @@ impl RunArgs {
         }
         if self.no_python {
             a.push("--no-python".into());
+        }
+        let absolute = |p: &PathBuf| -> anyhow::Result<String> {
+            Ok(p.canonicalize()
+                .with_context(|| format!("finding {}", p.display()))?
+                .display()
+                .to_string())
+        };
+        if let Some(model) = &self.model {
+            a.extend(["--model".into(), absolute(model)?]);
+        }
+        if let Some(server) = &self.llama_server {
+            a.extend(["--llama-server".into(), absolute(server)?]);
+        }
+        for arg in &self.llama_arg {
+            a.push(format!("--llama-arg={arg}"));
         }
         if self.telemetry {
             a.push("--telemetry".into());
@@ -398,6 +425,42 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             }
         });
     }
+    // The model's files are checked in the background too (a minute or two the first
+    // time); with the sandbox ready, the agent then offers to write code.
+    if let Some(path) = args.model.clone() {
+        let (state, engine, notify) = (state.clone(), engine.clone(), python_ready.clone());
+        let program = args
+            .llama_server
+            .clone()
+            .unwrap_or_else(default_llama_server);
+        let extra = args.llama_arg.clone();
+        tokio::spawn(async move {
+            let log = state.join("llama-server.log");
+            let checked = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || agent::model::verify(&state, &path)).await
+            };
+            match checked {
+                Ok(Ok(model)) => {
+                    tracing::info!(model = %model.model.id, "the model's files check out; it writes code");
+                    let _ = engine.writer.set(Arc::new(agent::writer::Writer::new(
+                        model, program, extra, log,
+                    )));
+                    notify.notify_waiters();
+                }
+                Ok(Err(e)) => tracing::warn!("not writing code: {e:#}"),
+                Err(e) => tracing::warn!("not writing code: {e}"),
+            }
+        });
+    }
+    // llama-server stops with the agent.
+    struct StopModel(Arc<Agent>);
+    impl Drop for StopModel {
+        fn drop(&mut self) {
+            self.0.shutdown();
+        }
+    }
+    let _stop_model = StopModel(engine.clone());
 
     // One slot per core. The coordinator lets a connection hold half as many units
     // again (protocol::lease_limit), fetched ahead so no slot idles for a round trip;
@@ -496,7 +559,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::select! {
             r = allowed.wait_for(|held| !*held) => { r?; }
             () = stop_signal() => return Ok(()),
-            () = updated.notified() => restart_updated(),
+            () = updated.notified() => restart_updated(&engine),
         }
         let started = Instant::now();
         opts.device = engine.device_info();
@@ -504,7 +567,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         let ended = tokio::select! {
             r = session => r,
             () = python_ready.notified() => {
-                tracing::info!("reconnecting to offer Python checks");
+                tracing::info!("reconnecting to offer what this computer can now do");
                 wait = FIRST_WAIT;
                 continue;
             }
@@ -512,7 +575,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 tracing::info!("stopping");
                 return Ok(());
             }
-            () = updated.notified() => restart_updated(),
+            () = updated.notified() => restart_updated(&engine),
         };
         if *hold_rx.borrow() {
             // Left because of a rule; it comes back as soon as the rule allows.
@@ -534,7 +597,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             () = stop_signal() => return Ok(()),
-            () = updated.notified() => restart_updated(),
+            () = updated.notified() => restart_updated(&engine),
         }
         wait = (wait * 2).min(LONGEST_WAIT);
     }
@@ -605,7 +668,22 @@ fn spread_ms(below: u64) -> u64 {
 }
 
 /// Exits so that the service manager starts the new version.
-fn restart_updated() -> ! {
+/// llama-server beside this program, else the one on the PATH.
+fn default_llama_server() -> PathBuf {
+    let name = if cfg!(windows) {
+        "llama-server.exe"
+    } else {
+        "llama-server"
+    };
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(name)))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+fn restart_updated(engine: &Agent) -> ! {
+    engine.shutdown();
     tracing::info!("exiting for the update (code {})", update::EXIT_UPDATED);
     std::process::exit(update::EXIT_UPDATED)
 }

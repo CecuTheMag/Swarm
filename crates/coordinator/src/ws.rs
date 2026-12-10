@@ -673,6 +673,7 @@ pub async fn announce_decided(state: &AppState, worker_id: Uuid, completion: Com
         units_done,
         units_total,
         job_finished,
+        job_created,
         ..
     } = completion
     else {
@@ -689,6 +690,9 @@ pub async fn announce_decided(state: &AppState, worker_id: Uuid, completion: Com
     if let Some(job) = job_finished {
         tracing::info!(%job_id, status = ?job.status, "job finished");
         state.publish(network_id, DashboardEvent::JobUpdated { job });
+    }
+    if let Some(job) = job_created {
+        state.publish(job.network_id, DashboardEvent::JobUpdated { job: *job });
     }
     !agreed
 }

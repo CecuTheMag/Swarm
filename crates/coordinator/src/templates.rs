@@ -6,6 +6,7 @@
 //! hash; jobs of the other templates carry parameters, never code.
 
 pub mod ai;
+pub mod code;
 pub mod nn;
 mod pi;
 pub mod program;
@@ -63,9 +64,20 @@ pub trait Template: Send + Sync {
     fn min_gpu_buffer(&self, _params: &Value) -> Option<u64> {
         None
     }
-    /// The capability a device needs for this template's units (spec 0025): only
-    /// devices that declared it in `hello` get them. None for most templates.
-    fn needs(&self) -> Option<&'static str> {
+    /// The capability a device needs for this job's units (spec 0025): only devices
+    /// that declared it in `hello` get them. None for most templates.
+    fn needs(&self, _params: &Value) -> Option<String> {
+        None
+    }
+    /// The quorum of this template's units whatever the network asks, when its results
+    /// cannot be compared between devices (a model's writing, spec 0025). The network's
+    /// quorum then goes to the follow-up job.
+    fn fixed_quorum(&self) -> Option<u32> {
+        None
+    }
+    /// A job to create when one of this template finishes, in the same network: its
+    /// template and params (spec 0025: the checks of written code).
+    fn follow_up(&self, _job_params: &Value, _result: &Value) -> Option<(&'static str, Value)> {
         None
     }
     /// Whether the job uses something meant only for tests, accepted only where
@@ -86,7 +98,7 @@ pub struct Registered {
 }
 
 static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
-    let all: [&'static dyn Template; 8] = [
+    let all: [&'static dyn Template; 9] = [
         &pi::Pi,
         &pt::Pt,
         &nn::Nn,
@@ -95,6 +107,7 @@ static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
         &ai::Ai,
         &sw::Sw,
         &pytest::Pytest,
+        &code::Code,
     ];
     all.into_iter()
         .map(|template| Registered {
@@ -121,13 +134,13 @@ mod tests {
 
     #[test]
     fn registry_hashes_are_hex_sha256() {
-        for id in ["pi", "pt", "nn", "tt", "ai", "sw", "pytest"] {
+        for id in ["pi", "pt", "nn", "tt", "ai", "sw", "pytest", "code"] {
             let sha256 = get(id).unwrap().sha256.clone().unwrap();
             assert_eq!(sha256.len(), 64);
             assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
         }
         assert_eq!(get("program").unwrap().sha256, None);
-        assert_eq!(current_hashes().len(), 7);
+        assert_eq!(current_hashes().len(), 8);
     }
 
     #[test]

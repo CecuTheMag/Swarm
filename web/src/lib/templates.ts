@@ -19,4 +19,5 @@ export { default as mnistUrl } from '../../../templates/nn/mnist14.bin?url';
 // The model catalog of language-model units (spec 0017): its hash is the template's, and
 // every model file is checked against the SHA-256 it lists.
 export { default as aiCatalogText } from '../../../templates/ai/catalog.json?raw';
+export { default as codeCatalogText } from '../../../templates/code/catalog.json?raw';
 export { kernelsWasmUrl } from './kernels-wasm.ts';

@@ -900,7 +900,18 @@ async fn python_tests_are_checked_by_two_sandboxes(db: PgPool) {
     for w in workers {
         w.await.unwrap().unwrap();
     }
-    let done = get_job(&addr, job.id).await;
+    // A disagreement asks one more device; a simulated one leaves as soon as it finds
+    // nothing to do, possibly before the tie-break exists, so honest ones keep coming.
+    let mut done = get_job(&addr, job.id).await;
+    for _ in 0..5 {
+        if done.status != JobStatus::Running {
+            break;
+        }
+        sim_worker::run(with_python(sim_worker::Cheat::Honest))
+            .await
+            .unwrap();
+        done = get_job(&addr, job.id).await;
+    }
     assert_eq!(done.status, JobStatus::Done, "{:?}", done.error);
     let r: JobResult = serde_json::from_value(done.result.unwrap()).unwrap();
     assert_eq!(r.solved, 1);
@@ -917,6 +928,94 @@ async fn python_tests_are_checked_by_two_sandboxes(db: PgPool) {
         broken.results[0].message.contains("SyntaxError"),
         "{broken:?}"
     );
+}
+
+/// Code written by a model, then checked (spec 0025): a device holding the model writes
+/// each task once (no quorum: writes differ between GPUs); the finished job creates a
+/// `pytest` job that two sandboxes run with the hidden tests too. A solution that passes
+/// only the visible tests is not solved. Needs CPython for WASI like the test above.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn written_code_is_checked_with_the_hidden_tests(db: PgPool) {
+    use protocol::templates::code;
+    use protocol::templates::pytest::{JobResult as Checked, Outcome as TestOutcome};
+    let Some(dir) = std::env::var_os("SWARM_PYTHON_WASI") else {
+        assert!(
+            !std::env::var("SWARM_REQUIRE_SANDBOX").is_ok_and(|v| v == "1"),
+            "SWARM_REQUIRE_SANDBOX=1 but SWARM_PYTHON_WASI is not set"
+        );
+        return;
+    };
+    let python = std::sync::Arc::new(
+        sim_worker::load_python(std::path::Path::new(&dir)).expect("CPython for WASI"),
+    );
+    let catalog: code::Catalog =
+        serde_json::from_str(include_str!("../../../templates/code/catalog.json")).unwrap();
+    let model = catalog.models[0].id.clone();
+    let addr = serve(db.clone(), without_honeypots()).await;
+    let res = reqwest::Client::new()
+        .post(format!("http://{addr}/api/jobs"))
+        .json(
+            &json!({"template": "code", "params": {"model": model, "tasks": [
+                {"id": "add", "statement": "Write add(a, b) that returns a + b.",
+                 "visible": "def test_small():\n    assert add(1, 2) == 3\n",
+                 "hidden": "def test_big():\n    assert add(10**20, 1) == 10**20 + 1\n"},
+                {"id": "abs", "statement": "Write absolute(x) that returns |x|.",
+                 "visible": "def test_positive():\n    assert absolute(3) == 3\n",
+                 "hidden": "def test_negative():\n    assert absolute(-3) == 3\n"},
+            ]}}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 201, "{}", res.text().await.unwrap());
+    let job: JobSummary = res.json().await.unwrap();
+    assert_eq!(job.quorum, 1, "writes are not compared");
+
+    // The writer: right for `add`, and for `abs` only what the visible test checks.
+    let writer = sim_worker::Writer(std::sync::Arc::new(|p: &code::UnitParams| {
+        assert!(!p.visible.contains("test_big") && !p.visible.contains("test_negative"));
+        let solution = match p.id.as_str() {
+            "add" => "def add(a, b):\n    return a + b\n",
+            _ => "def absolute(x):\n    return x\n",
+        };
+        code::UnitOutput {
+            solution: solution.into(),
+            rounds: 1,
+            visible: vec![TestOutcome {
+                name: "test_visible".into(),
+                outcome: "pass".into(),
+                message: String::new(),
+            }],
+            tokens: 50,
+        }
+    }));
+    let mut w = sim(&addr);
+    w.writer = Some((model.clone(), writer));
+    sim_worker::run(w).await.unwrap();
+    let written = get_job(&addr, job.id).await;
+    assert_eq!(written.status, JobStatus::Done, "{:?}", written.error);
+    let written: code::JobResult = serde_json::from_value(written.result.unwrap()).unwrap();
+    let check = written.check_job.expect("the checks were created");
+
+    // Two sandboxes check, with the hidden tests.
+    let checkers = [0, 1].map(|_| {
+        let mut o = sim(&addr);
+        o.python = Some(python.clone());
+        tokio::spawn(sim_worker::run(o))
+    });
+    for c in checkers {
+        c.await.unwrap().unwrap();
+    }
+    let checked = get_job(&addr, check).await;
+    assert_eq!(checked.template, "pytest");
+    assert_eq!(checked.status, JobStatus::Done, "{:?}", checked.error);
+    let r: Checked = serde_json::from_value(checked.result.unwrap()).unwrap();
+    let by_id = |id: &str| r.tasks.iter().find(|t| t.id == id).unwrap();
+    assert!(by_id("add").solved);
+    assert_eq!((by_id("add").passed, by_id("add").total), (2, 2));
+    assert!(!by_id("abs").solved);
+    assert_eq!((by_id("abs").passed, by_id("abs").total), (1, 2));
+    assert_eq!(r.solved, 1);
 }
 
 async fn seed_job(addr: &str) {

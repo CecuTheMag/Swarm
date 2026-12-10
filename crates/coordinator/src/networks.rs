@@ -851,7 +851,9 @@ pub async fn start_job(
     body: &CreateJob,
 ) -> Result<JobSummary, AppError> {
     // Features that are switched off are refused before anything else (spec 0020).
-    if body.template == protocol::templates::ai::ID {
+    if body.template == protocol::templates::ai::ID
+        || body.template == protocol::templates::code::ID
+    {
         crate::flags::require(&state.db, crate::flags::AI_JOBS, "language-model jobs").await?;
     }
     if body.public == Some(true) && access.network_id != PUBLIC_NETWORK {

@@ -37,8 +37,8 @@ impl Template for Pytest {
         Some(include_str!("../../../../templates/pytest/runtime.json"))
     }
 
-    fn needs(&self) -> Option<&'static str> {
-        Some(NEEDS)
+    fn needs(&self, _params: &Value) -> Option<String> {
+        Some(NEEDS.to_owned())
     }
 
     fn split(&self, params: &Value) -> Result<Vec<Value>, String> {
