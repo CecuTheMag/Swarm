@@ -83,7 +83,11 @@ from it, in build order; each item has its spec first:
    December: `worker-core` shared with `sim-worker`, `swarm-agent run` on every core with
    the power cap; π, the path tracer and the neural sweep on the GPU, checked against
    the CPU; `install` as a service with a status page, pausing while the computer is
-   in use or on a low battery. Next: idle telemetry, then packaging.
+   in use or on a low battery. Built since: installers for the three systems (9
+   December), and on 10 December the tray icon, more than 8 cores, signed updates,
+   device keys (spec 0023, L4) and holding while a program keeps the screen on or on a
+   metered connection; deployed the same day. Left **(owner)**: the update signing key,
+   code signing and notarisation accounts.
 3. ~~**Idle telemetry**~~ in the agent, opt-in — built 9 December (spec 0022): hourly
    counts per device, the console's „Заетост“ with the idle share during opening
    hours. Left **(owner)**: two weeks on a real lab, to replace the timetable estimate
@@ -94,7 +98,9 @@ from it, in build order; each item has its spec first:
    before any claim.
 5. **Science and engineering engines**: sequence alignment (exact, cheap), then
    molecular docking, then engineering parameter sweeps and optimisation; each a pinned,
-   sandboxed engine with a known-answer check. One spec each.
+   sandboxed engine with a known-answer check. One spec each. Sequence alignment started
+   10 December ([spec 0024](specs/0024-sequence-alignment.md)): the Smith-Waterman kernel
+   matches 73 known answers from Biopython.
 
 ## 1. Defense readiness (before registration, ≤ 25 November 2026)
 
