@@ -295,11 +295,13 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     });
     let engine = Arc::new(Agent::new(gpu));
 
-    // A connection holds at most MAX_LEASES_PER_WORKER units, so that many slots at
-    // most, with the rest of the allowance fetched ahead so no slot idles for a round
-    // trip.
-    let limit = protocol::MAX_LEASES_PER_WORKER;
-    let parallel = args.threads.unwrap_or_else(cores).clamp(1, limit);
+    // One slot per core. The coordinator lets a connection hold half as many units
+    // again (protocol::lease_limit), fetched ahead so no slot idles for a round trip;
+    // an older coordinator allows MAX_LEASES_PER_WORKER, and slots beyond them wait.
+    let parallel = args
+        .threads
+        .unwrap_or_else(cores)
+        .clamp(1, protocol::MAX_LEASES_CEILING);
     let rules = args.rules();
     let progress = Arc::new(Progress::default());
     let status = Arc::new(Status::new(
@@ -337,7 +339,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     opts.client_id = Some(id);
     opts.join_code = args.join;
     opts.parallel = parallel;
-    opts.in_flight = (parallel + 2).min(limit);
+    opts.in_flight = (parallel + parallel.div_ceil(2).max(2)).min(protocol::lease_limit(
+        protocol::MAX_LEASES_PER_WORKER,
+        Some(parallel),
+    ));
     opts.power = Some(status.power.clone());
     opts.community = !args.no_community;
     opts.ca_pem = ca_pem;

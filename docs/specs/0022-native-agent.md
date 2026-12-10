@@ -371,8 +371,24 @@ same endpoints the menu calls; Linux in a container (clippy, tests, `ldd`); the 
 installs and removals in the workflow. A Linux desktop and Windows on real screens: the
 home test.
 
+**10 December: more than 8 cores.** A connection could hold 8 units, so the agent used
+8 cores at most. Now `hello` says how many units the device computes at once
+(`parallel`, one per core), and the coordinator lets the connection hold half as many
+again, so each core has its next unit ready: never fewer than 8, never more than 96
+(`protocol::lease_limit`), said in `welcome` as `max_leases`. The browser says nothing
+and keeps 8. Older coordinators omit `max_leases`: the agent asks for 8 first and the
+rest only after `welcome` allows them, so it never asks an old one for too many. The
+ceiling bounds what a device that lies about its cores can hold, as leases already
+expire and are re-issued. `sim-worker --parallel` acts as such a device for load tests.
+
+Checked: a unit test of the limit; a coordinator test (a plain device held to 8, a
+16-core one to 24, one claiming 10,000 to 96, a 25th request refused, and a simulated
+16-core worker holding 24 units at once through the `welcome` top-up). Measured on this
+Mac (docs/measurements.md): 10 slots against 8 on an M1 Max make no measurable
+difference, as its two extra cores are efficiency cores; the gain belongs to PCs with
+more than 8 equal cores, still to be measured on one.
+
 Next: the two-week measurement on a real lab **(owner)**: install
 with `--telemetry` on the lab's PCs, then compare the idle share with the timetable's
-"no class in the room" figure in `docs/measurements.md`. The lease limit per connection
-should grow with the cores a native agent declares.
+"no class in the room" figure in `docs/measurements.md`.
 

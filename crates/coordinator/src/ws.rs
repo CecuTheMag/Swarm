@@ -169,7 +169,7 @@ async fn reject(socket: &mut WebSocket, message: impl Into<String>) {
 
 async fn worker_session(mut socket: WebSocket, state: AppState) {
     let cfg = &state.config;
-    let (client_version, device, client_id, join_code, community) = match recv(
+    let (client_version, device, client_id, join_code, community, parallel) = match recv(
         &mut socket,
         cfg.idle_timeout,
     )
@@ -182,6 +182,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState) {
             client_id,
             join_code,
             community,
+            parallel,
         }) => {
             if protocol_version != PROTOCOL_VERSION {
                 return reject(
@@ -197,6 +198,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState) {
                 client_id.unwrap_or_else(Uuid::now_v7),
                 join_code,
                 community.unwrap_or(true),
+                parallel,
             )
         }
         Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
@@ -256,15 +258,21 @@ async fn worker_session(mut socket: WebSocket, state: AppState) {
     state.worker_joined(summary, client_id, network_id, device_record.id);
     tracing::info!(%worker_id, %client_id, %network_id, %client_version, "worker joined");
 
+    // A device that computes many units at once (a native agent on many cores) may hold
+    // more, so that none of its slots waits for a round trip.
+    let floor = u32::try_from(cfg.max_leases_per_worker).unwrap_or(u32::MAX);
+    let max_leases = protocol::lease_limit(floor, parallel);
     let welcome = CoordinatorMessage::Welcome {
         worker_id,
         heartbeat_interval_ms: cfg.heartbeat_interval.as_millis() as u32,
+        max_leases: Some(max_leases),
     };
     let mut session = Session {
         worker_id,
         rules,
         device: device_record,
         control: DeviceControl::Running,
+        max_leases: max_leases as usize,
     };
     if send(&mut socket, &welcome).await
         && let Err(e) = worker_loop(&mut socket, &state, &mut session, &mut commands).await
@@ -302,6 +310,8 @@ struct Session {
     rules: NetworkRules,
     device: DeviceRecord,
     control: DeviceControl,
+    /// Units the connection may hold at once, as `welcome` said.
+    max_leases: usize,
 }
 
 impl Session {
@@ -432,7 +442,7 @@ async fn worker_loop(
             }
 
             WorkerMessage::RequestWork => {
-                if active.len() >= cfg.max_leases_per_worker {
+                if active.len() >= session.max_leases {
                     reject(socket, "lease limit reached").await;
                     return Ok(());
                 }

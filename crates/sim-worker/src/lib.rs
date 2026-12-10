@@ -38,6 +38,8 @@ pub struct Options {
     pub cheat: Cheat,
     /// Units kept requested at once; the browser keeps 2–8 in flight.
     pub in_flight: u32,
+    /// Units computed at once, as a native agent does on several cores.
+    pub parallel: u32,
     /// Open the TCP connection here instead of resolving the URL's host. TLS still
     /// uses the host name.
     pub connect_to: Option<SocketAddr>,
@@ -72,6 +74,7 @@ impl Default for Options {
             cheat: Cheat::Honest,
             join_code: None,
             in_flight: 1,
+            parallel: 1,
             connect_to: None,
             deadline: None,
             delay: Duration::ZERO,
@@ -222,6 +225,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     core.client_id = opts.client_id;
     core.join_code = opts.join_code;
     core.in_flight = opts.in_flight;
+    core.parallel = opts.parallel;
     core.connect_to = opts.connect_to;
     core.deadline = opts.deadline;
     core.delay = opts.delay;

@@ -20,6 +20,20 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// connection of a worker that asks for more. Workers size their prefetch to it.
 pub const MAX_LEASES_PER_WORKER: u32 = 8;
 
+/// The most units any connection may hold, however many it computes at once.
+pub const MAX_LEASES_CEILING: u32 = 96;
+
+/// Units a connection that computes `parallel` at once may hold: half as many again,
+/// so each slot has its next unit ready when it finishes; never fewer than `floor` (the
+/// coordinator's default, [`MAX_LEASES_PER_WORKER`]) nor more than
+/// [`MAX_LEASES_CEILING`]. A device that says nothing computes one at a time.
+pub fn lease_limit(floor: u32, parallel: Option<u32>) -> u32 {
+    let p = parallel.unwrap_or(1);
+    p.saturating_add(p.div_ceil(2))
+        .min(MAX_LEASES_CEILING)
+        .max(floor)
+}
+
 /// One hour of a native agent's idle telemetry (spec 0022): what the computer did,
 /// counted in minutes the agent sampled. Only counts: no process names, no window
 /// titles, no input.
@@ -117,6 +131,12 @@ pub enum WorkerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         community: Option<bool>,
+        /// Units the device computes at once (a native agent: one per core); absent
+        /// means one. The connection may hold more units accordingly ([`lease_limit`]),
+        /// as `welcome` says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        parallel: Option<u32>,
     },
     RequestWork,
     Heartbeat {
@@ -155,6 +175,11 @@ pub enum CoordinatorMessage {
     Welcome {
         worker_id: Uuid,
         heartbeat_interval_ms: u32,
+        /// Units this connection may hold at once ([`lease_limit`]); absent (an older
+        /// coordinator) means [`MAX_LEASES_PER_WORKER`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        max_leases: Option<u32>,
     },
     Assign {
         lease_id: Uuid,
@@ -573,6 +598,24 @@ pub struct ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_computing_more_at_once_may_hold_more() {
+        let floor = MAX_LEASES_PER_WORKER;
+        // The browser and old agents: the default.
+        assert_eq!(lease_limit(floor, None), 8);
+        assert_eq!(lease_limit(floor, Some(1)), 8);
+        assert_eq!(lease_limit(floor, Some(4)), 8);
+        // Half as many again beyond the floor.
+        assert_eq!(lease_limit(floor, Some(8)), 12);
+        assert_eq!(lease_limit(floor, Some(16)), 24);
+        assert_eq!(lease_limit(floor, Some(31)), 47);
+        // Never past the ceiling, however many it claims.
+        assert_eq!(lease_limit(floor, Some(64)), MAX_LEASES_CEILING);
+        assert_eq!(lease_limit(floor, Some(u32::MAX)), MAX_LEASES_CEILING);
+        // A coordinator configured with a higher floor keeps it.
+        assert_eq!(lease_limit(200, Some(16)), 200);
+    }
     use serde_json::json;
 
     #[test]

@@ -12,8 +12,8 @@ use anyhow::{Context, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    CoordinatorMessage, DeviceControl, DeviceInfo, HourTelemetry, MAX_TELEMETRY_HOURS,
-    PROTOCOL_VERSION, TemplateRef, WorkerMessage,
+    CoordinatorMessage, DeviceControl, DeviceInfo, HourTelemetry, MAX_LEASES_PER_WORKER,
+    MAX_TELEMETRY_HOURS, PROTOCOL_VERSION, TemplateRef, WorkerMessage,
     templates::{nn, pi, program, pt, tt},
 };
 use serde_json::Value;
@@ -554,6 +554,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             client_id: Some(opts.client_id.unwrap_or_else(Uuid::new_v4)),
             join_code: opts.join_code.clone(),
             community: (!opts.community).then_some(false),
+            parallel: (opts.parallel > 1).then_some(opts.parallel),
         },
     )
     .await?;
@@ -563,7 +564,10 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     // nothing is left to compute.
     let mut owed = 0u32;
     let mut draining = false;
-    for _ in 0..opts.in_flight.max(1) {
+    // Up to what any coordinator allows; `welcome` may allow more (a device computing
+    // several units at once), and the rest are asked for then.
+    let first = opts.in_flight.clamp(1, MAX_LEASES_PER_WORKER);
+    for _ in 0..first {
         send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
         owed += 1;
     }
@@ -706,8 +710,17 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
         match serde_json::from_str::<CoordinatorMessage>(&text)? {
             CoordinatorMessage::Welcome {
                 heartbeat_interval_ms,
+                max_leases,
                 ..
             } => {
+                let allowed = max_leases.unwrap_or(MAX_LEASES_PER_WORKER);
+                for _ in first..opts.in_flight.min(allowed) {
+                    if draining {
+                        break;
+                    }
+                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
+                    owed += 1;
+                }
                 let period = Duration::from_millis(heartbeat_interval_ms.into());
                 let mut h = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
                 h.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

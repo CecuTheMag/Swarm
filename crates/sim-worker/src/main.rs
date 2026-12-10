@@ -32,8 +32,12 @@ struct Args {
     #[arg(long, default_value = "random")]
     cheat_mode: String,
     /// Units each worker keeps requested at once, as the browser does.
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=8))]
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=96))]
     in_flight: u32,
+    /// Units each worker computes at once, as a native agent does on several cores; the
+    /// coordinator then allows more in flight (up to half as many again).
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=96))]
+    parallel: u32,
     /// Disconnect every worker after this many seconds.
     #[arg(long)]
     duration: Option<f64>,
@@ -113,6 +117,7 @@ async fn main() -> anyhow::Result<()> {
         join_code: args.join,
         cheat,
         in_flight: args.in_flight,
+        parallel: args.parallel,
         connect_to,
         deadline: args.duration.map(|s| started + Duration::from_secs_f64(s)),
         delay: Duration::from_millis(args.delay_ms),

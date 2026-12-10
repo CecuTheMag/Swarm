@@ -398,6 +398,24 @@ against the coordinator's `server_config` (release, 2,000 handshakes each, two r
 X25519MLKEM768 836 and 792 µs, X25519 773 and 760 µs per handshake including the TCP
 connection, so the post-quantum share costs about 30–60 µs once per connection.
 
+## Native agent beyond 8 cores (spec 0022)
+
+**2026-12-10, dev laptop** (Apple M1 Max: 8 performance and 2 efficiency cores, on
+battery at 88 %). Release `coordinator` (redundancy 1) and `swarm-agent run --cpu-only
+--when always --power 100` on the same machine; a π job of 600 units × 2²⁷ samples,
+timed from creation to finish by the coordinator. A fresh agent each run, 8 slots
+(`--threads 8`, the old cap) and 10 (one per core, now allowed) alternating:
+
+| Slots | Round 1 | Round 2 | Round 3 | Mean |
+|---|---|---|---|---|
+| 8 | 15.04 s, 39.9 units/s | 14.26 s, 42.1 units/s | 14.76 s, 40.6 units/s | 40.9 units/s |
+| 10 | 14.15 s, 42.4 units/s | 14.37 s, 41.8 units/s | 14.73 s, 40.7 units/s | 41.6 units/s |
+
++2 %, within the rounds' spread: on this machine the two cores beyond 8 are efficiency
+cores and add next to nothing to integer work the performance cores already saturate.
+The change is for PCs with more than 8 equal cores (12- and 16-thread desktops,
+servers); not measured on one yet.
+
 ## A phone on mobile data through the public address
 
 2026-11-03: Nothing Phone (1), Chrome, on 5G (A1), opened `https://swarmrelay.duckdns.org/worker`

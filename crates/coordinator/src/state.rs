@@ -55,7 +55,8 @@ pub struct Config {
     pub no_work_retry: Duration,
     /// Maximum units a single worker may hold at once. Workers fetch units in advance so
     /// round trips overlap the work; a fast device behind a slow link needs several in
-    /// flight to stay busy.
+    /// flight to stay busy. A device computing several at once may hold more
+    /// ([`protocol::lease_limit`]); this is the floor.
     pub max_leases_per_worker: usize,
     /// How long a sign-in waits for one of the [`crate::auth::SIGN_IN_CHECKS`] password
     /// checks before it is told to try again (spec 0016).

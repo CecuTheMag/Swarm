@@ -450,6 +450,87 @@ async fn dashboard_streams_live_events(db: PgPool) {
     assert_eq!(saw, (true, true, 2, true, true));
 }
 
+/// A device that computes many units at once (spec 0022: a native agent on many cores)
+/// says so in `hello` and may hold half as many again; one that says nothing keeps the
+/// default, and neither may take more than `welcome` said.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_device_on_many_cores_may_hold_more_units(db: PgPool) {
+    let addr = serve(db.clone(), unverified()).await;
+    let job = create_pi_job(&addr, 60, 100, 7).await;
+    let connect = async |parallel: Option<u32>| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        let mut hello = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,
+            "client_version":"test","device":{"backend":"native","vendor":"x","architecture":"x"}});
+        if let Some(p) = parallel {
+            hello["parallel"] = json!(p);
+        }
+        ws.send(Message::text(hello.to_string())).await.unwrap();
+        let CoordinatorMessage::Welcome { max_leases, .. } = next(&mut ws).await else {
+            panic!("expected welcome");
+        };
+        assert!(matches!(
+            next(&mut ws).await,
+            CoordinatorMessage::Control { .. }
+        ));
+        (ws, max_leases)
+    };
+    let fill = async |ws: &mut Ws, n: u32| {
+        for _ in 0..n {
+            ws.send(Message::text(r#"{"type":"request_work"}"#))
+                .await
+                .unwrap();
+            assert!(matches!(next(ws).await, CoordinatorMessage::Assign { .. }));
+        }
+        ws.send(Message::text(r#"{"type":"request_work"}"#))
+            .await
+            .unwrap();
+        assert!(matches!(next(ws).await, CoordinatorMessage::Error { .. }));
+    };
+
+    let (mut plain, limit) = connect(None).await;
+    assert_eq!(limit, Some(8));
+    fill(&mut plain, 8).await;
+    let (mut many, limit) = connect(Some(16)).await;
+    assert_eq!(limit, Some(24));
+    fill(&mut many, 24).await;
+    let (mut claims_more, limit) = connect(Some(10_000)).await;
+    assert_eq!(limit, Some(protocol::MAX_LEASES_CEILING));
+    let _ = claims_more.close(None).await;
+    drop((plain, many));
+
+    // A worker on 16 cores fills them and keeps the rest of its allowance fetched ahead:
+    // 24 units held at once, through the welcome's top-up.
+    let mut opts = sim(&addr);
+    opts.parallel = 16;
+    opts.in_flight = 24;
+    opts.delay = Duration::from_millis(1500);
+    opts.max_units = Some(24);
+    let worker = tokio::spawn(sim_worker::run(opts));
+    let mut most = 0i64;
+    for _ in 0..40 {
+        let (held,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM leases l JOIN units u ON u.id = l.unit_id
+              WHERE u.job_id = $1 AND l.completed_at IS NULL AND l.released_at IS NULL",
+        )
+        .bind(job.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        most = most.max(held);
+        if most >= 24 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(most, 24, "units held at once by the 16-core worker");
+    // It stops asking at 24 completed but finishes the units it holds, without ever
+    // being refused for asking too many.
+    let stats = worker.await.unwrap().unwrap();
+    assert!((24..=47).contains(&stats.completed), "{}", stats.completed);
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }
