@@ -168,6 +168,33 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
+/// The vector instructions llama.cpp's CPU kernels use, where the processor has them.
+fn cpu_features() -> String {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let has = [
+            ("avx", std::is_x86_feature_detected!("avx")),
+            ("avx2", std::is_x86_feature_detected!("avx2")),
+            ("fma", std::is_x86_feature_detected!("fma")),
+            ("avx512f", std::is_x86_feature_detected!("avx512f")),
+        ];
+        let on: Vec<&str> = has.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect();
+        if on.is_empty() {
+            "none of avx, avx2, fma".into()
+        } else {
+            on.join(" ")
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        "neon".into()
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        "unknown".into()
+    }
+}
+
 fn cores() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
@@ -194,6 +221,18 @@ fn open_gpu() -> Option<Gpu> {
 fn info() -> anyhow::Result<()> {
     println!("swarm-agent {}", env!("CARGO_PKG_VERSION"));
     println!("cores: {}", cores());
+    // What a split model (spec 0017, stage 2) may count on: scripts/split-spike/plan.py
+    // reads these lines.
+    if let Ok(mut system) = sysinfo::System::new() {
+        system.refresh_memory();
+        let gib = |bytes: u64| bytes as f64 / f64::from(1u32 << 30);
+        println!(
+            "memory: {:.1} GiB total, {:.1} GiB available",
+            gib(system.total_memory()),
+            gib(system.available_memory())
+        );
+    }
+    println!("cpu features: {}", cpu_features());
     match Gpu::new() {
         Ok(gpu) => println!(
             "GPU: {} ({}, {}), computes {}",
