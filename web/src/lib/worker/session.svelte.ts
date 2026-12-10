@@ -3,6 +3,7 @@ import { UnfitError } from '#lib/ai/check.ts';
 import { cpuThreads } from '#lib/cpu/pool.ts';
 import { announced } from '#lib/device-name.ts';
 import { DEFAULT_POWER, restMs, type PauseReason } from './pacing.ts';
+import { base64url, deviceKey, proofMessage, type DeviceKey } from './device-key.ts';
 import type { Backend } from '#lib/protocol/Backend.ts';
 import type { CoordinatorMessage } from '#lib/protocol/CoordinatorMessage.ts';
 import type { DeviceControl } from '#lib/protocol/DeviceControl.ts';
@@ -42,20 +43,31 @@ const CLIENT_ID_KEY = 'swarm-client-id';
 
 /**
  * This browser's id across visits: the coordinator keeps its reputation under it
- * (spec 0004). Without storage (private windows, blocked site data) every connection
- * is a new, untrusted client, which still works.
+ * (spec 0004). With a device key (spec 0023, L4) the coordinator derives the id from the
+ * key, and an id kept from before keys is sent once more so the key inherits its
+ * reputation; only without a key is a new id made here. Without storage (private
+ * windows, blocked site data) every connection is a new, untrusted client, which still
+ * works.
  */
-function clientId(): string | undefined {
+function clientId(keyed: boolean): string | undefined {
 	try {
 		let id = localStorage.getItem(CLIENT_ID_KEY);
-		if (!id) {
+		if (!id && !keyed) {
 			id = crypto.randomUUID();
 			localStorage.setItem(CLIENT_ID_KEY, id);
 		}
-		return id;
+		return id ?? undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+/** The host (and non-default port) of a WebSocket URL: what the key proof names. */
+function hostOf(url: string): string {
+	return url
+		.replace(/^[a-z]+:\/\//i, '')
+		.split(/[/?#]/)[0]
+		.replace(/^[^@]*@/, '');
 }
 
 /**
@@ -124,6 +136,9 @@ export class WorkerSession {
 	private lanes = 0;
 	/** Lanes the latest assigned unit allows; more units are fetched in advance for them. */
 	private parallel = 1;
+	/** Proves this device's identity on each connection (spec 0023, L4). */
+	private key: DeviceKey | undefined;
+	private keyLoaded = false;
 	/** Work requests sent and not yet answered. */
 	private requested = 0;
 	private requestSentAt: number[] = [];
@@ -182,6 +197,10 @@ export class WorkerSession {
 		this.compute ??= new ComputeClient((reason) => this.fail(`GPU device lost: ${reason}`));
 		try {
 			this.device ??= announced(await this.compute.init(this.backend), navigator);
+			if (!this.keyLoaded) {
+				this.key = await deviceKey();
+				this.keyLoaded = true;
+			}
 		} catch (e) {
 			this.running = false;
 			this.status = 'unsupported';
@@ -242,13 +261,27 @@ export class WorkerSession {
 				protocol_version: PROTOCOL_VERSION,
 				client_version: CLIENT_VERSION,
 				device: this.device!,
-				client_id: clientId(),
+				client_id: clientId(this.key !== undefined),
+				key: this.key ? base64url(this.key.publicKey) : undefined,
 				join_code: this.joinCode,
 				community: this.community ? undefined : false
 			});
 		};
 		ws.onmessage = (event) => this.onMessage(JSON.parse(event.data) as CoordinatorMessage);
 		ws.onclose = () => this.lost(ws);
+	}
+
+	/** Answers the coordinator's challenge with the device key's signature. */
+	private async prove(nonce: string) {
+		const ws = this.ws;
+		if (!ws || !this.key) return;
+		try {
+			const signature = await this.key.sign(proofMessage(hostOf(this.url), nonce));
+			if (this.ws !== ws) return;
+			this.sendExpectingReply({ type: 'proof', signature: base64url(signature) });
+		} catch (e) {
+			this.fail(`could not prove the device key: ${e instanceof Error ? e.message : e}`);
+		}
 	}
 
 	/** Drops `ws` and reconnects with back-off. The coordinator returns our units to the queue. */
@@ -366,6 +399,9 @@ export class WorkerSession {
 			if (this.owed > 0 && this.ws) this.armReplyTimeout(this.ws);
 		}
 		switch (msg.type) {
+			case 'challenge':
+				void this.prove(msg.nonce);
+				break;
 			case 'welcome':
 				this.workerId = msg.worker_id;
 				this.reconnectDelay = 1000;

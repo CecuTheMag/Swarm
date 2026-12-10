@@ -40,6 +40,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["pem", "aws_lc_rs"] }
 tower-http = { version = "0.6.11", features = ["fs"] }
+aws-lc-rs = "1.18.2"
 
 [dev-dependencies]
 programs = { path = "../programs", features = ["fixtures", "run"] }
@@ -50,3 +51,5 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 time = "0.3.55"
 tokio-tungstenite = "0.30.0"
 uuid = "1.29.0"
+worker-core = { path = "../worker-core" }
+base64 = "0.22.1"

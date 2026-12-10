@@ -250,19 +250,32 @@ pub fn state_dir() -> anyhow::Result<PathBuf> {
     }
 }
 
-/// This machine's client id, made once and kept, so its reputation survives restarts.
-/// (Spec 0023 L4 replaces it with a key pair.)
-pub fn client_id(dir: &Path) -> anyhow::Result<uuid::Uuid> {
-    let path = dir.join("client-id");
-    if let Ok(text) = std::fs::read_to_string(&path)
-        && let Ok(id) = text.trim().parse()
-    {
-        return Ok(id);
+/// This device's identity (spec 0023, L4): its key, made once and kept in `device.key`
+/// (readable by this user only), and the id it had before keys (`client-id`), if any,
+/// which the coordinator binds to the key on the first proof so its reputation carries
+/// over. A new installation has no such id: the coordinator derives one from the key.
+pub struct Identity {
+    pub key: std::sync::Arc<worker_core::DeviceKey>,
+    pub earlier_id: Option<uuid::Uuid>,
+}
+
+impl Identity {
+    pub fn load_or_create(dir: &Path) -> anyhow::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let key = worker_core::DeviceKey::load_or_create(&dir.join("device.key"))?;
+        let earlier_id = std::fs::read_to_string(dir.join("client-id"))
+            .ok()
+            .and_then(|t| t.trim().parse().ok());
+        Ok(Self {
+            key: std::sync::Arc::new(key),
+            earlier_id,
+        })
     }
-    std::fs::create_dir_all(dir)?;
-    let id = uuid::Uuid::new_v4();
-    std::fs::write(&path, format!("{id}\n"))?;
-    Ok(id)
+
+    /// The id the coordinator knows this device by.
+    pub fn id(&self) -> uuid::Uuid {
+        self.earlier_id.unwrap_or_else(|| self.key.device_id())
+    }
 }
 
 #[cfg(test)]
@@ -331,10 +344,30 @@ mod tests {
     }
 
     #[test]
-    fn the_client_id_is_kept() {
+    fn the_identity_is_kept_and_the_key_is_private() {
         let dir = std::env::temp_dir().join(format!("swarm-agent-{}", uuid::Uuid::new_v4()));
-        let first = client_id(&dir).unwrap();
-        assert_eq!(client_id(&dir).unwrap(), first);
+        // A new installation: the key's id.
+        let first = Identity::load_or_create(&dir).unwrap();
+        assert!(first.earlier_id.is_none());
+        assert!(protocol::is_key_derived(first.id()));
+        let again = Identity::load_or_create(&dir).unwrap();
+        assert_eq!(again.id(), first.id());
+        assert_eq!(again.key.public_key(), first.key.public_key());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("device.key"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // An installation from before keys keeps its id, now with a key.
+        let earlier = uuid::Uuid::new_v4();
+        std::fs::write(dir.join("client-id"), format!("{earlier}\n")).unwrap();
+        let upgraded = Identity::load_or_create(&dir).unwrap();
+        assert_eq!(upgraded.id(), earlier);
+        assert_eq!(upgraded.key.public_key(), first.key.public_key());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

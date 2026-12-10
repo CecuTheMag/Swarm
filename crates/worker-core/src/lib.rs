@@ -9,7 +9,10 @@
 pub mod network;
 
 use anyhow::{Context, bail};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
     CoordinatorMessage, DeviceControl, DeviceInfo, HourTelemetry, MAX_LEASES_PER_WORKER,
@@ -202,6 +205,8 @@ pub struct Options {
     pub telemetry: Option<Arc<dyn TelemetrySource>>,
     /// How often to send it ([`TELEMETRY_EVERY`]).
     pub telemetry_every: Duration,
+    /// Prove this device's identity with this key (spec 0023, L4).
+    pub device_key: Option<Arc<DeviceKey>>,
 }
 
 impl Options {
@@ -231,6 +236,7 @@ impl Options {
             progress: None,
             telemetry: None,
             telemetry_every: TELEMETRY_EVERY,
+            device_key: None,
         }
     }
 }
@@ -520,6 +526,100 @@ async fn sleep_until_opt(at: Option<tokio::time::Instant>) {
     }
 }
 
+/// How long to wait for the coordinator's challenge.
+const PROOF_WAIT: Duration = Duration::from_secs(30);
+
+/// The host (and a port other than the scheme's default) of a worker endpoint, as the
+/// device signs it.
+fn connected_host(url: &str) -> anyhow::Result<String> {
+    let url = reqwest::Url::parse(url)?;
+    let host = url.host_str().context("the URL has no host")?;
+    Ok(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
+}
+
+/// A device's key pair (spec 0023, L4): ECDSA P-256, the one algorithm every browser's
+/// WebCrypto has, so browsers and agents prove themselves alike.
+pub struct DeviceKey {
+    pair: aws_lc_rs::signature::EcdsaKeyPair,
+}
+
+impl DeviceKey {
+    /// A new key, and its PKCS#8 form to keep.
+    pub fn generate() -> anyhow::Result<(Self, Vec<u8>)> {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        let rng = aws_lc_rs::rand::SystemRandom::new();
+        let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+            .map_err(|_| anyhow::anyhow!("could not make a device key"))?;
+        let der = doc.as_ref().to_vec();
+        Ok((Self::from_pkcs8(&der)?, der))
+    }
+
+    pub fn from_pkcs8(der: &[u8]) -> anyhow::Result<Self> {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der)
+            .map_err(|_| anyhow::anyhow!("not a P-256 device key"))?;
+        Ok(Self { pair })
+    }
+
+    /// The key in `path`, or a new one written there, readable by this user only.
+    pub fn load_or_create(path: &std::path::Path) -> anyhow::Result<Self> {
+        match std::fs::read(path) {
+            Ok(der) => {
+                Self::from_pkcs8(&der).with_context(|| format!("reading {}", path.display()))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let (key, der) = Self::generate()?;
+                let tmp = path.with_extension("new");
+                {
+                    let mut options = std::fs::OpenOptions::new();
+                    options.write(true).create(true).truncate(true);
+                    #[cfg(unix)]
+                    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+                    use std::io::Write as _;
+                    let mut f = options
+                        .open(&tmp)
+                        .with_context(|| format!("writing {}", tmp.display()))?;
+                    f.write_all(&der)?;
+                    f.sync_all()?;
+                }
+                std::fs::rename(&tmp, path)?;
+                Ok(key)
+            }
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// The public key, uncompressed (65 bytes).
+    pub fn public_key(&self) -> &[u8] {
+        use aws_lc_rs::signature::KeyPair as _;
+        self.pair.public_key().as_ref()
+    }
+
+    /// The id the coordinator gives this key ([`protocol::device_id`]).
+    pub fn device_id(&self) -> Uuid {
+        protocol::device_id(self.public_key())
+    }
+
+    /// An ECDSA P-256 SHA-256 signature, `r‖s` (64 bytes).
+    pub fn sign(&self, message: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let rng = aws_lc_rs::rand::SystemRandom::new();
+        let sig = self
+            .pair
+            .sign(&rng, message)
+            .map_err(|_| anyhow::anyhow!("signing failed"))?;
+        Ok(sig.as_ref().to_vec())
+    }
+}
+
+impl std::fmt::Debug for DeviceKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "DeviceKey({})", self.device_id())
+    }
+}
+
 /// Connects, then computes units with `engine` until the deadline, `max_units`, an
 /// empty queue (`exit_when_idle`), removal from the network or the end of the connection.
 pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats> {
@@ -551,13 +651,52 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             protocol_version: PROTOCOL_VERSION,
             client_version: opts.client_version.clone(),
             device: opts.device.clone(),
-            client_id: Some(opts.client_id.unwrap_or_else(Uuid::new_v4)),
+            // With a key, the coordinator derives the id from it unless this device
+            // brings an older id (and its reputation) to bind to the key.
+            client_id: match (&opts.device_key, opts.client_id) {
+                (Some(_), id) => id,
+                (None, id) => Some(id.unwrap_or_else(Uuid::new_v4)),
+            },
             join_code: opts.join_code.clone(),
             community: (!opts.community).then_some(false),
             parallel: (opts.parallel > 1).then_some(opts.parallel),
+            key: opts
+                .device_key
+                .as_ref()
+                .map(|k| URL_SAFE_NO_PAD.encode(k.public_key())),
         },
     )
     .await?;
+    // Prove the key before anything else (spec 0023, L4).
+    if let Some(key) = &opts.device_key {
+        let nonce = loop {
+            let frame = tokio::time::timeout(PROOF_WAIT, ws.next())
+                .await
+                .context("no challenge from the coordinator")?
+                .context("the coordinator closed the connection")??;
+            let Message::Text(text) = frame else {
+                continue;
+            };
+            stats.bytes_received += text.len() as u64;
+            match serde_json::from_str::<CoordinatorMessage>(&text)? {
+                CoordinatorMessage::Challenge { nonce } => break nonce,
+                CoordinatorMessage::Error { message } => {
+                    bail!("the coordinator refused: {message}")
+                }
+                other => bail!("expected a challenge, got {other:?}"),
+            }
+        };
+        let host = connected_host(&opts.url)?;
+        let signature = key.sign(&protocol::device_proof_message(&host, &nonce))?;
+        send(
+            &mut ws,
+            &mut stats,
+            WorkerMessage::Proof {
+                signature: URL_SAFE_NO_PAD.encode(signature),
+            },
+        )
+        .await?;
+    }
 
     // Replies the coordinator still owes: an assign or no_work per request, an ack per
     // result. Draining stops new requests; the worker leaves once nothing is owed and
@@ -814,6 +953,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
             }
             CoordinatorMessage::Error { message } => bail!("coordinator error: {message}"),
+            // Only right after hello, answered above.
+            CoordinatorMessage::Challenge { .. } => bail!("an unexpected challenge"),
         }
     }
     let _ = ws.close(None).await;

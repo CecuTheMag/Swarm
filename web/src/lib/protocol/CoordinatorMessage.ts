@@ -6,7 +6,7 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * Coordinator → worker.
  */
-export type CoordinatorMessage = { "type": "welcome", worker_id: string, heartbeat_interval_ms: number, 
+export type CoordinatorMessage = { "type": "challenge", nonce: string, } | { "type": "welcome", worker_id: string, heartbeat_interval_ms: number, 
 /**
  * Units this connection may hold at once ([`lease_limit`]); absent (an older
  * coordinator) means [`MAX_LEASES_PER_WORKER`].

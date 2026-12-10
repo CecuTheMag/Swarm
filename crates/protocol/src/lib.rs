@@ -34,6 +34,38 @@ pub fn lease_limit(floor: u32, parallel: Option<u32>) -> u32 {
         .max(floor)
 }
 
+/// What a device signs to prove it holds its key (spec 0023, L4): this context, the host
+/// it connected to ([`normal_host`]) and the coordinator's nonce, one per line.
+pub fn device_proof_message(host: &str, nonce: &str) -> Vec<u8> {
+    format!("swarm-device-proof-v1\n{}\n{nonce}", normal_host(host)).into_bytes()
+}
+
+/// A host as both sides compare it: lower case, without the scheme's default port.
+pub fn normal_host(host: &str) -> String {
+    let h = host.trim().to_ascii_lowercase();
+    for default in [":443", ":80"] {
+        if let Some(bare) = h.strip_suffix(default) {
+            return bare.to_owned();
+        }
+    }
+    h
+}
+
+/// The id of a device with this public key (spec 0023, L4): the first 16 bytes of the
+/// key's SHA-256 as a version-8 UUID. No one can claim it without the key.
+pub fn device_id(public_key: &[u8]) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(public_key);
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&hash[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
+/// Whether `id` is of the [`device_id`] kind, which only its key may use.
+pub fn is_key_derived(id: Uuid) -> bool {
+    id.get_version_num() == 8
+}
+
 /// One hour of a native agent's idle telemetry (spec 0022): what the computer did,
 /// counted in minutes the agent sampled. Only counts: no process names, no window
 /// titles, no input.
@@ -137,6 +169,17 @@ pub enum WorkerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         parallel: Option<u32>,
+        /// The device's public key (spec 0023, L4): P-256, uncompressed, 65 bytes,
+        /// base64url without padding. The coordinator then sends `challenge`, and the
+        /// device must answer `proof` before anything else.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+    },
+    /// The answer to `challenge`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes,
+    /// base64url) over [`device_proof_message`] of the host connected to and the nonce.
+    Proof {
+        signature: String,
     },
     RequestWork,
     Heartbeat {
@@ -172,6 +215,11 @@ pub enum WorkerMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum CoordinatorMessage {
+    /// To a device that sent its key: sign this (spec 0023, L4). 32 random bytes,
+    /// base64url.
+    Challenge {
+        nonce: String,
+    },
     Welcome {
         worker_id: Uuid,
         heartbeat_interval_ms: u32,
@@ -598,6 +646,23 @@ pub struct ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_ids_and_proofs() {
+        let key = [4u8; 65];
+        let id = device_id(&key);
+        assert!(is_key_derived(id));
+        assert_eq!(id, device_id(&key));
+        assert_ne!(id, device_id(&[5u8; 65]));
+        assert!(!is_key_derived(Uuid::new_v4()));
+        assert_eq!(normal_host("Swarm.Example:443"), "swarm.example");
+        assert_eq!(normal_host("127.0.0.1:7700"), "127.0.0.1:7700");
+        assert_eq!(normal_host("a.example:80"), "a.example");
+        assert_eq!(
+            device_proof_message("A.example:443", "bm9uY2U"),
+            b"swarm-device-proof-v1\na.example\nbm9uY2U"
+        );
+    }
 
     #[test]
     fn a_device_computing_more_at_once_may_hold_more() {

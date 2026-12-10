@@ -84,6 +84,48 @@ afterEach(() => {
 });
 
 describe('WorkerSession', () => {
+	it('proves its device key: the hello carries it, the proof verifies against it', async () => {
+		vi.useRealTimers();
+		const session = new WorkerSession('wss://Swarm.Example:443/ws/worker');
+		await session.start();
+		const ws = FakeSocket.all[0];
+		ws.onopen?.();
+		const hello = ws.sent[0] as Extract<WorkerMessage, { type: 'hello' }>;
+		expect(hello.type).toBe('hello');
+		const raw = Uint8Array.from(atob(hello.key!.replace(/-/g, '+').replace(/_/g, '/')), (c) =>
+			c.charCodeAt(0)
+		);
+		expect(raw.length).toBe(65);
+		expect(raw[0]).toBe(4);
+		// No storage here: no id from before keys, and none made up.
+		expect(hello.client_id).toBeUndefined();
+
+		ws.receive({ type: 'challenge', nonce: 'bm9uY2U' });
+		await vi.waitFor(() => expect(ws.sent.some((m) => m.type === 'proof')).toBe(true));
+		const proof = ws.sent.find((m) => m.type === 'proof') as Extract<
+			WorkerMessage,
+			{ type: 'proof' }
+		>;
+		const signature = Uint8Array.from(
+			atob(proof.signature.replace(/-/g, '+').replace(/_/g, '/')),
+			(c) => c.charCodeAt(0)
+		);
+		expect(signature.length).toBe(64);
+		const key = await crypto.subtle.importKey(
+			'raw',
+			raw,
+			{ name: 'ECDSA', namedCurve: 'P-256' },
+			false,
+			['verify']
+		);
+		// Signed for the host as the coordinator compares it: no default port, lower case.
+		const message = new TextEncoder().encode('swarm-device-proof-v1\nswarm.example\nbm9uY2U');
+		expect(
+			await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, message)
+		).toBe(true);
+		session.stop();
+	});
+
 	it('computes the units of a new connection although the old unit was still running', async () => {
 		const session = new WorkerSession('ws://test/ws/worker');
 		await session.start();

@@ -1,7 +1,7 @@
 //! `swarm-agent`: Swarm's native agent (spec 0022).
 
 use agent::{
-    Agent, PUBLIC_URL, check_url, client_id,
+    Agent, Identity, PUBLIC_URL, check_url,
     gpu::Gpu,
     probe,
     rules::{self, Readings, Rules, When},
@@ -337,7 +337,9 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .map(|p| std::fs::read(p).with_context(|| format!("reading {}", p.display())))
         .transpose()?;
     let state = state_dir()?;
-    let id = client_id(&state).with_context(|| format!("keeping state in {}", state.display()))?;
+    let identity = Identity::load_or_create(&state)
+        .with_context(|| format!("keeping state in {}", state.display()))?;
+    let id = identity.id();
     let gpu = if args.cpu_only { None } else { open_gpu() };
     let (gpu_name, gpu_templates) = gpu.as_ref().map_or((None, vec![]), |g| {
         (Some(g.info.name.clone()), g.templates())
@@ -385,7 +387,8 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         concat!("swarm-agent-", env!("CARGO_PKG_VERSION")),
         engine.device_info(),
     );
-    opts.client_id = Some(id);
+    opts.client_id = identity.earlier_id;
+    opts.device_key = Some(identity.key.clone());
     opts.join_code = args.join;
     opts.parallel = parallel;
     opts.in_flight = (parallel + parallel.div_ceil(2).max(2)).min(protocol::lease_limit(

@@ -26,7 +26,13 @@ community?: boolean,
  * means one. The connection may hold more units accordingly ([`lease_limit`]),
  * as `welcome` says.
  */
-parallel?: number, } | { "type": "request_work" } | { "type": "heartbeat", lease_ids: Array<string>, } | { "type": "result", lease_id: string, output: JsonValue, elapsed_ms: number, } | { "type": "failed", lease_id: string, reason: string, 
+parallel?: number, 
+/**
+ * The device's public key (spec 0023, L4): P-256, uncompressed, 65 bytes,
+ * base64url without padding. The coordinator then sends `challenge`, and the
+ * device must answer `proof` before anything else.
+ */
+key?: string, } | { "type": "proof", signature: string, } | { "type": "request_work" } | { "type": "heartbeat", lease_ids: Array<string>, } | { "type": "result", lease_id: string, output: JsonValue, elapsed_ms: number, } | { "type": "failed", lease_id: string, reason: string, 
 /**
  * The device cannot compute this job's units correctly: its answer to the model's
  * known question was wrong (spec 0017). The unit goes back without being charged a

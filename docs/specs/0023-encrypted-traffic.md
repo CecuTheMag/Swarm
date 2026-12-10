@@ -100,6 +100,43 @@ Cookies are already `Secure` when the request arrived over HTTPS, and HSTS is se
 - Migration: old browsers without a key keep working under the old id for one release,
   with the lower trust they already have.
 
+**L4 as built (10 December): binding to the origin, not to the TLS session.** The TLS
+exporter cannot work here: browsers have no API for it, and in production Caddy ends
+the device's TLS, so the coordinator's own TLS session is with Caddy. The proof is bound
+the way WebAuthn binds its assertions instead:
+
+- `hello` carries `key`: the device's P-256 public key, uncompressed (65 bytes,
+  base64url). The coordinator answers `challenge` with a fresh 32-byte nonce; the device
+  answers `proof`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes, WebCrypto's form)
+  over `swarm-device-proof-v1\n<host>\n<nonce>`, where `<host>` is the host (and a
+  non-default port) the device connected to. The coordinator checks it against the
+  connection's own `Host` header.
+- A proof replayed on another connection fails (another nonce). A device lured to a
+  fake coordinator that relays the challenge signs the fake host, which the real
+  coordinator refuses. Only then does `welcome` follow.
+- Identity: a new device's id is derived from its key (`protocol::device_id`: the first
+  16 bytes of the key's SHA-256 as a version-8 UUID), so nobody can claim it without the
+  key. A device that already has an id (its reputation) sends it with its key once, and
+  the coordinator binds the two on the first valid proof; from then on that id needs that
+  key. A hello without a key is refused for an id bound to a key, or for a key-derived
+  id; for any other id it still works, for the one release the migration allows.
+- Keys: the agent keeps a PKCS#8 file (`0600`) in its state directory; the browser a
+  non-extractable WebCrypto key in IndexedDB (a fresh key for the visit where IndexedDB
+  is unavailable).
+
+Checked: a protocol test of the ids and the signed message (the same vector in the
+browser's tests); a coordinator test of a keyed simulated worker computing under its
+key's id, and of refusals: a proof for another host, a proof from another connection, a
+non-signature, work asked for before the proof, someone else's key-derived id, a
+key-derived id without a key, and an id from before keys used without its key or with
+another key once bound; agent tests of the key file (kept, `0600`, an earlier id kept);
+browser tests of the hello's key and a proof verified with WebCrypto. Real runs on this
+Mac against the development coordinator: Node running the browser's own key code
+(welcomed; refused when signing another host); Chromium's worker page twice, once with
+an id from before keys (bound to its new key, the same after a reload) and once as a new
+browser (a key-derived id, the same after a reload); and the agent, new (a key-derived
+id) and from before keys (its id bound to the key).
+
 ### L5. Private data inside the coordinator
 
 - Job inputs and results that are marked private (school data, AI prompts and answers,

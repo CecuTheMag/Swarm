@@ -40,6 +40,8 @@ pub struct Options {
     pub in_flight: u32,
     /// Units computed at once, as a native agent does on several cores.
     pub parallel: u32,
+    /// Prove the device's identity with this key (spec 0023, L4).
+    pub device_key: Option<std::sync::Arc<worker_core::DeviceKey>>,
     /// Open the TCP connection here instead of resolving the URL's host. TLS still
     /// uses the host name.
     pub connect_to: Option<SocketAddr>,
@@ -75,6 +77,7 @@ impl Default for Options {
             join_code: None,
             in_flight: 1,
             parallel: 1,
+            device_key: None,
             connect_to: None,
             deadline: None,
             delay: Duration::ZERO,
@@ -226,6 +229,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     core.join_code = opts.join_code;
     core.in_flight = opts.in_flight;
     core.parallel = opts.parallel;
+    core.device_key = opts.device_key;
     core.connect_to = opts.connect_to;
     core.deadline = opts.deadline;
     core.delay = opts.delay;

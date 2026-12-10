@@ -850,6 +850,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "argon2",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "dotenvy",
@@ -881,6 +882,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "uuid",
+ "worker-core",
 ]
 
 [[package]]
@@ -3335,6 +3337,7 @@ dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "timetable",
  "ts-rs",
  "utoipa",
@@ -6059,6 +6062,7 @@ name = "worker-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
  "hex",

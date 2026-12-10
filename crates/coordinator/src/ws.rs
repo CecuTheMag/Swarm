@@ -40,9 +40,18 @@ pub const MAX_WORKER_MESSAGE_BYTES: usize = 512 * 1024;
     responses((status = 101, description = "WebSocket for a device: work units and results (protocol::WorkerMessage)")),
     security(())
 )]
-pub async fn worker(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+pub async fn worker(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    // The host the device connected to: what its key proof must name (spec 0023, L4).
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .map(protocol::normal_host);
     ws.max_message_size(MAX_WORKER_MESSAGE_BYTES)
-        .on_upgrade(move |socket| worker_session(socket, state))
+        .on_upgrade(move |socket| worker_session(socket, state, host))
 }
 
 /// The public network's live events, open to anyone (the home page shows them).
@@ -167,9 +176,76 @@ async fn reject(socket: &mut WebSocket, message: impl Into<String>) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
-async fn worker_session(mut socket: WebSocket, state: AppState) {
+/// Sent when a hello without a key names an id that only a key may use.
+const KEY_REQUIRED: &str =
+    "this device proves who it is with its key: update the program or reload the page";
+
+/// The device proves it holds `key_b64` (spec 0023, L4): a fresh nonce, signed with the
+/// host this connection came to. Returns the client id it may use: the one it brought,
+/// bound to the key on the first proof, or the one derived from the key.
+async fn prove_key(
+    socket: &mut WebSocket,
+    state: &AppState,
+    host: Option<&str>,
+    key_b64: &str,
+    claimed: Option<Uuid>,
+) -> Result<Uuid, String> {
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let key = URL_SAFE_NO_PAD
+        .decode(key_b64)
+        .ok()
+        .filter(|k| k.len() == 65 && k[0] == 4)
+        .ok_or("the key is not an uncompressed P-256 public key")?;
+    let derived = protocol::device_id(&key);
+    let id = match claimed {
+        Some(id) if protocol::is_key_derived(id) && id != derived => {
+            return Err("this device id belongs to another key".into());
+        }
+        Some(id) => id,
+        None => derived,
+    };
+    let host = host.ok_or("no Host header to prove the key against")?;
+    let mut nonce = [0u8; 32];
+    aws_lc_rs::rand::fill(&mut nonce).map_err(|_| "internal error")?;
+    let nonce = URL_SAFE_NO_PAD.encode(nonce);
+    if !send(
+        socket,
+        &CoordinatorMessage::Challenge {
+            nonce: nonce.clone(),
+        },
+    )
+    .await
+    {
+        return Err("connection lost".into());
+    }
+    let signature = match recv(socket, state.config.idle_timeout).await {
+        Incoming::Message(WorkerMessage::Proof { signature }) => signature,
+        Incoming::Message(_) => return Err("expected proof".into()),
+        Incoming::Invalid(e) => return Err(e),
+        Incoming::Closed => return Err("connection lost".into()),
+    };
+    let signature = URL_SAFE_NO_PAD
+        .decode(signature)
+        .map_err(|_| "the proof is not base64url")?;
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &key)
+        .verify(&protocol::device_proof_message(host, &nonce), &signature)
+        .map_err(|_| "the key proof does not check out")?;
+    let bound = db::retrying(|| db::bind_client_key(&state.db, id, &key))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to bind a device key");
+            "internal error".to_string()
+        })?;
+    if bound != key {
+        return Err("this device id belongs to another key".into());
+    }
+    Ok(id)
+}
+
+async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<String>) {
     let cfg = &state.config;
-    let (client_version, device, client_id, join_code, community, parallel) = match recv(
+    let (client_version, device, client_id, join_code, community, parallel, key) = match recv(
         &mut socket,
         cfg.idle_timeout,
     )
@@ -183,6 +259,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState) {
             join_code,
             community,
             parallel,
+            key,
         }) => {
             if protocol_version != PROTOCOL_VERSION {
                 return reject(
@@ -191,19 +268,43 @@ async fn worker_session(mut socket: WebSocket, state: AppState) {
                     )
                     .await;
             }
-            // Without an id of its own, the connection is a new client.
             (
                 client_version,
                 device,
-                client_id.unwrap_or_else(Uuid::now_v7),
+                client_id,
                 join_code,
                 community.unwrap_or(true),
                 parallel,
+                key,
             )
         }
         Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
         Incoming::Invalid(e) => return reject(&mut socket, e).await,
         Incoming::Closed => return,
+    };
+
+    // Who the device is (spec 0023, L4): proven by its key, or, without one, the id it
+    // brings, unless that id is for keys only.
+    let client_id = match key {
+        Some(key) => match prove_key(&mut socket, &state, host.as_deref(), &key, client_id).await {
+            Ok(id) => id,
+            Err(reason) => return reject(&mut socket, reason).await,
+        },
+        None => match client_id {
+            Some(id) if protocol::is_key_derived(id) => {
+                return reject(&mut socket, KEY_REQUIRED).await;
+            }
+            Some(id) => match db::client_key(&state.db, id).await {
+                Ok(None) => id,
+                Ok(Some(_)) => return reject(&mut socket, KEY_REQUIRED).await,
+                Err(e) => {
+                    tracing::error!(error = %e, "failed to look up a client");
+                    return reject(&mut socket, "internal error").await;
+                }
+            },
+            // Without an id of its own, the connection is a new client.
+            None => Uuid::now_v7(),
+        },
     };
 
     // The network of the join link, or the public one.
@@ -438,6 +539,11 @@ async fn worker_loop(
         let reply = match msg {
             WorkerMessage::Hello { .. } => {
                 reject(socket, "duplicate hello").await;
+                return Ok(());
+            }
+
+            WorkerMessage::Proof { .. } => {
+                reject(socket, "unexpected proof").await;
                 return Ok(());
             }
 

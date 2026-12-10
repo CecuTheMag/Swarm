@@ -307,6 +307,31 @@ impl Joining {
     }
 }
 
+/// The public key a client id is bound to (spec 0023, L4), if any.
+pub async fn client_key(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
+    let key: Option<Option<Vec<u8>>> =
+        sqlx::query_scalar("SELECT public_key FROM clients WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(key.flatten())
+}
+
+/// Binds `id` to `key` unless it is bound already, and returns the key it is bound to:
+/// `key` itself, or another one, which the caller refuses. One statement, so two
+/// connections racing for the same id cannot both win.
+pub async fn bind_client_key(pool: &PgPool, id: Uuid, key: &[u8]) -> sqlx::Result<Vec<u8>> {
+    sqlx::query_scalar(
+        "INSERT INTO clients (id, public_key) VALUES ($1, $2)
+         ON CONFLICT (id) DO UPDATE SET public_key = COALESCE(clients.public_key, EXCLUDED.public_key)
+         RETURNING public_key",
+    )
+    .bind(id)
+    .bind(key)
+    .fetch_one(pool)
+    .await
+}
+
 /// Registers a worker connection under its client and its device in its network,
 /// creating either on first sight.
 pub async fn insert_worker(

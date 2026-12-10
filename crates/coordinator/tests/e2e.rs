@@ -580,6 +580,132 @@ async fn the_agent_update_directory_is_served_as_is(db: PgPool) {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Device keys (spec 0023, L4): a device proves its key on each connection, with a nonce
+/// of that connection and the host it came to; ids bound to a key, or derived from one,
+/// need it.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn devices_prove_their_keys(db: PgPool) {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use worker_core::DeviceKey;
+    let addr = serve(db.clone(), unverified()).await;
+    create_pi_job(&addr, 4, 100, 3).await;
+    let b64 = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
+
+    // A keyed worker computes as any other; its id is its key's.
+    let key = std::sync::Arc::new(DeviceKey::generate().unwrap().0);
+    let mut opts = sim(&addr);
+    opts.device_key = Some(key.clone());
+    let stats = sim_worker::run(opts).await.unwrap();
+    assert!(stats.completed >= 4);
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT public_key FROM clients WHERE id = $1")
+        .bind(key.device_id())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, key.public_key());
+
+    // Hello with a key and an optional id; returns the socket and the challenge's nonce.
+    let hello = async |key: &DeviceKey, id: Option<uuid::Uuid>| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        let mut msg = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,
+            "client_version":"test","device":{"backend":"native","vendor":"x","architecture":"x"},
+            "key": b64(key.public_key())});
+        if let Some(id) = id {
+            msg["client_id"] = json!(id);
+        }
+        ws.send(Message::text(msg.to_string())).await.unwrap();
+        let CoordinatorMessage::Challenge { nonce } = next(&mut ws).await else {
+            panic!("expected a challenge");
+        };
+        (ws, nonce)
+    };
+    let prove = async |ws: &mut Ws, signature: Vec<u8>| {
+        ws.send(Message::text(
+            json!({"type":"proof","signature": b64(&signature)}).to_string(),
+        ))
+        .await
+        .unwrap();
+        next(ws).await
+    };
+    let welcomed = |m: &CoordinatorMessage| matches!(m, CoordinatorMessage::Welcome { .. });
+    let refused = |m: &CoordinatorMessage, why: &str| matches!(m, CoordinatorMessage::Error { message } if message.contains(why));
+    let signed = |key: &DeviceKey, host: &str, nonce: &str| {
+        key.sign(&protocol::device_proof_message(host, nonce))
+            .unwrap()
+    };
+
+    // The right proof.
+    let (mut ws, nonce) = hello(&key, None).await;
+    assert!(welcomed(&prove(&mut ws, signed(&key, &addr, &nonce)).await));
+    // A proof for another host: what a fake coordinator relaying the challenge would get.
+    let (mut ws, nonce) = hello(&key, None).await;
+    let m = prove(&mut ws, signed(&key, "fake.example", &nonce)).await;
+    assert!(refused(&m, "does not check out"), "{m:?}");
+    // A proof from another connection.
+    let (_first, old_nonce) = hello(&key, None).await;
+    let (mut ws, _) = hello(&key, None).await;
+    let m = prove(&mut ws, signed(&key, &addr, &old_nonce)).await;
+    assert!(refused(&m, "does not check out"), "{m:?}");
+    // Not a signature, and work asked for instead of a proof.
+    let (mut ws, _) = hello(&key, None).await;
+    assert!(refused(
+        &prove(&mut ws, vec![0; 64]).await,
+        "does not check out"
+    ));
+    let (mut ws, _) = hello(&key, None).await;
+    ws.send(Message::text(r#"{"type":"request_work"}"#))
+        .await
+        .unwrap();
+    assert!(refused(&next(&mut ws).await, "expected proof"));
+
+    // Someone else's key-derived id, with one's own key.
+    let stranger = DeviceKey::generate().unwrap().0;
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+        .await
+        .unwrap();
+    ws.send(Message::text(
+        json!({"type":"hello","protocol_version":PROTOCOL_VERSION,"client_version":"test",
+               "device":{"backend":"native","vendor":"x","architecture":"x"},
+               "client_id": key.device_id(), "key": b64(stranger.public_key())})
+        .to_string(),
+    ))
+    .await
+    .unwrap();
+    assert!(refused(&next(&mut ws).await, "another key"));
+
+    // Without a key: refused for a key-derived id.
+    let keyless = async |id: uuid::Uuid| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        ws.send(Message::text(
+            json!({"type":"hello","protocol_version":PROTOCOL_VERSION,"client_version":"test",
+                   "device":{"backend":"native","vendor":"x","architecture":"x"},
+                   "client_id": id})
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+        next(&mut ws).await
+    };
+    assert!(refused(&keyless(key.device_id()).await, "with its key"));
+
+    // An id from before keys: still fine without a key until a key claims it; then that
+    // key alone may use it.
+    let earlier = uuid::Uuid::new_v4();
+    assert!(welcomed(&keyless(earlier).await));
+    let (mut ws, nonce) = hello(&key, Some(earlier)).await;
+    assert!(welcomed(&prove(&mut ws, signed(&key, &addr, &nonce)).await));
+    assert!(refused(&keyless(earlier).await, "with its key"));
+    let (mut ws, nonce) = hello(&stranger, Some(earlier)).await;
+    let m = prove(&mut ws, signed(&stranger, &addr, &nonce)).await;
+    assert!(refused(&m, "another key"), "{m:?}");
+    let (mut ws, nonce) = hello(&key, Some(earlier)).await;
+    assert!(welcomed(&prove(&mut ws, signed(&key, &addr, &nonce)).await));
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }

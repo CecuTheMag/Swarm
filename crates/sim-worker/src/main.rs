@@ -38,6 +38,10 @@ struct Args {
     /// coordinator then allows more in flight (up to half as many again).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=96))]
     parallel: u32,
+    /// Each worker proves its identity with a key of its own, as agents and browsers do
+    /// (spec 0023, L4).
+    #[arg(long)]
+    keyed: bool,
     /// Disconnect every worker after this many seconds.
     #[arg(long)]
     duration: Option<f64>,
@@ -118,6 +122,7 @@ async fn main() -> anyhow::Result<()> {
         cheat,
         in_flight: args.in_flight,
         parallel: args.parallel,
+        device_key: None,
         connect_to,
         deadline: args.duration.map(|s| started + Duration::from_secs_f64(s)),
         delay: Duration::from_millis(args.delay_ms),
@@ -132,10 +137,15 @@ async fn main() -> anyhow::Result<()> {
     };
     let handles: Vec<_> = (0..args.workers)
         .map(|i| {
-            let opts = opts.clone();
+            let mut opts = opts.clone();
+            let keyed = args.keyed;
             let delay = Duration::from_secs_f64(args.ramp * f64::from(i) / f64::from(args.workers));
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
+                if keyed {
+                    opts.device_key =
+                        Some(std::sync::Arc::new(worker_core::DeviceKey::generate()?.0));
+                }
                 run(opts).await
             })
         })
