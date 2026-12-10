@@ -101,6 +101,10 @@ struct RunArgs {
     /// next to this program and the status page is on).
     #[arg(long)]
     no_tray: bool,
+    /// Compute on a metered connection too (a phone's hotspot, mobile data), for a
+    /// network the system flags as metered by mistake.
+    #[arg(long)]
+    ignore_metered: bool,
     /// Do not update this agent (it takes signed updates from the coordinator otherwise,
     /// when it runs as the installed copy).
     #[arg(long)]
@@ -147,6 +151,9 @@ impl RunArgs {
         if self.no_updates {
             a.push("--no-updates".into());
         }
+        if self.ignore_metered {
+            a.push("--ignore-metered".into());
+        }
         if self.update_every != update::EVERY.as_secs() {
             a.extend(["--update-every".into(), self.update_every.to_string()]);
         }
@@ -166,6 +173,7 @@ impl RunArgs {
                 _ => When::Idle(Duration::from_secs(self.idle_minutes * 60)),
             },
             battery_min: self.battery_min as f32 / 100.0,
+            ignore_metered: self.ignore_metered,
         }
     }
 }
@@ -554,6 +562,7 @@ fn restart_updated() -> ! {
 /// Reads the machine every [`RULES_EVERY`] and tells the loop whether to hold back.
 async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<bool>) {
     let mut power = None;
+    let mut metered = None;
     let mut power_read: Option<Instant> = None;
     let mut warned = false;
     let mut last = None;
@@ -567,8 +576,16 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
                 .await
                 .ok()
                 .flatten();
+            metered = tokio::task::spawn_blocking(probe::metered)
+                .await
+                .ok()
+                .flatten();
             power_read = Some(Instant::now());
         }
+        let screen_in_use = tokio::task::spawn_blocking(probe::screen_in_use)
+            .await
+            .ok()
+            .flatten();
         if idle.is_none() && matches!(rules.when, When::Idle(_)) && !warned {
             tracing::warn!(
                 "cannot tell whether someone uses this computer; computing at low priority \
@@ -582,6 +599,8 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
                 idle,
                 power,
                 paused_here: status.paused_here(),
+                metered,
+                screen_in_use,
             },
         );
         if hold != last {

@@ -1,5 +1,6 @@
 //! When the agent holds back (spec 0022, "Resource rules"): the machine's owner paused
-//! it here, someone is using the computer, or it runs on a low battery. The network's
+//! it here, it runs on a low battery, a program keeps the screen on (a film, a game, a
+//! presentation, a call), the connection is metered, or someone is using the computer. The network's
 //! own rules (pause, working hours, power cap) come from the coordinator.
 //!
 //! Pure functions of what [`crate::probe`] reads, so they are tested without a machine.
@@ -21,6 +22,8 @@ pub struct Rules {
     pub when: When,
     /// On battery, hold below this charge (0–1), as the worker page does below 30 %.
     pub battery_min: f32,
+    /// Compute on a metered connection too (for a network the system flags wrongly).
+    pub ignore_metered: bool,
 }
 
 impl Default for Rules {
@@ -28,6 +31,7 @@ impl Default for Rules {
         Self {
             when: When::Idle(Duration::from_secs(5 * 60)),
             battery_min: 0.30,
+            ignore_metered: false,
         }
     }
 }
@@ -49,6 +53,11 @@ pub struct Readings {
     pub power: Option<Power>,
     /// The owner pressed pause on the status page.
     pub paused_here: bool,
+    /// The connection is metered (a phone's hotspot, mobile data, a capped plan).
+    pub metered: Option<bool>,
+    /// A program keeps the screen on, or runs full screen: a film, a game, a
+    /// presentation, a call. Its GPU time and smoothness come first.
+    pub screen_in_use: Option<bool>,
 }
 
 /// Why the agent holds back.
@@ -64,6 +73,8 @@ pub enum Hold {
     LowBattery {
         charge: f32,
     },
+    ScreenInUse,
+    Metered,
 }
 
 /// Whether to hold back, and why; None means compute. When the idle time cannot be
@@ -79,6 +90,14 @@ pub fn hold(rules: &Rules, now: &Readings) -> Option<Hold> {
         return Some(Hold::LowBattery {
             charge: power.charge,
         });
+    }
+    // Even with `--when always`: nobody touches the keyboard during a film, and a unit on
+    // the GPU would make it stutter.
+    if now.screen_in_use == Some(true) {
+        return Some(Hold::ScreenInUse);
+    }
+    if now.metered == Some(true) && !rules.ignore_metered {
+        return Some(Hold::Metered);
     }
     if let (When::Idle(needed), Some(idle)) = (rules.when, now.idle)
         && idle < needed
@@ -101,6 +120,7 @@ mod tests {
         Rules {
             when: When::Idle(5 * MIN),
             battery_min: 0.3,
+            ignore_metered: false,
         }
     }
 
@@ -151,5 +171,44 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(hold(&rules(), &r), Some(Hold::PausedHere));
+    }
+
+    #[test]
+    fn holds_for_the_screen_and_a_metered_connection() {
+        let always = Rules {
+            when: When::Always,
+            ..rules()
+        };
+        let busy = Readings {
+            idle: Some(60 * MIN),
+            screen_in_use: Some(true),
+            metered: Some(true),
+            ..Readings::default()
+        };
+        // The screen first: it concerns the person in front of the computer.
+        assert_eq!(hold(&always, &busy), Some(Hold::ScreenInUse));
+        assert_eq!(hold(&rules(), &busy), Some(Hold::ScreenInUse));
+        let metered = Readings {
+            screen_in_use: Some(false),
+            ..busy
+        };
+        assert_eq!(hold(&always, &metered), Some(Hold::Metered));
+        let ignoring = Rules {
+            ignore_metered: true,
+            ..always
+        };
+        assert_eq!(hold(&ignoring, &metered), None);
+        // Unknown is not a reason to hold.
+        let unknown = Readings {
+            idle: Some(60 * MIN),
+            ..Readings::default()
+        };
+        assert_eq!(hold(&always, &unknown), None);
+        // The owner's pause and a low battery still come first.
+        let paused = Readings {
+            paused_here: true,
+            ..busy
+        };
+        assert_eq!(hold(&always, &paused), Some(Hold::PausedHere));
     }
 }

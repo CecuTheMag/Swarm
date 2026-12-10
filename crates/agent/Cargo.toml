@@ -19,6 +19,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 clap = { version = "4.6.7", features = ["derive"] }
 hex = "0.4.3"
 kernels = { version = "0.1.0", path = "../kernels" }
+os-probe = { version = "0.1.0", path = "../os-probe" }
 minisign-verify = "0.3.0"
 pollster = "1.0.3"
 protocol = { version = "0.1.0", path = "../protocol" }
@@ -38,6 +39,9 @@ worker-core = { version = "0.1.0", path = "../worker-core" }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 user-idle = { version = "0.6", default-features = false }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62.2", features = ["Networking_Connectivity", "Foundation"] }
 
 [dev-dependencies]
 minisign = "0.10.0"

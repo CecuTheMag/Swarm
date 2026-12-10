@@ -9,6 +9,10 @@ function describe(s) {
 		return ['hold', `Изчаква: компютърът се ползва (започва след ${Math.round(h.needed_s / 60)} мин. без работа)`];
 	if (h && h.reason === 'low_battery')
 		return ['hold', `Изчаква: батерията е ${Math.round(h.charge * 100)} %`];
+	if (h && h.reason === 'screen_in_use')
+		return ['hold', 'Изчаква: програма държи екрана (филм, игра, презентация, разговор)'];
+	if (h && h.reason === 'metered')
+		return ['hold', 'Изчаква: връзката е с ограничен трафик (мобилни данни, споделена от телефон)'];
 	if (!s.connected) return ['', 'Свързва се…'];
 	const c = s.control && s.control.state;
 	if (c === 'paused_by_owner') return ['hold', 'Собственикът на мрежата е спрял устройството'];

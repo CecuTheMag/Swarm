@@ -65,6 +65,13 @@ pub fn view(status: Option<&Status>) -> View {
         (Look::Holding, "на пауза".to_owned())
     } else if reason == Some("user_active") {
         (Look::Holding, "изчаква: компютърът се ползва".to_owned())
+    } else if reason == Some("screen_in_use") {
+        (Look::Holding, "изчаква: програма държи екрана".to_owned())
+    } else if reason == Some("metered") {
+        (
+            Look::Holding,
+            "изчаква: връзката е с ограничен трафик".to_owned(),
+        )
     } else if reason == Some("low_battery") {
         let charge = s
             .hold
@@ -152,6 +159,16 @@ mod tests {
                 json!({"hold": {"reason": "low_battery", "charge": 0.2}}),
                 Look::Holding,
                 "Рояк: изчаква: батерията е 20 %",
+            ),
+            (
+                json!({"hold": {"reason": "screen_in_use"}}),
+                Look::Holding,
+                "Рояк: изчаква: програма държи екрана",
+            ),
+            (
+                json!({"hold": {"reason": "metered"}}),
+                Look::Holding,
+                "Рояк: изчаква: връзката е с ограничен трафик",
             ),
             (
                 json!({"connected": false}),

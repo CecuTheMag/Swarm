@@ -49,10 +49,15 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--cpu-only` | | Leave the graphics card alone. |
 | `--no-tray` | | No tray icon. |
 | `--no-updates` | | Do not update itself. |
+| `--ignore-metered` | | Compute on a metered connection too. |
 
 Install again with other options to change them.
 
 ## While it runs
+
+Besides the rules above, it waits while a program keeps the screen on or runs full
+screen (a film, a game, a presentation, a call), even with `--when always`, and on a
+metered connection (a phone's hotspot, mobile data), unless `--ignore-metered`.
 
 A hexagon in the menu bar (macOS) or the notification area (Windows, Linux desktops)
 shows the agent: filled while it computes, an outline while it waits, faint if the agent

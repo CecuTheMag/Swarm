@@ -266,7 +266,8 @@ networks of a sweep had the same digest as the CPU's.
   other devices. π and path-tracer units stop part-way (between chunks on the GPU,
   between pieces on the CPU); a network, timetable or program unit on the CPU
   finishes first, at the lowest priority. Metered connections and a full-screen
-  application on the GPU are not detected yet.
+  application on the GPU are not detected yet (built on 10 December: see "Screen and
+  metered connection" below).
 
 Checked on this Mac: pause on the page took the agent from 8 busy cores (775 % CPU) to
 0 % within about 4 s as `ps` reports it; its 8 units went back as released; resume
@@ -387,6 +388,37 @@ Checked: a unit test of the limit; a coordinator test (a plain device held to 8,
 Mac (docs/measurements.md): 10 slots against 8 on an M1 Max make no measurable
 difference, as its two extra cores are efficiency cores; the gain belongs to PCs with
 more than 8 equal cores, still to be measured on one.
+
+**10 December: screen and metered connection.** Two more reasons to hold back, read
+every 2 s (the screen) and 30 s (the connection), and shown on the status page and in
+the tray:
+
+- *A program keeps the screen on, or runs full screen*: a film, a game, a presentation,
+  a call. It holds even with `--when always`, because nobody touches the keyboard during
+  a film and a unit on the GPU would make it stutter. macOS: a display-sleep assertion
+  (`pmset -g assertions`), which video players, browsers playing video, games,
+  presentations and calls take, windowed or not. Windows: the shell's notification
+  state (`SHQueryUserNotificationState`: a full-screen program, Direct3D full screen,
+  presentation mode). Linux: the desktop's idle inhibitor (GNOME's session manager, KDE's
+  power management), which the same programs take.
+- *The connection is metered*: macOS's "expensive" or "constrained" network path
+  (Network.framework: a phone's hotspot, cellular, Low Data Mode); Windows' connection
+  cost (not unrestricted, roaming or over its limit); NetworkManager's `Metered` on Linux
+  (set or guessed, as it guesses for a phone's hotspot). `--ignore-metered` computes
+  anyway, for a network flagged by mistake.
+- Where a system cannot tell, the agent does not hold. The two calls that need foreign
+  functions (macOS's path monitor, Windows' shell state) live in `crates/os-probe`, the
+  one crate allowed `unsafe`, each block with its safety argument; the agent keeps
+  forbidding it.
+
+Checked: rule tests (the screen first, then the connection; `--ignore-metered`;
+unknown does not hold; pause and battery still first), parser tests of `pmset`,
+`busctl` and NetworkManager's values, and the probes answering on this Mac (screen not
+in use, Wi-Fi not metered) and answering "unknown" in a Linux container without a
+desktop. Live on this Mac: an agent with `--when always` held as "screen in use" while
+`caffeinate -d` held a display assertion, the same a video player takes, and computed
+again when it ended. Windows runs its probe tests in CI; a phone's hotspot, a Windows
+film in full screen and a Linux desktop: the home test.
 
 **Step 7: signed updates (design, 10 December).**
 
