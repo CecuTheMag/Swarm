@@ -46,7 +46,9 @@ async function refresh() {
 	$('telemetry').textContent = s.setup.telemetry
 		? 'изпращат се на мрежата: по колко минути на час компютърът е бил свободен'
 		: 'не се изпращат';
-	$('version').textContent = s.setup.version;
+	$('version').textContent = s.update
+		? `${s.setup.version} (излязла е ${s.update}: обновете пакета)`
+		: s.setup.version;
 	const b = $('toggle');
 	b.hidden = false;
 	b.textContent = s.paused_here ? 'Продължи' : 'Пауза';

@@ -531,6 +531,55 @@ async fn a_device_on_many_cores_may_hold_more_units(db: PgPool) {
     assert!((24..=47).contains(&stats.completed), "{}", stats.completed);
 }
 
+/// The native agent's update directory (spec 0022, step 7): its files as they are, nothing
+/// outside it, and nothing at all when the coordinator has none.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn the_agent_update_directory_is_served_as_is(db: PgPool) {
+    let root = std::env::temp_dir().join(format!("swarm-updates-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("updates");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(root.join("secret"), b"outside").unwrap();
+    let binary: Vec<u8> = (0..=255u8).cycle().take(300_000).collect();
+    std::fs::write(dir.join("manifest.json"), br#"{"version":"0.2.0"}"#).unwrap();
+    std::fs::write(dir.join("swarm-agent-0.2.0-linux-x86_64"), &binary).unwrap();
+    let addr = serve(
+        db.clone(),
+        Config {
+            agent_updates: Some(dir.clone()),
+            ..Config::default()
+        },
+    )
+    .await;
+    let get = async |path: &str| reqwest::get(format!("http://{addr}{path}")).await.unwrap();
+
+    let res = get("/agent/update/manifest.json").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(
+        res.bytes().await.unwrap().as_ref(),
+        br#"{"version":"0.2.0"}"#
+    );
+    let res = get("/agent/update/swarm-agent-0.2.0-linux-x86_64").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.bytes().await.unwrap().as_ref(), binary.as_slice());
+    for outside in [
+        "/agent/update/../secret",
+        "/agent/update/%2e%2e/secret",
+        "/agent/update/missing",
+    ] {
+        let res = get(outside).await;
+        assert_eq!(res.status(), 404, "{outside}");
+        assert!(!res.text().await.unwrap().contains("outside"), "{outside}");
+    }
+    assert_eq!(get("/agent/update/").await.status(), 404, "no listing");
+
+    let without = serve(db, Config::default()).await;
+    let res = reqwest::get(format!("http://{without}/agent/update/manifest.json"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 404);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }

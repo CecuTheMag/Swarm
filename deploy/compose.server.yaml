@@ -110,8 +110,11 @@ services:
       SWARM_SUBMIT_TOKEN: ${SWARM_SUBMIT_TOKEN:?set it in ~/swarm.env on the server}
       # Language models (spec 0017), copied to the server by `just deploy-models`.
       SWARM_MODELS_DIR: /models
+      # The native agent's signed updates (spec 0022), copied by `just deploy-update`.
+      SWARM_AGENT_UPDATES: /agent-updates
     volumes:
       - "${HOME}/swarm-models:/models:ro"
+      - "${HOME}/swarm-agent-updates:/agent-updates:ro"
       - tls:/tls:ro
     depends_on:
       postgres: { condition: service_healthy }

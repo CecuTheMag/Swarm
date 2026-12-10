@@ -48,6 +48,7 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--telemetry` | off | Send the network hourly counts of how free this computer was (only with `--join`). |
 | `--cpu-only` | | Leave the graphics card alone. |
 | `--no-tray` | | No tray icon. |
+| `--no-updates` | | Do not update itself. |
 
 Install again with other options to change them.
 
@@ -65,6 +66,15 @@ the "AppIndicator and KStatusNotifierItem Support" extension (Ubuntu has it alre
 buttons. The pause lasts until **Resume**, across restarts; the power stays as set.
 `swarm-agent info` shows the cores, the memory, the graphics card and which kernels pass
 their checks there.
+
+## Updates
+
+An agent installed from the tarball or zip updates itself: every six hours it asks the
+coordinator for a newer version, takes one only if it carries the project's signature,
+checks every file, and restarts as the new version (the old one stays as
+`swarm-agent.old`). One installed from a package shows a newer version on its status
+page; update the package as usual. `swarm-agent update` says what the coordinator offers.
+How releases are signed: [agent-updates.md](agent-updates.md).
 
 ## Remove
 

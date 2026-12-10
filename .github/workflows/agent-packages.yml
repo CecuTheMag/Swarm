@@ -1,6 +1,7 @@
 # swarm-agent's installers (spec 0022, step 5): each built on its own system, installed
 # and run there as a smoke test, kept as the run's artifacts. A tag `agent-v<version>`
-# also publishes them as a release with their SHA-256 sums.
+# also publishes them as a release with their SHA-256 sums, and, when the update key is
+# set up (docs/agent-updates.md), the signed update directory (spec 0022, step 7).
 name: Agent packages
 
 on:
@@ -10,6 +11,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The owner's update public key (a repository variable; not secret). Builds without it
+  # never update themselves.
+  SWARM_UPDATE_KEY: ${{ vars.SWARM_UPDATE_KEY }}
 
 jobs:
   linux:
@@ -132,11 +138,39 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      SIGNING: ${{ secrets.UPDATE_SIGNING_KEY != '' && vars.SWARM_UPDATE_KEY != '' }}
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Update directory
+        run: python3 packaging/update_manifest.py "${GITHUB_REF_NAME#agent-v}" dist update
+      - uses: dtolnay/rust-toolchain@1.95
+        if: env.SIGNING == 'true'
+      - name: Sign the update, check it, and add it to the release
+        if: env.SIGNING == 'true'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          SWARM_UPDATE_PASSWORD: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
+        run: |
+          key=$(mktemp)
+          printenv UPDATE_SIGNING_KEY > "$key"
+          cargo run --locked -q -p agent --example update-key -- sign "$key" update/manifest.json
+          rm -f "$key"
+          # The release's own Linux agent must take it as signed by its key: it was
+          # built with the same SWARM_UPDATE_KEY. Its version equals the manifest's, so
+          # it answers "up to date"; a bad signature would fail.
+          tar -xzf dist/swarm-agent-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          python3 -m http.server -d "$RUNNER_TEMP/served" 18080 >/dev/null 2>&1 &
+          mkdir -p "$RUNNER_TEMP/served/agent"
+          cp -r update "$RUNNER_TEMP/served/agent/update"
+          sleep 1
+          "$RUNNER_TEMP"/swarm-agent-*-linux-x86_64/swarm-agent update --url ws://127.0.0.1:18080/ws/worker | tee check.txt
+          grep -q "^Up to date" check.txt
+          tar -C update -czf "dist/swarm-agent-${GITHUB_REF_NAME#agent-v}-update.tar.gz" .
       - name: Checksums
         working-directory: dist
         run: sha256sum * | tee SHA256SUMS

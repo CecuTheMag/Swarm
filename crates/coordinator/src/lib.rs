@@ -40,7 +40,8 @@ use std::str::FromStr;
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let updates = state.config.agent_updates.clone();
+    let app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/api/openapi.json", get(openapi::spec))
         .route("/api/stats", get(api::stats))
@@ -183,8 +184,14 @@ pub fn router(state: AppState) -> Router {
         .route("/ws/dashboard", get(ws::dashboard))
         .route("/ws/networks/{id}/live", get(ws::network_live))
         .route("/ws/join/{code}/summary", get(ws::join_summary))
-        .layer(middleware::map_response(security_headers))
-        .with_state(state)
+        .with_state(state);
+    // The native agent's signed updates (spec 0022): files only; the agents check the
+    // signature, so serving them needs no trust.
+    let app = match updates {
+        Some(dir) => app.nest_service("/agent/update", tower_http::services::ServeDir::new(dir)),
+        None => app,
+    };
+    app.layer(middleware::map_response(security_headers))
 }
 
 /// What every response says about itself (spec 0016). The coordinator serves JSON,

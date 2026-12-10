@@ -57,6 +57,9 @@ pub struct Status {
     pub power: Arc<AtomicU32>,
     /// Holds the owner's power, kept across restarts and over the install's option.
     power_file: PathBuf,
+    /// A newer version the coordinator offers that this installation does not take
+    /// itself (installed by a package): for its package manager.
+    pub update: Mutex<Option<String>>,
 }
 
 impl Status {
@@ -76,6 +79,7 @@ impl Status {
             pause_file,
             power: Arc::new(AtomicU32::new(power)),
             power_file,
+            update: Mutex::new(None),
         }
     }
 
@@ -122,6 +126,7 @@ impl Status {
             hold: self.hold.lock().ok().and_then(|h| *h),
             paused_here: self.paused_here(),
             power: self.power.load(Ordering::Relaxed),
+            update: self.update.lock().ok().and_then(|u| u.clone()),
         }
     }
 }
@@ -139,6 +144,8 @@ struct Snapshot {
     paused_here: bool,
     /// The share of time to compute now, in percent.
     power: u32,
+    /// A newer version waiting for the package manager.
+    update: Option<String>,
 }
 
 #[derive(Clone)]

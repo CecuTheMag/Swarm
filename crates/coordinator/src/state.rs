@@ -85,6 +85,10 @@ pub struct Config {
     pub test_models: bool,
     /// Where `just models` put the model files (`SWARM_MODELS_DIR`, default `models`).
     pub models_dir: std::path::PathBuf,
+    /// The native agent's signed updates (spec 0022, step 7), served at
+    /// `/agent/update/` (`SWARM_AGENT_UPDATES`): the manifest, its signature and the
+    /// binaries. The agents check the signature; this only serves the files.
+    pub agent_updates: Option<std::path::PathBuf>,
 }
 
 impl Config {
@@ -107,6 +111,9 @@ impl Config {
         if let Some(dir) = std::env::var_os("SWARM_MODELS_DIR").filter(|d| !d.is_empty()) {
             cfg.models_dir = dir.into();
         }
+        cfg.agent_updates = std::env::var_os("SWARM_AGENT_UPDATES")
+            .filter(|d| !d.is_empty())
+            .map(Into::into);
         cfg
     }
 
@@ -158,6 +165,7 @@ impl Default for Config {
             secure_cookies: false,
             test_models: false,
             models_dir: "models".into(),
+            agent_updates: None,
         }
     }
 }

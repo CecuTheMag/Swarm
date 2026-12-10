@@ -93,6 +93,20 @@ deploy-models server=env_var_or_default("SWARM_SERVER", ""):
     rsync -a --delete --exclude 'hf-internal-testing/' models/ {{server}}:swarm-models/
     ssh {{server}} 'chmod -R a+rX ~/swarm-models'
 
+# Publishes a release's signed agent update (spec 0022, step 7): the release's
+# swarm-agent-VERSION-update.tar.gz, into the directory the coordinator serves at
+# /agent/update/. The binaries go first and the manifest last, so an agent never sees a
+# manifest whose files are not there yet.
+deploy-update tarball server=env_var_or_default("SWARM_SERVER", ""):
+    @test -n "{{server}}" || { echo "usage: just deploy-update FILE user@host (or set SWARM_SERVER)"; exit 1; }
+    @tar -tzf {{tarball}} | grep -qx './manifest.json.minisig' || { echo "{{tarball}} has no signature: not publishing"; exit 1; }
+    scp {{tarball}} {{server}}:swarm-agent-update.tar.gz
+    ssh {{server}} 'set -e; rm -rf ~/swarm-agent-update.new; mkdir -p ~/swarm-agent-update.new ~/swarm-agent-updates; \
+      tar -xzf ~/swarm-agent-update.tar.gz -C ~/swarm-agent-update.new; \
+      rsync -a --exclude "manifest.json*" ~/swarm-agent-update.new/ ~/swarm-agent-updates/; \
+      rsync -a --delete ~/swarm-agent-update.new/ ~/swarm-agent-updates/; \
+      chmod -R a+rX ~/swarm-agent-updates; rm -rf ~/swarm-agent-update.new ~/swarm-agent-update.tar.gz'
+
 # The platform admin on the deployed server (spec 0010): prints a new random password
 # once, on the server's terminal only. Run it again to reset a forgotten password.
 admin-create email server=env_var_or_default("SWARM_SERVER", ""):

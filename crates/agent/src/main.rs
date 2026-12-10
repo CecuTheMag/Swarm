@@ -8,6 +8,7 @@ use agent::{
     service, state_dir,
     status::{self, Setup, Status},
     telemetry::{CpuMeter, Minute, Telemetry},
+    update,
 };
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -43,6 +44,16 @@ enum Command {
     Uninstall,
     /// Show what this machine would compute with: cores, GPU, idle time, battery.
     Info,
+    /// Ask the coordinator whether a newer signed version is out (spec 0022). An
+    /// installed agent takes it by itself; this only says what there is.
+    Update {
+        /// The coordinator's worker endpoint.
+        #[arg(long, default_value = PUBLIC_URL)]
+        url: String,
+        /// Trust only the CA certificates in this PEM file.
+        #[arg(long)]
+        ca: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -90,6 +101,13 @@ struct RunArgs {
     /// next to this program and the status page is on).
     #[arg(long)]
     no_tray: bool,
+    /// Do not update this agent (it takes signed updates from the coordinator otherwise,
+    /// when it runs as the installed copy).
+    #[arg(long)]
+    no_updates: bool,
+    /// Seconds between update checks (tests only).
+    #[arg(long, default_value_t = update::EVERY.as_secs(), hide = true)]
+    update_every: u64,
     /// Seconds between telemetry samples (tests only).
     #[arg(long, default_value_t = 60, hide = true)]
     telemetry_every: u64,
@@ -125,6 +143,12 @@ impl RunArgs {
         }
         if self.telemetry {
             a.push("--telemetry".into());
+        }
+        if self.no_updates {
+            a.push("--no-updates".into());
+        }
+        if self.update_every != update::EVERY.as_secs() {
+            a.extend(["--update-every".into(), self.update_every.to_string()]);
         }
         if let Some(ca) = &self.ca {
             let ca = ca
@@ -167,6 +191,31 @@ async fn main() -> anyhow::Result<()> {
             }
             if args.status_port != 0 {
                 println!("Status: http://127.0.0.1:{}/", args.status_port);
+            }
+            Ok(())
+        }
+        Command::Update { url, ca } => {
+            check_url(&url)?;
+            let Some(key) = update::key() else {
+                println!("This build has no update key: it does not update itself.");
+                return Ok(());
+            };
+            let ca = ca.map(std::fs::read).transpose()?;
+            let current = env!("CARGO_PKG_VERSION");
+            match update::Updater::new(&url, ca.as_deref(), key)?
+                .check(current)
+                .await?
+            {
+                update::Found::UpToDate { latest } => {
+                    println!("Up to date: {current} (the newest signed is {latest}).")
+                }
+                update::Found::NotHere { latest } => {
+                    println!("{latest} is out, but not for {}.", update::PLATFORM)
+                }
+                update::Found::Available { version, .. } => println!(
+                    "{version} is out (this is {current}); an installed agent takes it by itself, \
+                     a package's from its package manager."
+                ),
             }
             Ok(())
         }
@@ -363,6 +412,22 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tracing::info!("idle telemetry on: hourly counts go to the network");
     }
     opts.progress = Some(progress);
+    let updated = Arc::new(tokio::sync::Notify::new());
+    match update::key() {
+        _ if args.no_updates => tracing::info!("updates off (--no-updates)"),
+        None => tracing::debug!("this build has no update key: no updates"),
+        Some(key) => {
+            let updater = update::Updater::new(&args.url, opts.ca_pem.as_deref(), key)?;
+            let every = Duration::from_secs(args.update_every.max(1));
+            tokio::spawn(keep_updated(
+                updater,
+                state.clone(),
+                status.clone(),
+                every,
+                updated.clone(),
+            ));
+        }
+    }
     let (hold_tx, hold_rx) = watch::channel(true);
     opts.stop = Some(hold_rx.clone());
     tokio::spawn(watch_rules(rules, status.clone(), hold_tx));
@@ -375,6 +440,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::select! {
             r = allowed.wait_for(|held| !*held) => { r?; }
             () = stop_signal() => return Ok(()),
+            () = updated.notified() => restart_updated(),
         }
         let started = Instant::now();
         let session = worker_core::run(opts.clone(), engine.clone());
@@ -384,6 +450,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 tracing::info!("stopping");
                 return Ok(());
             }
+            () = updated.notified() => restart_updated(),
         };
         if *hold_rx.borrow() {
             // Left because of a rule; it comes back as soon as the rule allows.
@@ -405,9 +472,80 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             () = stop_signal() => return Ok(()),
+            () = updated.notified() => restart_updated(),
         }
         wait = (wait * 2).min(LONGEST_WAIT);
     }
+}
+
+/// Checks for signed updates now and then (spec 0022, step 7). Run as the installed
+/// copy, it installs one and tells the loop to restart; installed by a package, it only
+/// shows that one waits, for the package manager.
+async fn keep_updated(
+    updater: update::Updater,
+    state: PathBuf,
+    status: Arc<Status>,
+    every: Duration,
+    updated: Arc<tokio::sync::Notify>,
+) {
+    let current = env!("CARGO_PKG_VERSION");
+    let me = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok());
+    let installed = service::installed_binary(&state).canonicalize().ok();
+    let ours = me.is_some() && me == installed;
+    // Not all of a lab at once: a spread of a few minutes after start, shorter in tests.
+    let spread = every.min(Duration::from_secs(600)).as_millis() as u64;
+    let first = Duration::from_millis(60_000.min(spread / 10) + spread_ms(spread));
+    tokio::time::sleep(first).await;
+    loop {
+        match updater.check(current).await {
+            Ok(update::Found::Available { version, files }) if ours => {
+                tracing::info!(%version, "a signed update is out; installing it");
+                let dir = installed
+                    .as_deref()
+                    .and_then(|p| p.parent())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| state.join("bin"));
+                match updater.stage(&files, &version, &dir).await {
+                    Ok(staged) => match update::install(&staged) {
+                        Ok(()) => {
+                            tracing::info!(%version, "updated; restarting");
+                            updated.notify_one();
+                            return;
+                        }
+                        Err(e) => tracing::error!("installing the update failed: {e:#}"),
+                    },
+                    Err(e) => tracing::warn!("the update was refused: {e:#}"),
+                }
+            }
+            Ok(update::Found::Available { version, .. }) => {
+                tracing::info!(%version, "a signed update is out, for the package manager");
+                if let Ok(mut u) = status.update.lock() {
+                    *u = Some(version);
+                }
+            }
+            Ok(update::Found::UpToDate { .. } | update::Found::NotHere { .. }) => {
+                if let Ok(mut u) = status.update.lock() {
+                    *u = None;
+                }
+            }
+            Err(e) => tracing::warn!("update check: {e:#}"),
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+/// Some milliseconds below `below`, different on each computer and start.
+fn spread_ms(below: u64) -> u64 {
+    let seed = uuid::Uuid::new_v4().as_u128() as u64;
+    if below == 0 { 0 } else { seed % below }
+}
+
+/// Exits so that the service manager starts the new version.
+fn restart_updated() -> ! {
+    tracing::info!("exiting for the update (code {})", update::EXIT_UPDATED);
+    std::process::exit(update::EXIT_UPDATED)
 }
 
 /// Reads the machine every [`RULES_EVERY`] and tells the loop whether to hold back.

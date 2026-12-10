@@ -388,6 +388,72 @@ Mac (docs/measurements.md): 10 slots against 8 on an M1 Max make no measurable
 difference, as its two extra cores are efficiency cores; the gain belongs to PCs with
 more than 8 equal cores, still to be measured on one.
 
+**Step 7: signed updates (design, 10 December).**
+
+What: an agent installed from the tarball or zip keeps itself current; one installed by a
+package says an update is waiting and leaves installing it to the package manager (its
+files are root's, or the MSI's). Nothing it cannot verify ever runs.
+
+- **Key.** A minisign key pair (Ed25519). The owner generates it (`minisign -G`) and
+  keeps the secret key, password-protected; release builds carry the public key, given
+  at build time (`SWARM_UPDATE_KEY`, set by the release workflow from a repository
+  variable). A build without one never updates. Tests make a throwaway key at run time.
+- **Channel.** The coordinator serves a directory (`SWARM_AGENT_UPDATES`) at
+  `/agent/update/`: `manifest.json`, its signature `manifest.json.minisig`, and the
+  binaries. Same origin as the worker endpoint, so a lab's firewall needs nothing new.
+  The manifest gives the version and, per platform (`linux-x86_64`, `linux-aarch64`,
+  `macos-universal`, `windows-x86_64`), each file's name, size and SHA-256.
+- **Checks, in order.** The manifest's signature by the built-in key (prehashed minisign
+  signatures only); a version strictly above the running one (no downgrade, no
+  replay); this platform listed; each file downloaded within its stated size and
+  matching its SHA-256; each new binary run once with `--version`, which must print the
+  manifest's version (a binary for another processor fails here). Any failure keeps the
+  running version and is logged; the next check is in 6 hours.
+- **Install.** Only when the agent runs as the installed copy in its state directory.
+  Every file is staged first, then each replaces its old one (on Unix by rename, which a
+  running program survives; on Windows the running file is renamed aside first, as
+  Windows allows), the old ones are kept as `.old`, and the agent exits with code 75:
+  systemd, launchd and the scheduled task restart it on a failed exit, now as the new
+  version. A tray already running keeps its old file until the next log-in.
+- **When.** A first check a few minutes after start (spread, so a lab does not ask at
+  once), then every 6 hours. `--no-updates` turns it off; `swarm-agent update` checks
+  now and says what it found.
+
+Acceptance (criterion 6): a correctly signed newer version installs and the agent comes
+back as it; a manifest changed after signing, one signed by another key, an older or
+equal version, and a binary whose hash differs are each refused with the running
+version untouched. Verified by unit tests for each refusal, a test that installs a
+staged update into a scratch directory, and a real run on this Mac: an installed agent
+updating itself from 0.1.0 to a locally built newer version through a coordinator.
+
+Not in this step: rolling back automatically if a new version crashes at start (the
+`.old` files allow it by hand), and running a new MSI on Windows packaged installs.
+
+**Built (10 December).** `crates/agent/src/update.rs` (verification with
+`minisign-verify`, a small dependency-free crate by minisign's author), the run loop's
+checks and restart, `swarm-agent update`, the status page's "a newer version is out" for
+packaged installs, `/agent/update/` on the coordinator (tower-http's `ServeDir`, behind
+the proxy as `/agent/update/*`), `packaging/update_manifest.py`, the owner's
+`examples/update-key.rs` (key generation and signing in minisign's formats), the release
+job's signing and self-check, and `just deploy-update`. The owner's steps:
+[docs/agent-updates.md](../agent-updates.md).
+
+Checked: seven unit tests (versions; a newer signed manifest offered; a manifest changed
+after signing, a stranger's key and a non-signature refused; older and equal versions
+not taken; only plain file names of known programs; and against a server, a wrong hash
+and a binary claiming another version refused with the old program untouched, then a
+correct update installed with `.old` kept); a coordinator test of the update directory
+(files served as they are, nothing outside it, no listing, nothing without the
+setting); the manifest script on the real 0.1.0 archives of all four platforms. A real
+run on this Mac: an agent built with a throwaway key, installed as a launchd service,
+found a signed 0.1.1 in its coordinator's update directory, downloaded and checked
+both programs in 12 s, replaced them, exited with 75, and launchd had it back as 0.1.1
+in under a second, connected under the same device id. Then, against that 0.1.1: a
+version changed after signing, a stranger's signature, a signed 0.1.2 whose binary says
+0.1.1, a signed 0.1.2 with a wrong hash, a signed downgrade to 0.1.0 and a replay of
+0.1.1 were each refused, and it kept running 0.1.1. The owner's key and the repository
+settings: **(owner)**, docs/agent-updates.md.
+
 Next: the two-week measurement on a real lab **(owner)**: install
 with `--telemetry` on the lab's PCs, then compare the idle share with the timetable's
 "no class in the room" figure in `docs/measurements.md`.
