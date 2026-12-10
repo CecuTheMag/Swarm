@@ -227,6 +227,22 @@ fn on_gpu(gpu: &gpu::Gpu, unit: &Unit) -> Option<anyhow::Result<serde_json::Valu
             };
             Some(output(gpu.train(&p, &unit.stopped)?))
         }
+        sw::ID => {
+            let database = unit.input.as_deref()?;
+            let u = match worker_core::alignment_unit(database, &unit.params) {
+                Ok(u) => u,
+                Err(e) => return Some(Err(e)),
+            };
+            let hits = gpu.search_alignment(
+                u.alphabet,
+                &u.query,
+                u.first,
+                &u.targets(),
+                u.top,
+                &unit.stopped,
+            )?;
+            Some(hits.and_then(worker_core::alignment_output))
+        }
         _ => None,
     }
 }
@@ -395,7 +411,7 @@ mod tests {
         eprintln!("GPU: {} ({})", gpu.info.name, gpu.info.backend);
         assert_eq!(
             gpu.templates(),
-            [pi::ID, pt::ID, nn::ID],
+            [pi::ID, pt::ID, nn::ID, sw::ID],
             "every kernel passes"
         );
         for (seed, unit_index, samples) in [
@@ -462,5 +478,70 @@ mod tests {
         .unwrap();
         let (want, _) = worker_core::network::train_unit(&net).unwrap();
         assert_eq!(gpu.train(&net, &Default::default()).unwrap().unwrap(), want);
+    }
+
+    /// Sequence alignment on the GPU equals the CPU kernel on units the vectors do not
+    /// cover: hundreds of random sequences of every length (some longer than one
+    /// dispatch's slice), DNA and protein, related and not, many hits tied. Skipped
+    /// without a GPU, as above. Prints the speed of both.
+    #[test]
+    fn gpu_alignment_matches_the_cpu() {
+        let Ok(gpu) = gpu::Gpu::new() else {
+            assert!(
+                !std::env::var("SWARM_REQUIRE_GPU").is_ok_and(|v| v == "1"),
+                "SWARM_REQUIRE_GPU=1 but no GPU"
+            );
+            return;
+        };
+        use kernels::sw::{Alphabet, PROTEIN_LETTERS, search};
+        let mut state = 0x9e37_79b9u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for (alphabet, letters) in [
+            (Alphabet::Dna, &b"ACGTN"[..]),
+            (Alphabet::Protein, &PROTEIN_LETTERS[..]),
+        ] {
+            for query_len in [1usize, 37, 400, 2500] {
+                let mut rand_seq = |n: usize| -> Vec<u8> {
+                    (0..n)
+                        .map(|_| letters[next() as usize % letters.len()])
+                        .collect()
+                };
+                let query = rand_seq(query_len);
+                let mut targets: Vec<Vec<u8>> = (0..300)
+                    .map(|k| {
+                        let n = [1usize, 5, 80, 700, 3000][k % 5] + (k * 13) % 50;
+                        rand_seq(n)
+                    })
+                    .collect();
+                // Some contain the query, so the best hits tie exactly.
+                for k in [3usize, 150, 151] {
+                    targets[k] = [rand_seq(20), query.clone(), rand_seq(20)].concat();
+                }
+                let q = alphabet.encode(&query);
+                let encoded: Vec<Vec<u8>> = targets.iter().map(|t| alphabet.encode(t)).collect();
+                let refs: Vec<&[u8]> = encoded.iter().map(Vec::as_slice).collect();
+                let cells: u64 = refs.iter().map(|t| (t.len() * q.len()) as u64).sum();
+                let t0 = std::time::Instant::now();
+                let cpu = search(alphabet, &q, 1000, &refs, 50);
+                let cpu_s = t0.elapsed().as_secs_f64();
+                let t0 = std::time::Instant::now();
+                let on_gpu = gpu
+                    .search_alignment(alphabet, &q, 1000, &refs, 50, &Default::default())
+                    .unwrap()
+                    .unwrap();
+                let gpu_s = t0.elapsed().as_secs_f64();
+                assert_eq!(on_gpu, cpu, "{alphabet:?}, query of {query_len}");
+                eprintln!(
+                    "{alphabet:?} query {query_len}: {cells} cells, CPU {:.0} M/s (one core), GPU {:.0} M/s",
+                    cells as f64 / cpu_s / 1e6,
+                    cells as f64 / gpu_s / 1e6
+                );
+            }
+        }
     }
 }

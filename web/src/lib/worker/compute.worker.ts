@@ -18,7 +18,8 @@ import { runCpuPi } from '#lib/cpu/pi.ts';
 import { renderCpuPt } from '#lib/cpu/pt.ts';
 import { trainCpuNn } from '#lib/cpu/nn.ts';
 import { solveCpuTt } from '#lib/cpu/tt.ts';
-import { searchCpuSw } from '#lib/cpu/sw.ts';
+import { database, searchCpuSw } from '#lib/cpu/sw.ts';
+import { createSwKernel, type SwKernel } from '#lib/gpu/sw.ts';
 import { encodeRgb } from '#lib/pt.ts';
 import { fromBase64, toBase64 } from '#lib/bytes.ts';
 import { ProgramRunner } from '#lib/program/runner.ts';
@@ -95,16 +96,28 @@ function register(
 	pi: Run,
 	pt: Run,
 	nn: Run,
-	pool?: ReturnType<typeof createCpuPool>
+	pool?: ReturnType<typeof createCpuPool>,
+	gpuDevice?: GPUDevice
 ) {
 	const tt: Run = async (params, signal) => {
 		const threads = (pool ??= cpuForTimetables ??= createCpuPool(cpuThreads()));
 		return { ...(await solveCpuTt(threads, params as TtUnitParams, signal)) };
 	};
-	// Sequence alignment runs on the CPU threads too (spec 0024; a GPU kernel is phase 2).
+	// Sequence alignment (spec 0024): on the GPU when there is one and its kernel gives
+	// every known answer (checked on the first unit); otherwise on the CPU threads.
+	let swGpu: Promise<SwKernel | undefined> | undefined;
 	const sw: Run = async (params, signal) => {
+		const p = params as SwUnitParams;
+		if (gpuDevice) {
+			swGpu ??= createSwKernel(gpuDevice).catch((e) => {
+				console.warn('sequence alignment stays on the CPU:', e);
+				return undefined;
+			});
+			const kernel = await swGpu;
+			if (kernel) return { ...(await kernel.run(p, await database(p.database), signal)) };
+		}
 		const threads = (pool ??= cpuForTimetables ??= createCpuPool(cpuThreads()));
-		return { ...(await searchCpuSw(threads, params as SwUnitParams, signal)) };
+		return { ...(await searchCpuSw(threads, p, signal)) };
 	};
 	// Language models (spec 0017) on the GPU when there is one; the runtime and the model
 	// load with the first such unit.
@@ -137,7 +150,9 @@ async function initGpu(hashes: Hashes): Promise<DeviceInfo> {
 		async (params, signal) => {
 			nn ??= createNnKernel(gpu.device, await loadNnReference());
 			return { ...(await nn.run(params as NnUnitParams, signal)) };
-		}
+		},
+		undefined,
+		gpu.device
 	);
 	gpu.device.lost.then((info: GPUDeviceLostInfo) => {
 		kernels = undefined;

@@ -12,6 +12,8 @@ export { default as ttVectorsText } from '../../../templates/tt/vectors.json?raw
 // Sequence alignment is Rust compiled to WebAssembly too; its known answers (from
 // Biopython) pin it (spec 0024).
 export { default as swVectorsText } from '../../../templates/sw/vectors.json?raw';
+// Its GPU kernel (phase 2): checked against the same known answers before it is used.
+export { default as swShader } from '../../../templates/sw/sw.wgsl?raw';
 // `mnist` packed at 14 × 14 (scripts/pack_mnist.py); devices download it once, cached.
 export { default as mnistUrl } from '../../../templates/nn/mnist14.bin?url';
 // The model catalog of language-model units (spec 0017): its hash is the template's, and

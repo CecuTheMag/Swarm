@@ -348,11 +348,31 @@ pub fn compute_timetable(school: &[u8], params: &Value) -> anyhow::Result<Value>
 type ReadDatabase = (String, kernels::sw::Alphabet, Arc<Vec<Vec<u8>>>);
 static DATABASE: std::sync::Mutex<Option<ReadDatabase>> = std::sync::Mutex::new(None);
 
-/// Computes one alignment unit (spec 0024): the query against its range of the
-/// database, the best hits kept. `database` is the FASTA text, checked against the
-/// unit's hash when it was downloaded.
-pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Value> {
-    use kernels::sw::{Alphabet, parse_fasta, search};
+/// An alignment unit ready to compute: its database read (once per device, kept) and its
+/// query encoded.
+pub struct AlignmentUnit {
+    pub alphabet: kernels::sw::Alphabet,
+    pub query: Vec<u8>,
+    pub first: u32,
+    pub top: usize,
+    sequences: Arc<Vec<Vec<u8>>>,
+    last: u32,
+}
+
+impl AlignmentUnit {
+    /// The unit's database sequences, as letter codes.
+    pub fn targets(&self) -> Vec<&[u8]> {
+        self.sequences[self.first as usize..self.last as usize]
+            .iter()
+            .map(Vec::as_slice)
+            .collect()
+    }
+}
+
+/// Prepares one alignment unit (spec 0024) from the database's FASTA text, checked
+/// against the unit's hash when it was downloaded.
+pub fn alignment_unit(database: &[u8], params: &Value) -> anyhow::Result<AlignmentUnit> {
+    use kernels::sw::{Alphabet, parse_fasta};
     let p: sw::UnitParams = serde_json::from_value(params.clone())?;
     let alphabet = Alphabet::parse(&p.alphabet).context("unknown alphabet")?;
     let cached = DATABASE
@@ -377,12 +397,22 @@ pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Valu
             seqs
         }
     };
-    let range = sequences
-        .get(p.first as usize..p.last as usize)
-        .context("the unit's range is outside the database")?;
-    let targets: Vec<&[u8]> = range.iter().map(Vec::as_slice).collect();
-    let query = alphabet.encode(p.sequence.as_bytes());
-    let hits = search(alphabet, &query, p.first, &targets, p.top as usize);
+    anyhow::ensure!(
+        p.first <= p.last && p.last as usize <= sequences.len(),
+        "the unit's range is outside the database"
+    );
+    Ok(AlignmentUnit {
+        alphabet,
+        query: alphabet.encode(p.sequence.as_bytes()),
+        first: p.first,
+        top: p.top as usize,
+        sequences,
+        last: p.last,
+    })
+}
+
+/// A unit's hits as the protocol sends them.
+pub fn alignment_output(hits: Vec<kernels::sw::Hit>) -> anyhow::Result<Value> {
     Ok(serde_json::to_value(sw::UnitOutput {
         hits: hits
             .into_iter()
@@ -394,6 +424,14 @@ pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Valu
             })
             .collect(),
     })?)
+}
+
+/// Computes one alignment unit (spec 0024) on the CPU: the query against its range of
+/// the database, the best hits kept.
+pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Value> {
+    let u = alignment_unit(database, params)?;
+    let hits = kernels::sw::search(u.alphabet, &u.query, u.first, &u.targets(), u.top);
+    alignment_output(hits)
 }
 
 /// Where a unit's input comes from, if it needs one: the coordinator's `/api/{dir}`,

@@ -158,6 +158,22 @@ impl Alphabet {
         }
     }
 
+    /// Codes in the alphabet: 5 for DNA (with N), 24 for protein.
+    pub fn letters(self) -> usize {
+        match self {
+            Self::Dna => 5,
+            Self::Protein => 24,
+        }
+    }
+
+    /// The substitution scores, `letters × letters`, row-major: the GPU kernel's table.
+    pub fn matrix(self) -> Vec<i32> {
+        let n = self.letters();
+        (0..n)
+            .flat_map(|a| (0..n).map(move |b| self.substitution(a as u8, b as u8)))
+            .collect()
+    }
+
     /// The substitution row of letter `a` against every code, for the inner loop.
     fn row(self, a: u8) -> [i32; 25] {
         let mut row = [0; 25];
@@ -453,31 +469,53 @@ pub fn search(
     top: usize,
 ) -> Vec<Hit> {
     let mut scratch = Scratch::default();
-    let mut hits: Vec<Hit> = Vec::with_capacity(top + 1);
-    for (k, target) in targets.iter().enumerate() {
-        let best = align(alphabet, query, target, &mut scratch);
-        if best.score <= 0 {
+    select(
+        targets.iter().enumerate().map(|(k, target)| {
+            let best = align(alphabet, query, target, &mut scratch);
+            Hit {
+                target: first + k as u32,
+                score: best.score,
+                query_end: best.query_end,
+                target_end: best.target_end,
+            }
+        }),
+        top,
+    )
+}
+
+/// The best `top` of `hits` that score above 0, in [`hit_order`]: how every engine (the
+/// CPU's [`search`], the GPU kernel) turns its per-sequence bests into a unit's hits.
+pub fn select(hits: impl IntoIterator<Item = Hit>, top: usize) -> Vec<Hit> {
+    let mut kept: Vec<Hit> = Vec::with_capacity(top + 1);
+    for hit in hits {
+        if hit.score <= 0 {
             continue;
         }
-        let hit = Hit {
-            target: first + k as u32,
-            score: best.score,
-            query_end: best.query_end,
-            target_end: best.target_end,
-        };
         // Kept sorted; a full list takes a new hit only if it beats the last.
-        if hits.len() == top
-            && hits
+        if kept.len() == top
+            && kept
                 .last()
                 .is_some_and(|last| hit_order(&hit, last).is_ge())
         {
             continue;
         }
-        let at = hits.partition_point(|h| hit_order(h, &hit).is_lt());
-        hits.insert(at, hit);
-        hits.truncate(top);
+        let at = kept.partition_point(|h| hit_order(h, &hit).is_lt());
+        kept.insert(at, hit);
+        kept.truncate(top);
     }
-    hits
+    kept
+}
+
+/// Letter codes four to a little-endian word, as the GPU kernel reads them.
+pub fn pack(codes: &[u8]) -> Vec<u32> {
+    codes
+        .chunks(4)
+        .map(|c| {
+            c.iter()
+                .enumerate()
+                .fold(0u32, |w, (k, &b)| w | (u32::from(b) << (8 * k)))
+        })
+        .collect()
 }
 
 #[cfg(test)]

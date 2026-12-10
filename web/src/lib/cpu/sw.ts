@@ -7,7 +7,7 @@ import type { CpuPool } from './pool.ts';
 const databases = new Map<string, Promise<Uint8Array>>();
 
 /** The database a unit names, downloaded once and checked against its hash. */
-function database(sha256: string): Promise<Uint8Array> {
+export function database(sha256: string): Promise<Uint8Array> {
 	let bytes = databases.get(sha256);
 	if (!bytes) {
 		bytes = (async () => {

@@ -12,6 +12,30 @@ export interface SwExports {
 	sw_hits(): number;
 }
 
+/** What the GPU kernel's host needs from the module: Rust's own encoding and packing. */
+export interface SwGpuExports extends SwExports {
+	sw_pack(first: number, last: number): number;
+	sw_spans(): number;
+	sw_words(): number;
+	sw_pack_query(): number;
+	sw_table_of(alphabet: number): number;
+	sw_table(): number;
+	sw_gaps(alphabet: number): number;
+}
+
+/** Higher score first, then the lower sequence index (kernels::sw::hit_order). */
+export function hitOrder(a: SwHit, b: SwHit): number {
+	return b.score - a.score || a.target - b.target;
+}
+
+/** The best `top` hits that score above 0, in hitOrder (kernels::sw::select). */
+export function selectHits(hits: SwHit[], top: number): SwHit[] {
+	return hits
+		.filter((h) => h.score > 0)
+		.sort(hitOrder)
+		.slice(0, top);
+}
+
 const ALPHABETS: Record<string, number> = { dna: 0, protein: 1 };
 
 /** The code the module takes for an alphabet. */

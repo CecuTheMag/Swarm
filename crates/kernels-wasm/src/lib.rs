@@ -441,3 +441,92 @@ pub extern "C" fn sw_search(first: u32, last: u32, top: u32) -> i32 {
 pub extern "C" fn sw_hits() -> *const u32 {
     SW_HITS.with_borrow(|out| out.as_ptr())
 }
+
+thread_local! {
+    /// The GPU kernel's input for a range of the loaded database (spec 0024, phase 2):
+    /// per sequence its first word, length, first edge column and 0; then the codes,
+    /// four per word.
+    static SW_SPANS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SW_WORDS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SW_TABLE: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Packs sequences `first..last` of the loaded database for the GPU kernel. Returns the
+/// number of code words, read at [`sw_words`] (spans at [`sw_spans`]), or −1 if the
+/// range is outside the database.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_pack(first: u32, last: u32) -> i32 {
+    SW_DB.with_borrow(|db| {
+        let Some(range) = db.get(first as usize..last as usize) else {
+            return -1;
+        };
+        let (mut spans, mut words) = (Vec::new(), Vec::new());
+        let mut edge = 0u32;
+        for seq in range {
+            spans.extend([words.len() as u32, seq.len() as u32, edge, 0]);
+            words.extend(kernels::sw::pack(seq));
+            edge += seq.len() as u32;
+        }
+        SW_SPANS.set(spans);
+        let n = words.len() as i32;
+        SW_WORDS.set(words);
+        n
+    })
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_spans() -> *const u32 {
+    SW_SPANS.with_borrow(|s| s.as_ptr())
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_words() -> *const u32 {
+    SW_WORDS.with_borrow(|w| w.as_ptr())
+}
+
+/// The query written at [`sw_query`], encoded for the loaded database's alphabet and
+/// packed four letters to a word, at [`sw_words`]. Returns the number of words, or −1
+/// when no database is loaded.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_pack_query() -> i32 {
+    let Some(a) = sw_alphabet(SW_ALPHABET.get()) else {
+        return -1;
+    };
+    let words = SW_QUERY.with_borrow(|q| kernels::sw::pack(&a.encode(q)));
+    let n = words.len() as i32;
+    SW_WORDS.set(words);
+    n
+}
+
+/// The substitution table of alphabet 0 (DNA) or 1 (protein), `letters × letters`;
+/// returns `letters`, the table at [`sw_table`], or −1.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_table_of(alphabet: u32) -> i32 {
+    let Some(a) = sw_alphabet(alphabet) else {
+        return -1;
+    };
+    SW_TABLE.set(a.matrix());
+    a.letters() as i32
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_table() -> *const i32 {
+    SW_TABLE.with_borrow(|t| t.as_ptr())
+}
+
+/// Gap costs of alphabet 0 (DNA) or 1 (protein): open + extend (a gap's first letter)
+/// times 65536, plus extend.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_gaps(alphabet: u32) -> i32 {
+    match sw_alphabet(alphabet) {
+        Some(a) => (a.gap_open() + a.gap_extend()) * 65536 + a.gap_extend(),
+        None => -1,
+    }
+}

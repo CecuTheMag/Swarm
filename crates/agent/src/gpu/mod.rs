@@ -7,10 +7,12 @@
 mod nn;
 mod pi;
 mod pt;
+mod sw;
 
 pub use nn::NN_WGSL;
 pub use pi::PI_WGSL;
 pub use pt::PT_WGSL;
+pub use sw::SW_WGSL;
 
 use anyhow::Context;
 use std::sync::{
@@ -35,6 +37,7 @@ pub struct Gpu {
     pi: Option<pi::Pi>,
     pt: Option<pt::Pt>,
     nn: Option<nn::Nn>,
+    sw: Option<sw::Sw>,
 }
 
 impl Gpu {
@@ -60,6 +63,7 @@ impl Gpu {
         let pi = pi::Pi::new(&device);
         let pt = pt::Pt::new(&device);
         let nn = nn::Nn::new(&device);
+        let sw = sw::Sw::new(&device);
         let mut gpu = Self {
             device,
             queue,
@@ -71,6 +75,7 @@ impl Gpu {
             pi: Some(pi),
             pt: Some(pt),
             nn: Some(nn),
+            sw: Some(sw),
         };
         if let Err(e) = gpu.check_pi() {
             tracing::warn!("π stays on the CPU: {e:#}");
@@ -84,8 +89,12 @@ impl Gpu {
             tracing::warn!("the neural sweep stays on the CPU: {e:#}");
             gpu.nn = None;
         }
+        if let Err(e) = gpu.check_sw() {
+            tracing::warn!("sequence alignment stays on the CPU: {e:#}");
+            gpu.sw = None;
+        }
         anyhow::ensure!(
-            gpu.pi.is_some() || gpu.pt.is_some() || gpu.nn.is_some(),
+            gpu.pi.is_some() || gpu.pt.is_some() || gpu.nn.is_some() || gpu.sw.is_some(),
             "{} passed none of its checks",
             gpu.info.name
         );
@@ -98,6 +107,7 @@ impl Gpu {
             (self.pi.is_some(), protocol::templates::pi::ID),
             (self.pt.is_some(), protocol::templates::pt::ID),
             (self.nn.is_some(), protocol::templates::nn::ID),
+            (self.sw.is_some(), protocol::templates::sw::ID),
         ]
         .into_iter()
         .filter_map(|(on, id)| on.then_some(id))

@@ -1,6 +1,6 @@
 # 0024 — Sequence alignment
 
-Status: phase 1 built (10 December 2026); the GPU kernel (phase 2) is next
+Status: built, phases 1 and 2 (10 December 2026)
 
 ## Problem
 
@@ -90,6 +90,25 @@ shows an alignment in the usual three-row form (query, match line, database).
 **Measured so far:** the reference kernel, one core of this Mac (M1 Max), release
 build: about 300 million cells per second for both protein and DNA, so a unit of
 2·10⁸ cells takes about 0.7 s natively.
+
+**Phase 2, built (10 December).** `templates/sw/sw.wgsl`: one workgroup of 64 threads
+per database sequence; a dispatch covers one block of 64 query rows, each thread one
+row, sweeping the sequence's columns along anti-diagonals and passing H and F to the next
+row through workgroup memory; a block's last row is kept for the next block in a buffer
+whose two halves alternate. The CPU's tie rule becomes a comparison of positions, so the
+results are the CPU's exactly. The agent runs it through `wgpu` and the browser through
+WebGPU, with the database read and encoded by the Rust kernel (natively, or as
+WebAssembly), and each checks all 73 known answers on its GPU before taking a unit,
+keeping alignment on the CPU otherwise. A first version, one thread per sequence, was
+exact but slower than one CPU core (about 240 M cells/s on the M1 Max: too few threads,
+every cell through global memory); it was replaced before use.
+
+Checked: the known answers on the M1 Max (Metal) and the RTX 4060 (Vulkan); the GPU
+equal to the CPU kernel on 2 × 4 sets of 300 random sequences (DNA and protein, queries
+of 1 to 2,500 letters, sequences of 1 to 3,050, ties included); the real search (10
+*B. subtilis* proteins against the *E. coli* proteome) computed by the browser's GPU, with
+a fresh agent's GPU computing 9 of the units again: all agreed, and the job's result is
+byte for byte the one the CPU run gave. Speeds in docs/measurements.md.
 
 ## Acceptance criteria
 

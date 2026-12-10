@@ -425,6 +425,22 @@ this laptop together, against the development coordinator:
 - Mean time per unit: 0.65–0.87 s native, 0.69 s in the browser (units of about
   1.7·10⁸ cells, so roughly 200–260 M cells/s per thread either way).
 
+**On the GPU (phase 2), 2026-12-10.** The kernel against random sequences (the agent's
+`gpu_alignment_matches_the_cpu` test, release build; equal to the CPU kernel on every
+one), in M cells/s:
+
+| Query letters | M1 Max CPU, one core | M1 Max GPU (Metal) | i5-14600KF, one core | RTX 4060 (Vulkan) |
+|---|---|---|---|---|
+| 37 (DNA / protein) | 311 / 311 | 2,779 / 2,816 | 324 / 224 | 6,988 / 6,522 |
+| 400 | 311 / 315 | 3,633 / 4,519 | 372 / 217 | 16,208 / 15,785 |
+| 2,500 | 311 / 310 | 5,979 / 5,849 | 364 / 220 | 20,731 / 3,778 |
+
+(One-letter queries are too little work for a GPU: 66–260 M cells/s.) The real search
+above, again: Chromium on the M1 Max computed all 47 units on its GPU through WebGPU at
+**51 ms a unit** (690 ms on its CPU threads), the whole search done 4 s after a second
+device joined; that device's GPU computed 9 of the units again and agreed on every one,
+and the result is identical to the CPU run's.
+
 ## Native agent beyond 8 cores (spec 0022)
 
 **2026-12-10, dev laptop** (Apple M1 Max: 8 performance and 2 efficiency cores, on

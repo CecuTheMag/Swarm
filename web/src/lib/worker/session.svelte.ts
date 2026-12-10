@@ -179,6 +179,9 @@ export class WorkerSession {
 
 	/** Units of `unit`'s template this device computes at once. */
 	private lanesFor(unit: Assignment): number {
+		// Alignment runs on the GPU where there is one, one unit at a time; two lanes keep
+		// the next unit ready (spec 0024).
+		if (unit.template.id === 'sw' && this.device?.backend === 'webgpu') return 2;
 		if (CPU_EVERYWHERE.has(unit.template.id)) return cpuThreads();
 		const cpu = this.device?.backend === 'wasm' && ONE_THREAD.has(unit.template.id);
 		return cpu ? cpuThreads() : 1;
