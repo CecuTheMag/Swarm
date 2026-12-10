@@ -5,7 +5,9 @@
 import { kernelsWasmUrl } from '#lib/templates.ts';
 import { loadNnReference, type NnReference } from '#lib/nn.ts';
 import { solveTimetable, type TtExports } from '#lib/tt.ts';
+import { loadDatabase, searchDatabase, type SwExports } from '#lib/sw.ts';
 import type { NnUnitParams } from '#lib/protocol/NnUnitParams.ts';
+import type { SwHit } from '#lib/protocol/SwHit.ts';
 
 export type CpuTask =
 	| { template: 'pi'; seed: number; unit_index: number; start: number; end: number }
@@ -24,16 +26,27 @@ export type CpuTask =
 			row_end: number;
 	  }
 	| ({ template: 'nn' } & NnUnitParams)
-	| { template: 'tt'; school: Uint8Array; seed: number; index: number; iterations: number };
+	| { template: 'tt'; school: Uint8Array; seed: number; index: number; iterations: number }
+	| {
+			template: 'sw';
+			database: string;
+			fasta: Uint8Array;
+			alphabet: string;
+			query: string;
+			first: number;
+			last: number;
+			top: number;
+	  };
 
 export type CpuResult =
 	| { ok: true; inside: number }
 	| { ok: true; rgb: Float32Array }
 	| { ok: true; correct: number; curve: number[]; weights: Uint32Array }
 	| { ok: true; slots: Uint8Array; cost: number }
+	| { ok: true; hits: SwHit[] }
 	| { ok: false; error: string };
 
-interface KernelExports extends TtExports {
+interface KernelExports extends TtExports, SwExports {
 	memory: WebAssembly.Memory;
 	pi_count_inside_range(seed: number, unitIndex: number, start: number, end: number): number;
 	pt_render_rows(...args: number[]): number;
@@ -46,6 +59,8 @@ const kernels: Promise<KernelExports> = fetch(kernelsWasmUrl)
 
 // The network's reference keeps its dataset between units; loaded on first use.
 let nn: Promise<NnReference> | undefined;
+// The alignment database this thread's module holds, by hash and alphabet.
+let swLoaded: string | undefined;
 
 self.onmessage = async (event: MessageEvent<CpuTask>) => {
 	const t = event.data;
@@ -59,6 +74,17 @@ self.onmessage = async (event: MessageEvent<CpuTask>) => {
 			return;
 		}
 		const k = await kernels;
+		if (t.template === 'sw') {
+			const key = `${t.database}/${t.alphabet}`;
+			if (swLoaded !== key) {
+				swLoaded = undefined;
+				loadDatabase(k, t.fasta, t.alphabet);
+				swLoaded = key;
+			}
+			const hits = searchDatabase(k, t.query, t.first, t.last, t.top);
+			self.postMessage({ ok: true, hits } satisfies CpuResult);
+			return;
+		}
 		if (t.template === 'tt') {
 			const { slots, cost } = solveTimetable(k, t.school, t.seed, t.index, t.iterations);
 			self.postMessage({ ok: true, slots, cost } satisfies CpuResult, [slots.buffer]);

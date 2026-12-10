@@ -339,3 +339,99 @@ pub extern "C" fn tt_score() -> i32 {
 pub extern "C" fn tt_out() -> *const u8 {
     TT_OUT.with_borrow(|out| out.as_ptr())
 }
+
+thread_local! {
+    /// Sequence alignment (spec 0024): the FASTA text of the database as written by
+    /// JavaScript, then its sequences as letter codes, kept between units.
+    static SW_TEXT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SW_DB: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SW_ALPHABET: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
+    static SW_QUERY: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The last search's hits: target, score, query end, target end, four `u32` each.
+    static SW_HITS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn sw_alphabet(code: u32) -> Option<kernels::sw::Alphabet> {
+    match code {
+        0 => Some(kernels::sw::Alphabet::Dna),
+        1 => Some(kernels::sw::Alphabet::Protein),
+        _ => None,
+    }
+}
+
+/// Room for a database of `len` bytes of FASTA; JavaScript writes it there before
+/// [`sw_load`].
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_database(len: u32) -> *mut u8 {
+    SW_TEXT.with_borrow_mut(|text| {
+        text.clear();
+        text.resize(len as usize, 0);
+        text.as_mut_ptr()
+    })
+}
+
+/// Reads the database written at [`sw_database`] for alphabet 0 (DNA) or 1 (protein)
+/// and keeps its sequences; the text is dropped. Returns the number of sequences, or −1
+/// if it is not FASTA.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_load(alphabet: u32) -> i32 {
+    let Some(a) = sw_alphabet(alphabet) else {
+        return -1;
+    };
+    let text = SW_TEXT.with_borrow_mut(std::mem::take);
+    let Ok(records) = kernels::sw::parse_fasta(&text) else {
+        return -1;
+    };
+    SW_ALPHABET.set(alphabet);
+    SW_DB.with_borrow_mut(|db| {
+        *db = records.iter().map(|r| a.encode(&r.sequence)).collect();
+        db.len() as i32
+    })
+}
+
+/// Room for a query of `len` letters; JavaScript writes it there before [`sw_search`].
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_query(len: u32) -> *mut u8 {
+    SW_QUERY.with_borrow_mut(|q| {
+        q.clear();
+        q.resize(len as usize, 0);
+        q.as_mut_ptr()
+    })
+}
+
+/// One unit: the query against sequences `first..last` of the loaded database, the best
+/// `top` hits kept. Returns how many, read at [`sw_hits`], or −1 if the range is outside
+/// the database or none is loaded.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_search(first: u32, last: u32, top: u32) -> i32 {
+    let Some(a) = sw_alphabet(SW_ALPHABET.get()) else {
+        return -1;
+    };
+    let query = SW_QUERY.with_borrow(|q| a.encode(q));
+    let hits = SW_DB.with_borrow(|db| {
+        let range = db.get(first as usize..last as usize)?;
+        let targets: Vec<&[u8]> = range.iter().map(Vec::as_slice).collect();
+        Some(kernels::sw::search(a, &query, first, &targets, top as usize))
+    });
+    let Some(hits) = hits else {
+        return -1;
+    };
+    SW_HITS.with_borrow_mut(|out| {
+        out.clear();
+        for h in &hits {
+            out.extend([h.target, h.score as u32, h.query_end, h.target_end]);
+        }
+        hits.len() as i32
+    })
+}
+
+/// The last search's hits; valid until the next search.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sw_hits() -> *const u32 {
+    SW_HITS.with_borrow(|out| out.as_ptr())
+}

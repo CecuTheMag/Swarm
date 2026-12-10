@@ -18,10 +18,18 @@ import { runCpuPi } from '#lib/cpu/pi.ts';
 import { renderCpuPt } from '#lib/cpu/pt.ts';
 import { trainCpuNn } from '#lib/cpu/nn.ts';
 import { solveCpuTt } from '#lib/cpu/tt.ts';
+import { searchCpuSw } from '#lib/cpu/sw.ts';
 import { encodeRgb } from '#lib/pt.ts';
 import { fromBase64, toBase64 } from '#lib/bytes.ts';
 import { ProgramRunner } from '#lib/program/runner.ts';
-import { aiCatalogText, nnShader, piShader, ptShader, ttVectorsText } from '#lib/templates.ts';
+import {
+	aiCatalogText,
+	nnShader,
+	piShader,
+	ptShader,
+	swVectorsText,
+	ttVectorsText
+} from '#lib/templates.ts';
 import { createAiRunner, type AiRunner } from '#lib/ai/runner.ts';
 import { UnfitError } from '#lib/ai/check.ts';
 import type { ComputeRequest, ComputeResponse } from './compute-messages.ts';
@@ -34,6 +42,7 @@ import type { NnUnitParams } from '#lib/protocol/NnUnitParams.ts';
 import type { ProgramUnitParams } from '#lib/protocol/ProgramUnitParams.ts';
 import type { TemplateRef } from '#lib/protocol/TemplateRef.ts';
 import type { TtUnitParams } from '#lib/protocol/TtUnitParams.ts';
+import type { SwUnitParams } from '#lib/protocol/SwUnitParams.ts';
 import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 import type { AiUnitParams } from '#lib/protocol/AiUnitParams.ts';
 
@@ -53,7 +62,7 @@ const programs = new ProgramRunner();
 const post = (msg: ComputeResponse) => self.postMessage(msg);
 
 type Run = (params: JsonValue, signal: AbortSignal) => Promise<JsonValue>;
-type Hashes = { pi: string; pt: string; nn: string; tt: string; ai: string };
+type Hashes = { pi: string; pt: string; nn: string; tt: string; sw: string; ai: string };
 
 /** Sets up the kernels on the GPU, or on the CPU if there is none or `backend` asks for it. */
 async function init(backend?: Backend): Promise<DeviceInfo> {
@@ -62,6 +71,7 @@ async function init(backend?: Backend): Promise<DeviceInfo> {
 		pt: await sha256Hex(ptShader),
 		nn: await sha256Hex(nnShader),
 		tt: await sha256Hex(ttVectorsText),
+		sw: await sha256Hex(swVectorsText),
 		ai: await sha256Hex(aiCatalogText)
 	};
 	if (backend !== 'wasm') {
@@ -91,6 +101,11 @@ function register(
 		const threads = (pool ??= cpuForTimetables ??= createCpuPool(cpuThreads()));
 		return { ...(await solveCpuTt(threads, params as TtUnitParams, signal)) };
 	};
+	// Sequence alignment runs on the CPU threads too (spec 0024; a GPU kernel is phase 2).
+	const sw: Run = async (params, signal) => {
+		const threads = (pool ??= cpuForTimetables ??= createCpuPool(cpuThreads()));
+		return { ...(await searchCpuSw(threads, params as SwUnitParams, signal)) };
+	};
 	// Language models (spec 0017) on the GPU when there is one; the runtime and the model
 	// load with the first such unit.
 	let ai: AiRunner | undefined;
@@ -103,6 +118,7 @@ function register(
 		['pt@1', { sha256: hashes.pt, run: pt }],
 		['nn@1', { sha256: hashes.nn, run: nn }],
 		['tt@1', { sha256: hashes.tt, run: tt }],
+		['sw@1', { sha256: hashes.sw, run: sw }],
 		['ai@1', { sha256: hashes.ai, run: runAi }]
 	]);
 }

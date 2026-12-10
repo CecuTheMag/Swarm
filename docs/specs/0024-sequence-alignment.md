@@ -1,6 +1,6 @@
 # 0024 — Sequence alignment
 
-Status: phase 1 in progress (10 December 2026)
+Status: phase 1 built (10 December 2026); the GPU kernel (phase 2) is next
 
 ## Problem
 

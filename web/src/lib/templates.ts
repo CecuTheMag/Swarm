@@ -9,6 +9,9 @@ export { default as nnVectors } from '../../../templates/nn/vectors.json';
 // The timetable solver is Rust compiled to WebAssembly; its vectors pin its behaviour,
 // and their hash is the template's (spec 0013).
 export { default as ttVectorsText } from '../../../templates/tt/vectors.json?raw';
+// Sequence alignment is Rust compiled to WebAssembly too; its known answers (from
+// Biopython) pin it (spec 0024).
+export { default as swVectorsText } from '../../../templates/sw/vectors.json?raw';
 // `mnist` packed at 14 × 14 (scripts/pack_mnist.py); devices download it once, cached.
 export { default as mnistUrl } from '../../../templates/nn/mnist14.bin?url';
 // The model catalog of language-model units (spec 0017): its hash is the template's, and

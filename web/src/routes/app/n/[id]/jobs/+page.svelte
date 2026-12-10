@@ -17,6 +17,8 @@
 	import type { ProgramSummary } from '#lib/protocol/ProgramSummary.ts';
 	import type { TtResult } from '#lib/protocol/TtResult.ts';
 	import type { TtSchool } from '#lib/protocol/TtSchool.ts';
+	import type { SwResult } from '#lib/protocol/SwResult.ts';
+	import { parseQueries } from '#lib/sw.ts';
 	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
 	import { aiCatalogText } from '#lib/templates.ts';
@@ -37,7 +39,7 @@
 	const jobs = $derived(live ? sortedJobs(live.state) : []);
 
 	// What to compute, in plain terms; the technical fields stay one click away.
-	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'ai'>('pt');
+	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'ai'>('pt');
 	let quality = $state<'fast' | 'normal' | 'high'>('normal');
 	const QUALITY = {
 		fast: { width: 960, height: 540, spp: 64, passes: 4 },
@@ -210,6 +212,31 @@
 		};
 	}
 
+	// A sequence search (spec 0024): queries against a database, every pair aligned.
+	let swAlphabet = $state<'protein' | 'dna'>('protein');
+	let swSource = $state<'text' | 'file'>('text');
+	let swText = $state('');
+	let swQueryFile = $state<File | null>(null);
+	let swDatabase = $state<File | null>(null);
+	let swTop = $state(10);
+	// The beginning of human haemoglobin's alpha chain, as an example of the format.
+	const swExample = '>моят белтък\nMVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHF';
+
+	/** The body of a sequence search, from the form. */
+	async function alignmentJob() {
+		const queries = parseQueries(
+			swSource === 'text' ? swText : ((await swQueryFile?.text()) ?? '')
+		);
+		if (queries.length === 0) throw new Error('Въведете поне една последователност за търсене.');
+		if (!swDatabase) throw new Error('Изберете файл с базата (FASTA).');
+		if (swDatabase.size > 16 * 1024 * 1024) throw new Error('Базата е по-голяма от 16 MB.');
+		return {
+			template: 'sw',
+			params: { alphabet: swAlphabet, queries, database: await swDatabase.text(), top: swTop },
+			...(network.view?.public ? {} : { quorum })
+		};
+	}
+
 	// Questions for a language model (spec 0017): every capable device runs the whole
 	// model and answers some of them. Test models are listed only when the address asks.
 	const aiModels = $derived(
@@ -263,24 +290,26 @@
 							? await aiJob()
 							: template === 'tt'
 								? await timetableJob()
-								: template === 'pi'
-									? { template, params: { units, samples_per_unit: samples, seed }, ...checked }
-									: template === 'nn'
-										? {
-												template,
-												params: {
-													dataset,
-													steps: nnSteps,
-													hidden: list(nnHidden),
-													layers: list(nnLayers),
-													learning_rate: list(nnLr),
-													batch: list(nnBatch),
-													seeds: nnSeeds,
-													seed
-												},
-												...checked
-											}
-										: { template, params: { width, height, tile, spp, passes, seed }, ...checked }
+								: template === 'sw'
+									? await alignmentJob()
+									: template === 'pi'
+										? { template, params: { units, samples_per_unit: samples, seed }, ...checked }
+										: template === 'nn'
+											? {
+													template,
+													params: {
+														dataset,
+														steps: nnSteps,
+														hidden: list(nnHidden),
+														layers: list(nnLayers),
+														learning_rate: list(nnLr),
+														batch: list(nnBatch),
+														seeds: nnSeeds,
+														seed
+													},
+													...checked
+												}
+											: { template, params: { width, height, tile, spp, passes, seed }, ...checked }
 			});
 		} catch (e) {
 			error = failureText(e);
@@ -322,6 +351,7 @@
 		nn: 'Невронна мрежа',
 		pi: 'Числото π',
 		tt: 'Разписание',
+		sw: 'Последователности',
 		ai: 'Текст с ИИ'
 	};
 	const kindIcon = {
@@ -330,9 +360,11 @@
 		pi: 'atom',
 		program: 'code',
 		tt: 'school',
+		sw: 'dna',
 		ai: 'chip'
 	} as const;
 	const ttResult = (r: unknown) => r as TtResult;
+	const swResult = (r: unknown) => r as SwResult;
 	/** A program job shows its program's name. */
 	const jobName = (job: JobSummary) =>
 		job.template === 'program'
@@ -379,6 +411,14 @@
 					data-testid="kind-tt"
 				>
 					<Icon name="school" size={16} /> Разписание
+				</button>
+				<button
+					type="button"
+					aria-pressed={template === 'sw'}
+					onclick={() => (template = 'sw')}
+					data-testid="kind-sw"
+				>
+					<Icon name="dna" size={16} /> Последователности
 				</button>
 				{#if flags.on('ai_jobs')}
 					<button
@@ -568,6 +608,86 @@
 						</label>
 					{/if}
 				</div>
+			{:else if template === 'sw'}
+				<p class="muted">
+					Търси в база от известни гени или белтъци тези, които най-много приличат на вашите, и
+					показва как се подреждат една спрямо друга (точният алгоритъм на Смит и Уотърман). Всяко
+					устройство сравнява част от базата; две устройства проверяват всяка част, а сървърът
+					пресмята наново най-доброто съвпадение.
+				</p>
+				<div class="segmented stack-sm" role="group" aria-label="Вид последователности">
+					<button
+						type="button"
+						aria-pressed={swAlphabet === 'protein'}
+						onclick={() => (swAlphabet = 'protein')}
+						data-testid="sw-protein"
+					>
+						Белтъци
+					</button>
+					<button
+						type="button"
+						aria-pressed={swAlphabet === 'dna'}
+						onclick={() => (swAlphabet = 'dna')}
+						data-testid="sw-dna"
+					>
+						ДНК
+					</button>
+				</div>
+				<div class="segmented stack-sm" role="group" aria-label="Какво се търси">
+					<button
+						type="button"
+						aria-pressed={swSource === 'text'}
+						onclick={() => (swSource = 'text')}
+					>
+						Въвеждане
+					</button>
+					<button
+						type="button"
+						aria-pressed={swSource === 'file'}
+						onclick={() => (swSource = 'file')}
+					>
+						От файл
+					</button>
+				</div>
+				{#if swSource === 'text'}
+					<label>
+						Какво да се търси (FASTA: ред „>име“, после буквите; до 100 последователности)
+						<textarea
+							rows="5"
+							bind:value={swText}
+							spellcheck="false"
+							class="mono"
+							data-testid="sw-queries"
+							placeholder={swExample}></textarea>
+					</label>
+				{:else}
+					<label>
+						Файл с последователностите за търсене (FASTA)
+						<input
+							type="file"
+							accept=".fasta,.fa,.faa,.fna,.txt"
+							onchange={(e) => (swQueryFile = e.currentTarget.files?.[0] ?? null)}
+						/>
+					</label>
+				{/if}
+				<label>
+					База, в която се търси (FASTA, до 16 MB)
+					<input
+						type="file"
+						accept=".fasta,.fa,.faa,.fna,.txt"
+						required
+						data-testid="sw-database"
+						onchange={(e) => (swDatabase = e.currentTarget.files?.[0] ?? null)}
+					/>
+				</label>
+				<label>
+					Попадения за всяка
+					<select bind:value={swTop}>
+						{#each [5, 10, 20, 50] as n (n)}
+							<option value={n}>{n}</option>
+						{/each}
+					</select>
+				</label>
 			{:else if template === 'ai'}
 				<p class="muted">
 					Езиков модел отговаря на много въпроси наведнъж. Всеки компютър с видеокарта пуска целия
@@ -860,6 +980,18 @@
 									{ttResult(job.result).cost.hard === 0 ? 'валидно' : 'с нарушения'} · оценка {ttResult(
 										job.result
 									).cost.total}
+								</span>
+							{/if}
+						{:else if job.template === 'sw'}
+							<a
+								href={resolve('/app/n/[id]/jobs/[job]/alignment', { id, job: job.id })}
+								data-testid="alignment-link"
+							>
+								Попадения
+							</a>
+							{#if job.result && swResult(job.result).queries[0]?.hits[0]}
+								<span class="muted">
+									най-близо: {swResult(job.result).queries[0].hits[0].name}
 								</span>
 							{/if}
 						{:else if job.template === 'ai'}

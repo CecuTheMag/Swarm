@@ -398,6 +398,33 @@ against the coordinator's `server_config` (release, 2,000 handshakes each, two r
 X25519MLKEM768 836 and 792 µs, X25519 773 and 760 µs per handshake including the TCP
 connection, so the post-quantum share costs about 30–60 µs once per connection.
 
+## Sequence alignment (spec 0024)
+
+**2026-12-10, dev laptop** (Apple M1 Max, 10 cores). Kernel alone, release build, one
+core, a 500-letter query against 400 sequences of 1,000: **304 M cells/s** (protein),
+**316 M cells/s** (DNA).
+
+**A real search on the swarm** (`scripts/sw-dataset.sh`, UniProt, CC BY 4.0): 10
+*Bacillus subtilis* housekeeping proteins (6,071 letters: GAPDH, RecA, SecA, RpoB, GyrB,
+DnaK, GroEL, EF-Tu, EF-G, ATP synthase β) against the whole *E. coli* K-12 proteome
+(4,403 proteins, 1,354,442 letters): 8.2·10⁹ cells in 47 units. Computed by Chromium
+(WebAssembly on its CPU threads, 9 threads) and `swarm-agent` (native, 10 threads) on
+this laptop together, against the development coordinator:
+
+- Every query's best hit is its *E. coli* counterpart (G3P1→GapA 979, RecA→RecA 1071,
+  SecA→SecA 2169, RpoB→RpoB 2848, GyrB→GyrB 1798, DnaK→DnaK 1746, GroEL→GroEL 1687,
+  EF-Tu→EF-Tu 1618 — tied with the second, identical EF-Tu gene, as it should — EF-G→EF-G
+  2144, AtpD→AtpD 1524). GAPDH's alignment: 56 % identical, 74 % similar, 3 gaps over
+  333 columns.
+- With one result per unit, the job finished **11 s** after the agent joined (the
+  browser had started first): 33 units by the browser, 14 by the agent, every one's best
+  hit re-scored by the coordinator.
+- With two devices per unit (`SWARM_REDUNDANCY=2`): the agent, now trusted, computed all
+  47; the 7 spot-checked units were computed by the browser as well and **agreed
+  exactly** (no disagreement recorded): WebAssembly and native give the same bits.
+- Mean time per unit: 0.65–0.87 s native, 0.69 s in the browser (units of about
+  1.7·10⁸ cells, so roughly 200–260 M cells/s per thread either way).
+
 ## Native agent beyond 8 cores (spec 0022)
 
 **2026-12-10, dev laptop** (Apple M1 Max: 8 performance and 2 efficiency cores, on

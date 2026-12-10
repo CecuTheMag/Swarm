@@ -81,8 +81,8 @@ const MAX_HELD = 8;
 // per thread at once. The others use every thread, one unit at a time.
 const ONE_THREAD = new Set(['nn']);
 // Templates that run on the CPU on every device, one unit per thread: a network's own
-// programs (spec 0012) and timetables (spec 0013).
-const CPU_EVERYWHERE = new Set(['program', 'tt']);
+// programs (spec 0012), timetables (spec 0013) and sequence alignment (spec 0024).
+const CPU_EVERYWHERE = new Set(['program', 'tt', 'sw']);
 
 type Assignment = Extract<CoordinatorMessage, { type: 'assign' }>;
 
