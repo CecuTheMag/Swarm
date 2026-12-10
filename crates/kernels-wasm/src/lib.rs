@@ -415,7 +415,13 @@ pub extern "C" fn sw_search(first: u32, last: u32, top: u32) -> i32 {
     let hits = SW_DB.with_borrow(|db| {
         let range = db.get(first as usize..last as usize)?;
         let targets: Vec<&[u8]> = range.iter().map(Vec::as_slice).collect();
-        Some(kernels::sw::search(a, &query, first, &targets, top as usize))
+        Some(kernels::sw::search(
+            a,
+            &query,
+            first,
+            &targets,
+            top as usize,
+        ))
     });
     let Some(hits) = hits else {
         return -1;

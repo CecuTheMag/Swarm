@@ -24,6 +24,9 @@ pub struct Rules {
     pub battery_min: f32,
     /// Compute on a metered connection too (for a network the system flags wrongly).
     pub ignore_metered: bool,
+    /// Compute while a program keeps the screen on, too: for a computer whose screen is
+    /// kept awake all the time on purpose (GNOME's Caffeine, macOS's Amphetamine).
+    pub ignore_screen: bool,
 }
 
 impl Default for Rules {
@@ -32,6 +35,7 @@ impl Default for Rules {
             when: When::Idle(Duration::from_secs(5 * 60)),
             battery_min: 0.30,
             ignore_metered: false,
+            ignore_screen: false,
         }
     }
 }
@@ -93,7 +97,7 @@ pub fn hold(rules: &Rules, now: &Readings) -> Option<Hold> {
     }
     // Even with `--when always`: nobody touches the keyboard during a film, and a unit on
     // the GPU would make it stutter.
-    if now.screen_in_use == Some(true) {
+    if now.screen_in_use == Some(true) && !rules.ignore_screen {
         return Some(Hold::ScreenInUse);
     }
     if now.metered == Some(true) && !rules.ignore_metered {
@@ -121,6 +125,7 @@ mod tests {
             when: When::Idle(5 * MIN),
             battery_min: 0.3,
             ignore_metered: false,
+            ignore_screen: false,
         }
     }
 
@@ -198,6 +203,12 @@ mod tests {
             ..always
         };
         assert_eq!(hold(&ignoring, &metered), None);
+        // A screen kept awake on purpose, with the owner's leave.
+        let screen_ignored = Rules {
+            ignore_screen: true,
+            ..ignoring
+        };
+        assert_eq!(hold(&screen_ignored, &busy), None);
         // Unknown is not a reason to hold.
         let unknown = Readings {
             idle: Some(60 * MIN),

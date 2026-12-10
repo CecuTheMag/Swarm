@@ -50,6 +50,7 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--no-tray` | | No tray icon. |
 | `--no-updates` | | Do not update itself. |
 | `--ignore-metered` | | Compute on a metered connection too. |
+| `--ignore-screen` | | Compute while a program keeps the screen on too: for a computer kept awake on purpose (Caffeine, Amphetamine). |
 
 Install again with other options to change them.
 
@@ -57,7 +58,9 @@ Install again with other options to change them.
 
 Besides the rules above, it waits while a program keeps the screen on or runs full
 screen (a film, a game, a presentation, a call), even with `--when always`, and on a
-metered connection (a phone's hotspot, mobile data), unless `--ignore-metered`.
+metered connection (a phone's hotspot, mobile data), unless `--ignore-metered`. A
+program that keeps the screen awake all the time on purpose (GNOME's Caffeine, macOS's
+Amphetamine) counts too, so the agent would never compute: `--ignore-screen` is for that.
 
 A hexagon in the menu bar (macOS) or the notification area (Windows, Linux desktops)
 shows the agent: filled while it computes, an outline while it waits, faint if the agent

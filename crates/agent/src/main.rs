@@ -105,6 +105,10 @@ struct RunArgs {
     /// network the system flags as metered by mistake.
     #[arg(long)]
     ignore_metered: bool,
+    /// Compute while a program keeps the screen on, too: for a computer whose screen is
+    /// kept awake on purpose all the time (GNOME's Caffeine, macOS's Amphetamine).
+    #[arg(long)]
+    ignore_screen: bool,
     /// Do not update this agent (it takes signed updates from the coordinator otherwise,
     /// when it runs as the installed copy).
     #[arg(long)]
@@ -154,6 +158,9 @@ impl RunArgs {
         if self.ignore_metered {
             a.push("--ignore-metered".into());
         }
+        if self.ignore_screen {
+            a.push("--ignore-screen".into());
+        }
         if self.update_every != update::EVERY.as_secs() {
             a.extend(["--update-every".into(), self.update_every.to_string()]);
         }
@@ -174,6 +181,7 @@ impl RunArgs {
             },
             battery_min: self.battery_min as f32 / 100.0,
             ignore_metered: self.ignore_metered,
+            ignore_screen: self.ignore_screen,
         }
     }
 }
