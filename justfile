@@ -54,10 +54,13 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
     @test -n "{{server}}" || { echo "usage: just deploy user@host (or set SWARM_SERVER)"; exit 1; }
     # Only files that exist (--cached also lists deleted ones), with flags both GNU tar
     # and macOS bsdtar take; COPYFILE_DISABLE keeps macOS ._* metadata files out.
+    # The server unpacks with fresh times (-m): the image builds keep cargo's target in a
+    # cache, and a file whose time from this machine is older than that cache's build
+    # would count as unchanged, so a stale crate would ship.
     git ls-files -z --cached --others --exclude-standard \
       | xargs -0 sh -c 'for f; do if [ -e "$f" ] || [ -L "$f" ]; then printf "%s\0" "$f"; fi; done' sh \
       | COPYFILE_DISABLE=1 tar --null --no-xattrs -T - -cf - \
-      | ssh {{server}} 'rm -rf ~/swarm && mkdir -p ~/swarm && tar -xf - -C ~/swarm'
+      | ssh {{server}} 'rm -rf ~/swarm && mkdir -p ~/swarm && tar -xmf - -C ~/swarm'
     ssh {{server}} 'test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)'
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans'
