@@ -178,7 +178,8 @@ pub struct Options {
     /// The share of time to compute, in percent (spec 0007): after a unit that took `t`,
     /// its slot rests `t × (100 − p) / p`. The network's `max_power` lowers it further.
     /// None computes without rest and ignores the network's cap (simulated devices).
-    pub power: Option<u32>,
+    /// Shared so the owner can change it while the worker runs (the agent's tray).
+    pub power: Option<Arc<AtomicU32>>,
     /// Open the TCP connection here instead of resolving the URL's host. TLS still
     /// uses the host name.
     pub connect_to: Option<SocketAddr>,
@@ -682,7 +683,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 sent.insert(lease_id, Instant::now());
                 send(&mut ws, &mut stats, msg).await?;
                 owed += 1;
-                if let Some(own) = opts.power {
+                if let Some(own) = &opts.power {
+                    let own = own.load(Ordering::Relaxed);
                     let rest = rest_after(elapsed, own.min(network_power));
                     if !rest.is_zero() {
                         resting.spawn(tokio::time::sleep(rest));

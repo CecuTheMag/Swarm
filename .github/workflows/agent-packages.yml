@@ -33,13 +33,15 @@ jobs:
           sudo apt-get install -y ./dist/swarm-agent_*.deb
           swarm-agent --version
           swarm-agent info
+          swarm-tray --version
           dpkg -L swarm-agent
           sudo apt-get remove -y swarm-agent
           test ! -e /usr/bin/swarm-agent
+          test ! -e /usr/bin/swarm-tray
       - name: The .rpm installs and runs
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -c \
-            'dnf install -y /dist/swarm-agent-*.rpm && swarm-agent --version && rpm -ql swarm-agent'
+            'dnf install -y /dist/swarm-agent-*.rpm && swarm-agent --version && swarm-tray --version && rpm -ql swarm-agent'
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ runner.arch }}
@@ -64,8 +66,10 @@ jobs:
           ! pkgutil --payload-files dist/swarm-agent-*.pkg | grep -q '/\._'
           sudo installer -pkg dist/swarm-agent-*.pkg -target /
           lipo -archs /usr/local/bin/swarm-agent | grep -q "x86_64 arm64"
+          lipo -archs /usr/local/bin/swarm-tray | grep -q "x86_64 arm64"
           swarm-agent --version
           swarm-agent info
+          swarm-tray --version
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -89,6 +93,8 @@ jobs:
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "install: $($p.ExitCode)" }
           $exe = "$env:LOCALAPPDATA\Programs\Swarm Agent\swarm-agent.exe"
           if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          $tray = "$env:LOCALAPPDATA\Programs\Swarm Agent\swarm-tray.exe"
+          if (-not (Test-Path $tray)) { throw "no tray at $tray" }
           & $exe --version
           $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
           if ($userPath -notlike '*Swarm Agent*') { throw "not on the user's PATH: $userPath" }
@@ -101,11 +107,16 @@ jobs:
           if (Test-Path "$state\bin") { throw 'copied the executable' }
           schtasks /Query /TN "Swarm agent" | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'no scheduled task' }
+          schtasks /Query /TN "Swarm agent tray" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'no scheduled task for the tray' }
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /l*v remove.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content remove.log -Tail 40; throw "remove: $($p.ExitCode)" }
           if (Test-Path $exe) { throw 'executable left behind' }
           schtasks /Query /TN "Swarm agent" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { throw 'scheduled task left behind' }
+          schtasks /Query /TN "Swarm agent tray" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "the tray's scheduled task left behind" }
+          if (Test-Path $tray) { throw 'tray left behind' }
           if (Test-Path $state) { throw 'state left behind' }
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4

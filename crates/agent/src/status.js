@@ -34,8 +34,10 @@ async function refresh() {
 	$('completed').textContent = s.completed;
 	$('accepted').textContent = s.accepted;
 	$('computing').textContent = s.computing;
-	const cap = s.network_power && s.network_power < s.setup.power ? ` (мрежата: ${s.network_power} %)` : '';
-	$('power').textContent = `${s.setup.power} %${cap}`;
+	const cap = s.network_power && s.network_power < s.power ? ` (мрежата: ${s.network_power} %)` : '';
+	$('power').textContent = `${s.power} %${cap}`;
+	for (const b of document.querySelectorAll('[data-power]'))
+		b.classList.toggle('on', Number(b.dataset.power) === s.power);
 	$('when').textContent = s.setup.when;
 	$('threads').textContent = s.setup.threads;
 	$('gpu').textContent = s.setup.gpu
@@ -59,6 +61,17 @@ $('toggle').addEventListener('click', async (e) => {
 	});
 	refresh();
 });
+
+for (const b of document.querySelectorAll('[data-power]')) {
+	b.addEventListener('click', async () => {
+		await fetch('/power', {
+			method: 'POST',
+			headers: { 'x-swarm-agent': '1', 'content-type': 'application/json' },
+			body: JSON.stringify({ power: Number(b.dataset.power) })
+		});
+		refresh();
+	});
+}
 
 refresh();
 setInterval(refresh, 2000);

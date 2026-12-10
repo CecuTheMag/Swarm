@@ -57,6 +57,7 @@ depends = "$auto"
 recommends = "libvulkan1, mesa-vulkan-drivers"
 assets = [
     ["target/release/swarm-agent", "usr/bin/", "755"],
+    ["target/release/swarm-tray", "usr/bin/", "755"],
     ["../../docs/agent.md", "usr/share/doc/swarm-agent/README.md", "644"],
 ]
 
@@ -65,6 +66,7 @@ name = "swarm-agent"
 summary = "Lends this computer to a Swarm network"
 assets = [
     { source = "target/release/swarm-agent", dest = "/usr/bin/swarm-agent", mode = "755" },
+    { source = "target/release/swarm-tray", dest = "/usr/bin/swarm-tray", mode = "755" },
     { source = "../../docs/agent.md", dest = "/usr/share/doc/swarm-agent/README.md", mode = "644", doc = true },
     { source = "../../LICENSE", dest = "/usr/share/licenses/swarm-agent/LICENSE", mode = "644", doc = true },
 ]

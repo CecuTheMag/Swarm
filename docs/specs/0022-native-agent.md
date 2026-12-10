@@ -72,7 +72,9 @@ mostly an extraction, not a rewrite.
 
 **Phase B: tray and window.** A tray icon with pause, power and "which network" on top of
 the same core. The UI toolkit is decided when phase A is green: Tauri 2 reusing the
-existing Svelte pages is the default, because the worker page already exists.
+existing Svelte pages is the default, because the worker page already exists. (Decided
+on 10 December: a small tray program over the status page instead; the window is the
+status page itself. Why: below, under "10 December".)
 
 **Resource rules, always on.**
 
@@ -325,7 +327,8 @@ as the Mac was), and an empty state outside the opening hours.
 - Not signed: SmartScreen and Gatekeeper ask once (docs/agent.md says how).
   **(owner)** Code-signing and notarisation accounts.
 - AppImage moves to step 6: it bundles desktop applications, and the tray is the first
-  one; the tarball serves the headless agent on any Linux meanwhile. WiX stays at 5,
+  one; the tarball serves the headless agent on any Linux meanwhile. (Step 6 found it
+  unnecessary: see "10 December".) WiX stays at 5,
   the last version without the maintenance-fee licence of WiX 6 and later.
 
 Checked here: the macOS universal package built on this Mac (both halves run, the Intel
@@ -333,7 +336,42 @@ one under Rosetta, the GPU found by both); the Linux packages built for aarch64 
 container, the `.deb` installed and run on Debian and the `.rpm` installed, run and
 removed on Fedora. The workflow's run on the three systems is in its log.
 
-Next: the tray (step 6). The two-week measurement on a real lab **(owner)**: install
+**10 December: tray icon** (step 6).
+
+- `swarm-tray` (crates/tray) is a program of its own, next to `swarm-agent` in every
+  package. It shows a hexagon in the menu bar or the notification area (filled while it
+  computes, an outline while it waits, faint when the agent does not answer), a line
+  saying what the agent does, **Пауза / Продължи**, **Мощност** 25/50/75/100 %, a link to
+  the status page, and **Затвори иконата**. It talks only to the agent's status page on
+  `127.0.0.1` (the same endpoints and header as the page's buttons), so it has no rights
+  the page lacks, and the agent runs the same without it.
+- Power is now a setting of the running agent: the status page and the tray change it
+  at once (`POST /power`, 1-100, from this machine only), and it is kept across restarts
+  in the state directory; `--power` at install sets the starting value. The network's
+  cap still lowers it.
+- `swarm-agent install` starts the tray at log-in when it sits next to the agent and the
+  status page is on: a launchd agent limited to the graphical session (macOS; started
+  again after a crash, not after **Затвори иконата**), a second scheduled task at log-on
+  (Windows), an XDG autostart entry (Linux desktops). `--no-tray` leaves it out;
+  `uninstall` removes it with the service.
+- Why not Tauri: Tauri brings a web view (WebKitGTK on Linux, a hundred megabytes of
+  dependencies in a lab image) for a menu of six items, and the window it would show
+  already exists as the status page. The tray uses `tray-icon` (the library Tauri uses
+  underneath): on Linux through StatusNotifierItem over D-Bus in pure Rust, so the binary
+  links only libc, which also makes an AppImage unnecessary (the tarball runs on any
+  Linux, and so does the tray).
+
+Checked: unit tests of the menu's lines, the icon's three looks, the HTTP client (plain
+and chunked answers, against a real agent) and the log-in files (`plutil -lint` on macOS,
+`desktop-file-validate` on Linux); on this Mac, a real install: both launchd jobs
+running, the icon in the menu bar following the agent (outline while connecting, filled
+when connected, outline when paused), a killed tray started again by launchd, and
+`uninstall` removing both jobs, both files and the state; the menu's actions through the
+same endpoints the menu calls; Linux in a container (clippy, tests, `ldd`); the packages'
+installs and removals in the workflow. A Linux desktop and Windows on real screens: the
+home test.
+
+Next: the two-week measurement on a real lab **(owner)**: install
 with `--telemetry` on the lab's PCs, then compare the idle share with the timetable's
 "no class in the room" figure in `docs/measurements.md`. The lease limit per connection
 should grow with the cores a native agent declares.

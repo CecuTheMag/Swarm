@@ -20,7 +20,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 use worker_core::Progress;
@@ -52,18 +52,44 @@ pub struct Status {
     paused_here: AtomicBool,
     /// Its existence means paused here; kept across restarts.
     pause_file: PathBuf,
+    /// The share of time to compute, in percent, as the worker reads it before each rest:
+    /// `setup.power` until the owner changes it (the tray, the page), then that.
+    pub power: Arc<AtomicU32>,
+    /// Holds the owner's power, kept across restarts and over the install's option.
+    power_file: PathBuf,
 }
 
 impl Status {
     pub fn new(setup: Setup, progress: Arc<Progress>, state_dir: &std::path::Path) -> Self {
         let pause_file = state_dir.join("paused");
+        let power_file = power_file(state_dir);
+        let power = std::fs::read_to_string(&power_file)
+            .ok()
+            .and_then(|t| t.trim().parse::<u32>().ok())
+            .filter(|p| (1..=100).contains(p))
+            .unwrap_or(setup.power);
         Self {
             setup,
             progress,
             hold: Mutex::new(None),
             paused_here: AtomicBool::new(pause_file.exists()),
             pause_file,
+            power: Arc::new(AtomicU32::new(power)),
+            power_file,
         }
+    }
+
+    /// Changes the share of time to compute, from the next unit on; kept across restarts.
+    pub fn set_power(&self, power: u32) -> std::io::Result<()> {
+        if !(1..=100).contains(&power) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "power is 1-100",
+            ));
+        }
+        std::fs::write(&self.power_file, format!("{power}\n"))?;
+        self.power.store(power, Ordering::Relaxed);
+        Ok(())
     }
 
     pub fn paused_here(&self) -> bool {
@@ -95,6 +121,7 @@ impl Status {
             }),
             hold: self.hold.lock().ok().and_then(|h| *h),
             paused_here: self.paused_here(),
+            power: self.power.load(Ordering::Relaxed),
         }
     }
 }
@@ -110,6 +137,8 @@ struct Snapshot {
     control: Option<serde_json::Value>,
     hold: Option<Hold>,
     paused_here: bool,
+    /// The share of time to compute now, in percent.
+    power: u32,
 }
 
 #[derive(Clone)]
@@ -131,6 +160,7 @@ pub fn router(status: Arc<Status>, port: u16) -> Router {
         .route("/status", get(snapshot))
         .route("/pause", post(pause))
         .route("/resume", post(resume))
+        .route("/power", post(set_power))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
@@ -191,6 +221,39 @@ async fn script() -> impl IntoResponse {
 
 async fn snapshot(State(app): State<App>) -> impl IntoResponse {
     Json(app.status.snapshot())
+}
+
+#[derive(serde::Deserialize)]
+struct PowerBody {
+    power: u32,
+}
+
+/// Where the power set from the tray or the page is kept. `install` removes it: the
+/// `--power` given there is the new starting value.
+pub fn power_file(state_dir: &std::path::Path) -> PathBuf {
+    state_dir.join("power")
+}
+
+/// `POST /power {"power": 1-100}`, from this machine's tray or page only.
+async fn set_power(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(body): Json<PowerBody>,
+) -> StatusCode {
+    if !from_this_page(&headers) {
+        return StatusCode::FORBIDDEN;
+    }
+    match app.status.set_power(body.power) {
+        Ok(()) => {
+            tracing::info!(power = body.power, "power set on this computer");
+            StatusCode::NO_CONTENT
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+        Err(e) => {
+            tracing::warn!("keeping the power: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
 }
 
 async fn pause(State(app): State<App>, headers: HeaderMap) -> StatusCode {
@@ -317,6 +380,44 @@ mod tests {
             204
         );
         assert!(!status(&dir).paused_here());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn power_changes_from_this_machine_only_and_is_kept() {
+        let dir = std::env::temp_dir().join(format!("swarm-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = status(&dir);
+        assert_eq!(
+            s.power.load(Ordering::Relaxed),
+            75,
+            "the install's option first"
+        );
+        let app = router(s.clone(), 7710);
+        let power = |p: i64, header: bool| {
+            let mut b = Request::builder()
+                .method("POST")
+                .uri("/power")
+                .header(header::HOST, "127.0.0.1:7710")
+                .header(header::CONTENT_TYPE, "application/json");
+            if header {
+                b = b.header("x-swarm-agent", "1");
+            }
+            app.clone()
+                .oneshot(b.body(Body::from(format!(r#"{{"power":{p}}}"#))).unwrap())
+        };
+        assert_eq!(power(50, false).await.unwrap().status(), 403);
+        assert_eq!(power(0, true).await.unwrap().status(), 400);
+        assert_eq!(power(150, true).await.unwrap().status(), 400);
+        assert_eq!(s.power.load(Ordering::Relaxed), 75);
+        assert_eq!(power(25, true).await.unwrap().status(), 204);
+        assert_eq!(
+            s.power.load(Ordering::Relaxed),
+            25,
+            "the worker reads it at once"
+        );
+        // The owner's choice outlives a restart, over the install's 75.
+        assert_eq!(status(&dir).power.load(Ordering::Relaxed), 25);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -67,7 +67,7 @@ pub fn systemd_unit(bin: &Path, args: &[String], state: &Path) -> String {
     )
 }
 
-fn xml(s: &str) -> String {
+pub(crate) fn xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -125,7 +125,7 @@ pub fn launchd_plist(bin: &Path, args: &[String], state: &Path) -> String {
 }
 
 /// A Windows command line argument, quoted as `CommandLineToArgvW` reads it.
-fn windows_arg(arg: &str) -> String {
+pub(crate) fn windows_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
         return arg.to_owned();
     }
@@ -203,7 +203,7 @@ pub fn windows_task(bin: &Path, args: &[String], state: &Path) -> String {
 }
 
 /// Runs a command; its output becomes the error if it fails.
-fn run(program: &str, args: &[&str]) -> anyhow::Result<()> {
+pub(crate) fn run(program: &str, args: &[&str]) -> anyhow::Result<()> {
     let out = Command::new(program)
         .args(args)
         .output()
@@ -222,18 +222,23 @@ fn run(program: &str, args: &[&str]) -> anyhow::Result<()> {
 /// Copies this executable to `bin` (unless it already runs from there).
 fn copy_self(bin: &Path) -> anyhow::Result<()> {
     let me = std::env::current_exe().context("finding this program")?;
+    copy_to(&me, bin)
+}
+
+/// Copies `src` to `dst`, replacing it in one step (unless they are the same file).
+pub(crate) fn copy_to(me: &Path, bin: &Path) -> anyhow::Result<()> {
     if me.canonicalize().ok() == bin.canonicalize().ok() {
         return Ok(());
     }
     std::fs::create_dir_all(bin.parent().expect("bin has a parent"))?;
     // Replace rather than overwrite: a running copy keeps its old file.
     let tmp = bin.with_extension("new");
-    std::fs::copy(&me, &tmp).with_context(|| format!("copying to {}", tmp.display()))?;
+    std::fs::copy(me, &tmp).with_context(|| format!("copying to {}", tmp.display()))?;
     std::fs::rename(&tmp, bin).with_context(|| format!("installing {}", bin.display()))?;
     Ok(())
 }
 
-fn home() -> anyhow::Result<PathBuf> {
+pub(crate) fn home() -> anyhow::Result<PathBuf> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
@@ -259,7 +264,7 @@ fn plist_path() -> anyhow::Result<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn launchd_domain() -> anyhow::Result<String> {
+pub(crate) fn launchd_domain() -> anyhow::Result<String> {
     let out = Command::new("id")
         .arg("-u")
         .output()
@@ -273,8 +278,10 @@ fn launchd_domain() -> anyhow::Result<String> {
 #[cfg(windows)]
 const TASK_NAME: &str = "Swarm agent";
 
-/// Installs and starts the service; a second install replaces the first.
-pub fn install(state: &Path, args: &[String]) -> anyhow::Result<()> {
+/// Installs and starts the service, and the tray when `tray_port` names the status page
+/// it should watch and `swarm-tray` sits next to this program; a second install replaces
+/// the first.
+pub fn install(state: &Path, args: &[String], tray_port: Option<u16>) -> anyhow::Result<()> {
     let me = std::env::current_exe().context("finding this program")?;
     // The service's files (its log, the Windows task) go in the state directory, which
     // a package installation has not made yet.
@@ -283,14 +290,45 @@ pub fn install(state: &Path, args: &[String]) -> anyhow::Result<()> {
     let _ = stop_service();
     // Installed by a package: run it where it is, so the package's upgrades reach the
     // service. Downloaded somewhere: copy it to where nothing moves it.
-    let bin = if from_package(&me) {
-        me
+    let packaged = from_package(&me);
+    let bin = if packaged {
+        me.clone()
     } else {
         let bin = installed_binary(state);
         copy_self(&bin)?;
         bin
     };
-    install_service(&bin, args, state)
+    install_service(&bin, args, state)?;
+    let Some(port) = tray_port else {
+        crate::tray_start::remove()?;
+        return Ok(());
+    };
+    let tray = me.with_file_name(crate::tray_start::TRAY_EXE);
+    if !tray.exists() {
+        println!(
+            "No {} next to this program: no tray icon.",
+            crate::tray_start::TRAY_EXE
+        );
+        return Ok(());
+    }
+    // The service runs by now: a tray that cannot start (no desktop session, say, over
+    // SSH) is worth a warning, not a failed install.
+    let started = (|| {
+        let tray = if packaged {
+            tray
+        } else {
+            let copy = installed_binary(state).with_file_name(crate::tray_start::TRAY_EXE);
+            // A running tray holds its executable on Windows: stop it first.
+            let _ = crate::tray_start::stop();
+            copy_to(&tray, &copy)?;
+            copy
+        };
+        crate::tray_start::install(&tray, port, state)
+    })();
+    if let Err(e) = started {
+        eprintln!("No tray icon: {e:#}");
+    }
+    Ok(())
 }
 
 /// Whether `exe` sits where the project's packages put it (`packaging/`): `/usr/bin`
@@ -310,6 +348,7 @@ pub fn from_package(exe: &Path) -> bool {
 /// Stops and removes the service, then the state directory with the executable, the
 /// client id and the log.
 pub fn uninstall(state: &Path) -> anyhow::Result<()> {
+    crate::tray_start::remove()?;
     remove_service()?;
     // A process that just ended may hold its files a moment longer (Windows locks a
     // running executable): try again for a few seconds.

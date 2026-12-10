@@ -1,0 +1,28 @@
+[package]
+name = "tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Swarm agent's tray icon: pause, power and the status page from the taskbar or menu bar (spec 0022)"
+
+[[bin]]
+name = "swarm-tray"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Linux: the StatusNotifierItem protocol over D-Bus, in pure Rust: no GTK, and the tray
+# runs its own thread, so no event loop either.
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
+
+# macOS and Windows want the menu on an event loop on the main thread.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+tao = "0.38"

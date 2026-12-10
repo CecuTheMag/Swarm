@@ -86,6 +86,10 @@ struct RunArgs {
     /// default, for the network's administrator to turn on.
     #[arg(long, requires = "join")]
     telemetry: bool,
+    /// With install: no tray icon (it starts at log-in otherwise, when `swarm-tray` sits
+    /// next to this program and the status page is on).
+    #[arg(long)]
+    no_tray: bool,
     /// Seconds between telemetry samples (tests only).
     #[arg(long, default_value_t = 60, hide = true)]
     telemetry_every: u64,
@@ -153,7 +157,14 @@ async fn main() -> anyhow::Result<()> {
         Command::Install(args) => {
             check_url(&args.url)?;
             let state = state_dir()?;
-            service::install(&state, &args.argv()?)?;
+            let tray = (args.status_port != 0 && !args.no_tray).then_some(args.status_port);
+            service::install(&state, &args.argv()?, tray)?;
+            // Installing again with --power changes it (docs/agent.md); stopped by
+            // install, the service has not read the old value yet.
+            match std::fs::remove_file(status::power_file(&state)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)?,
+                _ => {}
+            }
             if args.status_port != 0 {
                 println!("Status: http://127.0.0.1:{}/", args.status_port);
             }
@@ -327,7 +338,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     opts.join_code = args.join;
     opts.parallel = parallel;
     opts.in_flight = (parallel + 2).min(limit);
-    opts.power = Some(args.power);
+    opts.power = Some(status.power.clone());
     opts.community = !args.no_community;
     opts.ca_pem = ca_pem;
     if args.telemetry {

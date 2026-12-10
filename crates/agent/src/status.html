@@ -16,6 +16,9 @@
   button { font: inherit; padding: .5rem 1.2rem; border-radius: .5rem; border: 1px solid var(--accent); background: var(--accent); color: #000; cursor: pointer; }
   button.secondary { background: transparent; color: inherit; }
   .note { color: var(--muted); font-size: .9rem; margin-top: 2rem; }
+  .powers { display: inline-flex; gap: .3rem; margin-left: .6rem; }
+  .powers button { padding: .1rem .5rem; font-size: .85rem; background: transparent; color: inherit; }
+  .powers button.on { background: var(--accent); color: #000; }
 </style>
 </head>
 <body>
@@ -27,7 +30,8 @@
   <dt>Изчислени части</dt><dd id="completed">…</dd>
   <dt>Приети</dt><dd id="accepted">…</dd>
   <dt>Сега изчислява</dt><dd id="computing">…</dd>
-  <dt>Мощност</dt><dd id="power">…</dd>
+  <dt>Мощност</dt><dd><span id="power">…</span>
+    <span class="powers"><button type="button" data-power="25">25 %</button><button type="button" data-power="50">50 %</button><button type="button" data-power="75">75 %</button><button type="button" data-power="100">100 %</button></span></dd>
   <dt>Кога</dt><dd id="when">…</dd>
   <dt>Процесорни нишки</dt><dd id="threads">…</dd>
   <dt>Видеокарта</dt><dd id="gpu">…</dd>

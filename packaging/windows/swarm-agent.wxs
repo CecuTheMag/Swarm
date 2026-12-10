@@ -30,6 +30,11 @@
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
       </Component>
+      <Component Id="Tray" Guid="0B7E7B3C-5D0E-4C1B-9E55-2C8F4A6D1E93">
+        <File Id="SwarmTrayExe" Source="$(Tray)" Name="swarm-tray.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Swarm Agent" Name="tray"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
       <Component Id="UserPath" Guid="9FF71F94-8193-4B99-A9AC-A4ED91ADDD61">
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
                      Action="set" System="no" />
@@ -42,7 +47,8 @@
       <ComponentGroupRef Id="AgentFiles" />
     </Feature>
 
-    <!-- On removal (not on an upgrade): the scheduled task and the agent's state go. -->
+    <!-- On removal (not on an upgrade): the scheduled tasks (the agent's and the tray's)
+         and the agent's state go. -->
     <CustomAction Id="UninstallService" FileRef="SwarmAgentExe" ExeCommand="uninstall"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>

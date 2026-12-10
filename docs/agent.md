@@ -47,14 +47,24 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--battery-min P` | 30 | On battery, pause below this charge. |
 | `--telemetry` | off | Send the network hourly counts of how free this computer was (only with `--join`). |
 | `--cpu-only` | | Leave the graphics card alone. |
+| `--no-tray` | | No tray icon. |
 
 Install again with other options to change them.
 
 ## While it runs
 
-`http://127.0.0.1:7710/` on the computer itself shows what the agent is doing and has a
-**Pause** button; the pause lasts until **Resume**, across restarts. `swarm-agent info`
-shows the cores, the graphics card and which kernels pass their checks there.
+A hexagon in the menu bar (macOS) or the notification area (Windows, Linux desktops)
+shows the agent: filled while it computes, an outline while it waits, faint if the agent
+is not running. Its menu says what the agent does and has **Пауза / Продължи**,
+**Мощност** (25-100 %), a link to the status page, and **Затвори иконата** (the agent
+keeps running; the icon comes back at the next log-in). It is `swarm-tray`, installed
+with the agent and started at log-in by `swarm-agent install`. On GNOME, the icon needs
+the "AppIndicator and KStatusNotifierItem Support" extension (Ubuntu has it already).
+
+`http://127.0.0.1:7710/` on the computer itself shows the same and more, with the same
+buttons. The pause lasts until **Resume**, across restarts; the power stays as set.
+`swarm-agent info` shows the cores, the memory, the graphics card and which kernels pass
+their checks there.
 
 ## Remove
 
@@ -62,8 +72,9 @@ shows the cores, the graphics card and which kernels pass their checks there.
 swarm-agent uninstall
 ```
 
-stops the service and removes everything the agent keeps (its id, settings, log). Then
+stops the service and the tray icon and removes everything the agent keeps (its id,
+settings, log). Then
 remove the package as usual (Windows: Settings → Apps; Debian/Ubuntu: `sudo apt remove
 swarm-agent`; Fedora: `sudo dnf remove swarm-agent`; macOS: `sudo rm
-/usr/local/bin/swarm-agent`). On Windows, removing the app also runs `swarm-agent
+/usr/local/bin/swarm-agent /usr/local/bin/swarm-tray`). On Windows, removing the app also runs `swarm-agent
 uninstall`.

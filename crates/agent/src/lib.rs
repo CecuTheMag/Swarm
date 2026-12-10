@@ -9,6 +9,7 @@ pub mod rules;
 pub mod service;
 pub mod status;
 pub mod telemetry;
+pub mod tray_start;
 
 use anyhow::bail;
 use protocol::{
