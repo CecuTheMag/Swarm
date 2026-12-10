@@ -1,0 +1,17 @@
+[package]
+name = "sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Runs Python in WebAssembly with no network, one folder and hard limits (spec 0025)"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+wasmtime = { version = "48.0.11", default-features = false, features = ["anyhow", "cranelift", "runtime", "cache", "parallel-compilation", "std"] }
+wasmtime-wasi = { version = "48.0.11", default-features = false, features = ["p1"] }

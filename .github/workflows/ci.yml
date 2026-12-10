@@ -40,10 +40,19 @@ jobs:
       # are compared with the reference kernels here too (spec 0022).
       - name: Software Vulkan for the agent's GPU tests
         run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      # The coding agent's sandbox (spec 0025): CPython for WASI, pinned by its hash.
+      - uses: actions/cache@v4
+        with:
+          path: ~/python-wasi
+          key: python-wasi-3.15.2-wasi_sdk-33
+      - name: CPython for WASI
+        run: test -f ~/python-wasi/python.wasm || sh scripts/fetch-python-wasi.sh ~/python-wasi
       - run: cargo nextest run --workspace --all-features
         env:
           SWARM_REQUIRE_GPU: "1"
           WGPU_BACKEND: vulkan
+          SWARM_PYTHON_WASI: /home/runner/python-wasi
+          SWARM_REQUIRE_SANDBOX: "1"
       - name: TypeScript bindings and browser test programs are up to date
         run: git diff --exit-code web/src/lib/protocol web/src/lib/program/fixtures
       # Example programs build with the SDK and pass the checks of an upload (spec 0012).
