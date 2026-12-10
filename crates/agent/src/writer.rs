@@ -22,6 +22,9 @@ const UNIT_BUDGET: Duration = Duration::from_secs(8 * 60);
 const IDLE: Duration = Duration::from_secs(120);
 /// Context per slot.
 const CONTEXT_PER_SLOT: i64 = 8192;
+/// The failures sent back in a round, at most: long expected values in asserts would
+/// fill the context.
+const FAILURES_MAX: usize = 3000;
 
 pub struct Writer {
     pub model: Verified,
@@ -154,8 +157,15 @@ impl Writer {
         Ok(port)
     }
 
-    /// One answer of the model: its text and the tokens it generated.
-    fn chat(&self, port: u16, messages: &[Value], seed: u32) -> anyhow::Result<(String, u32)> {
+    /// One answer of the model: its text and the tokens it generated; None when
+    /// llama-server refuses the request (too long for the context): asking again would
+    /// not help.
+    fn chat(
+        &self,
+        port: u16,
+        messages: &[Value],
+        seed: u32,
+    ) -> anyhow::Result<Option<(String, u32)>> {
         let mut body = json!({
             "messages": messages,
             "temperature": self.catalog.temperature,
@@ -166,23 +176,32 @@ impl Writer {
             body["chat_template_kwargs"] = json!({ "enable_thinking": false });
         }
         let handle = tokio::runtime::Handle::current();
-        let reply: Value = handle.block_on(async {
+        let reply: Option<Value> = handle.block_on(async {
             let res = reqwest::Client::new()
                 .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
                 .header("content-type", "application/json")
                 .body(serde_json::to_vec(&body)?)
                 .timeout(UNIT_BUDGET)
                 .send()
-                .await?
-                .error_for_status()?;
-            anyhow::Ok(serde_json::from_slice(&res.bytes().await?)?)
+                .await?;
+            if res.status().is_client_error() {
+                let status = res.status();
+                let text = res.text().await.unwrap_or_default();
+                tracing::warn!(%status, "llama-server refused a request: {}", text.chars().take(300).collect::<String>());
+                return anyhow::Ok(None);
+            }
+            let res = res.error_for_status()?;
+            anyhow::Ok(Some(serde_json::from_slice(&res.bytes().await?)?))
         })?;
+        let Some(reply) = reply else {
+            return Ok(None);
+        };
         let text = reply["choices"][0]["message"]["content"]
             .as_str()
             .context("no answer in the model's reply")?
             .to_owned();
         let tokens = reply["usage"]["completion_tokens"].as_u64().unwrap_or(0) as u32;
-        Ok((text, tokens))
+        Ok(Some((text, tokens)))
     }
 
     /// Writes one task: rounds of answer, visible tests and the failures sent back. The
@@ -198,7 +217,9 @@ impl Writer {
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
         let started = Instant::now();
         let port = self.port()?;
-        let mut messages = vec![
+        // Each round sends the task, the last solution and its failures: never the whole
+        // conversation, which would outgrow the context.
+        let task_messages = vec![
             json!({"role": "system", "content": self.catalog.system}),
             json!({"role": "user", "content": format!(
                 "{}\n\nThe visible tests:\n```python\n{}\n```",
@@ -206,6 +227,7 @@ impl Writer {
                 p.visible.trim_end()
             )}),
         ];
+        let mut messages = task_messages.clone();
         let mut best: Option<(String, Vec<Outcome>, usize)> = None;
         let mut tokens = 0u32;
         let mut rounds = 0;
@@ -213,7 +235,9 @@ impl Writer {
             if stopped() || started.elapsed() > UNIT_BUDGET {
                 break;
             }
-            let (answer, used) = self.chat(port, &messages, round)?;
+            let Some((answer, used)) = self.chat(port, &messages, round)? else {
+                break;
+            };
             tokens = tokens.saturating_add(used);
             rounds = round;
             let solution = solution_of(&answer);
@@ -238,15 +262,31 @@ impl Writer {
                 .map(|r| format!("{}: {} {}", r.name, r.outcome, r.message))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let failures = if out.ended == "exited" {
+            let mut failures = if out.ended == "exited" {
                 failures
             } else {
                 format!("{failures}\n(the run was stopped: {})", out.ended)
             };
-            messages.push(json!({"role": "assistant", "content": answer}));
+            if failures.len() > FAILURES_MAX {
+                let cut = failures.floor_char_boundary(FAILURES_MAX);
+                failures.truncate(cut);
+                failures.push_str("\n…");
+            }
+            messages = task_messages.clone();
+            messages.push(json!({"role": "assistant", "content": format!("```python\n{}```", solution_of(&answer))}));
             messages.push(json!({"role": "user", "content": self.catalog.retry.replace("{failures}", &failures)}));
         }
         let Some((solution, visible, _)) = best else {
+            if rounds == 0 && !stopped() && started.elapsed() <= UNIT_BUDGET {
+                // The model refused the task itself (too long): an empty solution, which
+                // the checks find unsolved, rather than a unit no device can finish.
+                return Ok(UnitOutput {
+                    solution: String::new(),
+                    rounds: 1,
+                    visible: Vec::new(),
+                    tokens: 0,
+                });
+            }
             bail!("stopped before the model answered");
         };
         Ok(UnitOutput {
