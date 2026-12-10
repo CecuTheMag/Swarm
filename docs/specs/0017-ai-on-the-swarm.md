@@ -290,7 +290,26 @@ all hold:
 - recovery from one lost PC in under 60 s, with no wrong output.
 
 If it misses, the fallback is what phase 1 already does: small whole models on single
-machines, plus a mid-size model on the PCs with enough RAM. The result goes into
+machines, plus a mid-size model on the PCs with enough RAM.
+
+**Dry run at home (10 December), before the lab run** (`docs/measurements.md`, „Model
+splitting, dry run at home“): llama.cpp's split does not reproduce a single machine's
+greedy tokens even on one CPU with the same arithmetic (77.5 % identical at 1 stream;
+76 % across Metal and CUDA), and several streams are not reproducible even on one
+machine (about 62 %). Throughput and recovery were far inside the bar. So the third
+criterion, as written, is a no-go before the lab run starts. **Owner's decision, before
+the lab run**, one of:
+
+1. Keep the bar as written and run the lab anyway: a no-go on criterion 3, recorded as
+   such, with the lab's throughput and recovery as evidence.
+2. Replace criterion 3 with one a split can meet and that still protects users: every
+   answer checked by a second, whole-model run on a capable machine before it is shown
+   (verification by recomputation, not by agreement of two split runs), with a
+   measured cost.
+3. Measure agreement differently, for example the share of answers whose first 32 tokens
+   match, at 1 stream, with a bar set now.
+
+The bar is not changed here: that is for the owner, and only before the lab run. The result goes into
 `docs/measurements.md` either way, and a no-go is reported as plainly as a go.
 
 **Needs the owner:** the lab for a few hours with its switch isolated, one PC to power off

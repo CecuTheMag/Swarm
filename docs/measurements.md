@@ -714,6 +714,59 @@ reference):
   being charged a try, the coordinator gave it nothing more of the job, the page said so,
   and the Mac answered all 10 prompts.
 
+## Model splitting, dry run at home (spec 0017, stage 2)
+
+**2026-12-10.** Not the lab spike (that needs the lab): a dry run of its procedure and
+tools (`scripts/split-spike`) on two machines at home, llama.cpp v1.1.1 built from
+source on both (source SHA-256 `fc070bab…e4ed7b`), the 20 fixed prompts, greedy, 128
+tokens each. `rpc-server` has no authentication, so it listened on its machine's
+loopback only and the head reached it through an SSH tunnel.
+
+**1. Two machines, two kinds of GPU.** Qwen4-35B-A3B (unsloth UD-IQ2_XXS, 2 files, 23 GB;
+mixture of experts, 3 B active). Reference: the MacBook (M1 Max, 32 GB) alone, Metal.
+Split: the MacBook as the head (Metal, ¾ of the layers) and the owner's PC (RTX 4060,
+CUDA, ¼) over the LAN.
+
+| | 1 stream | 4 streams | 16 streams |
+|---|---|---|---|
+| Reference, tokens/s | 34.5 | 57.0 | 76.8 |
+| Split, tokens/s | 9.6 | 13.0 | 12.8 |
+| Split, tokens identical to the reference | 76.1 % | 53.6 % | 68.1 % |
+| The reference run again, identical to the first | **100 %** | 61.5 % | 61.7 % |
+
+Load: 57 s for the reference from the external SSD, 72 s for the split (the PC's 4.1 GB
+sent over the network). Fault test: `rpc-server` killed during a 16-stream run, the head
+restarted on the MacBook alone: answers again **9.3 s** after the first failure, the
+same as the reference's (the file was in the MacBook's cache by then).
+
+**2. One machine, the same arithmetic.** Gemma4-26B-A4B (a community fine-tune, Q4_K_M,
+17 GB; 30 layers, 128 experts, 8 active), on the owner's PC, CPU only (CUDA hidden), 10
+threads each, 1 stream: the whole model in one process against layers 0–14 in the head
+and 15–29 in an `rpc-server` on the same machine.
+
+| | Load | tokens/s | Tokens identical to the reference |
+|---|---|---|---|
+| One process (reference) | 12 s | 15.50 | — |
+| Split in two | 43 s | 15.24 | **77.5 %** |
+
+What it shows:
+
+- **Several streams are not reproducible even on one machine**: the same server and file
+  gave 100 % the same tokens at 1 stream but about 62 % at 4 and 16 (which requests share
+  a batch changes the arithmetic). Agreement can only be measured at 1 stream.
+- **Splitting changes the answers even with the same arithmetic**: 77.5 % on one CPU,
+  76 % across Metal and CUDA. The cause is in llama.cpp's paths for a split model, not the
+  network or mixed hardware; once a greedy answer differs by one token, the rest of it
+  differs.
+- Speed and recovery are far inside the bar: the split costs nearly nothing on one
+  machine, and a lost part recovers in seconds.
+
+**Against the bar of spec 0017** (fixed before the run): the throughput and recovery
+criteria would hold; the third, ≥ 95 % of tokens identical to the reference, cannot be
+met by llama.cpp's splitting as it is, in the friendliest setup there is. Run as written,
+the lab spike would be a **no-go on that criterion**. See spec 0017 for what this means
+for the lab run (to be decided before it, never after).
+
 ## Interface cost (design refinement, 2026-11-23)
 
 Dev laptop (MacBook Pro M1 Max, macOS 26.3.1), headless Chromium 156 from Playwright 1.64.1
