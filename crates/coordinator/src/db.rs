@@ -212,6 +212,29 @@ pub async fn blob(db: &PgPool, sha256: &str) -> sqlx::Result<Option<Vec<u8>>> {
         .await
 }
 
+/// Gives a template the blob its checks read, when it does not hold it (spec 0024: a
+/// coordinator that restarted mid-job). A blob that is missing or that the template
+/// refuses is logged; the check then goes on without it.
+async fn load_template_blob(
+    tx: &mut Transaction<'_, Postgres>,
+    template: &dyn templates::Template,
+    job_params: &Value,
+) -> sqlx::Result<()> {
+    let Some(sha256) = template.needs_blob(job_params) else {
+        return Ok(());
+    };
+    let bytes: Option<Vec<u8>> = sqlx::query_scalar("SELECT bytes FROM blobs WHERE sha256 = $1")
+        .bind(&sha256)
+        .fetch_optional(&mut **tx)
+        .await?;
+    match bytes.map(|b| template.load_blob(&sha256, &b)) {
+        Some(Ok(())) => {}
+        Some(Err(e)) => tracing::error!(%sha256, error = %e, "a job's blob could not be read"),
+        None => tracing::error!(%sha256, "a job's blob is missing"),
+    }
+    Ok(())
+}
+
 /// Jobs a network has queued or running on the public network (spec 0012).
 pub async fn public_jobs_of(db: &PgPool, network_id: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar(
@@ -950,6 +973,9 @@ pub async fn complete_lease(
     let client = client_of(&mut tx, worker_id).await?;
 
     let template = templates::get(&template_id);
+    if let Some(t) = template {
+        load_template_blob(&mut tx, t.template, &job_params).await?;
+    }
     let invalid = match template {
         None => Some(format!("unknown template {template_id}")),
         Some(t) => t
@@ -1254,6 +1280,7 @@ async fn decide(
         .await?;
 
     let job_finished = if units_done == units_total {
+        load_template_blob(tx, template.template, &job_params).await?;
         let outputs: Vec<Json<Value>> =
             sqlx::query_scalar("SELECT output FROM units WHERE job_id = $1 ORDER BY seq")
                 .bind(job_id)

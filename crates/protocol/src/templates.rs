@@ -573,3 +573,153 @@ pub mod tt {
         serde_json::to_vec(school).expect("a school always serializes")
     }
 }
+
+pub mod sw {
+    //! Sequence alignment (spec 0024): one query against a range of database sequences
+    //! per unit, Smith-Waterman, exact.
+
+    use serde::{Deserialize, Serialize};
+    use ts_rs::TS;
+
+    pub const ID: &str = "sw";
+    pub const VERSION: u32 = 1;
+
+    pub const MAX_QUERIES: usize = 100;
+    pub const MAX_QUERY_LETTERS: usize = 10_000;
+    pub const MAX_DATABASE_BYTES: usize = 16 << 20;
+    pub const MAX_SEQUENCES: usize = 200_000;
+    pub const MAX_SEQUENCE_LETTERS: usize = 100_000;
+    pub const MAX_TOP: u32 = 50;
+    pub const DEFAULT_TOP: u32 = 10;
+    /// Cells (query letters × database letters) a unit aims at: a second or two on one
+    /// core.
+    pub const UNIT_CELLS: u64 = 200_000_000;
+
+    fn default_top() -> u32 {
+        DEFAULT_TOP
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwQuery")]
+    pub struct Query {
+        pub name: String,
+        pub sequence: String,
+    }
+
+    /// Parameters supplied when submitting a job.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwJobParams")]
+    pub struct JobParams {
+        /// `dna` or `protein`.
+        pub alphabet: String,
+        pub queries: Vec<Query>,
+        /// FASTA text. Stored as a blob; the job keeps its hash ([`StoredParams`]).
+        pub database: String,
+        #[serde(default = "default_top")]
+        pub top: u32,
+    }
+
+    /// What the job keeps of its parameters: the database by its hash and counts, so a
+    /// job summary, the dashboard and every result's check stay small.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwStoredParams")]
+    pub struct StoredParams {
+        pub alphabet: String,
+        pub queries: Vec<Query>,
+        /// Hex SHA-256 of the FASTA text, served at `/api/blobs/{database}.json`.
+        pub database: String,
+        pub sequences: u32,
+        #[ts(type = "number")]
+        pub letters: u64,
+        pub top: u32,
+    }
+
+    /// One query against database sequences `first..last`.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwUnitParams")]
+    pub struct UnitParams {
+        pub alphabet: String,
+        /// Hex SHA-256 of the database's FASTA text.
+        pub database: String,
+        /// Its index in the job's queries.
+        pub query: u32,
+        pub sequence: String,
+        pub first: u32,
+        pub last: u32,
+        pub top: u32,
+    }
+
+    /// A database sequence that aligns with the query: its index, the best score and
+    /// where that alignment ends (1-based, in the query and in the sequence).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwHit")]
+    pub struct Hit {
+        pub target: u32,
+        pub score: u32,
+        pub query_end: u32,
+        pub target_end: u32,
+    }
+
+    /// A unit's best hits, at most `top`: higher score first, then lower index.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "SwUnitOutput")]
+    pub struct UnitOutput {
+        pub hits: Vec<Hit>,
+    }
+
+    /// A hit in the job's result, with the sequence's name and length.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "SwResultHit")]
+    pub struct ResultHit {
+        pub target: u32,
+        pub name: String,
+        pub length: u32,
+        pub score: u32,
+        pub query_end: u32,
+        pub target_end: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "SwQueryResult")]
+    pub struct QueryResult {
+        pub name: String,
+        pub length: u32,
+        pub hits: Vec<ResultHit>,
+    }
+
+    /// The job's result: each query's best hits across the whole database.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "SwResult")]
+    pub struct JobResult {
+        pub queries: Vec<QueryResult>,
+    }
+
+    /// One hit's alignment, computed when asked for (spec 0024).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "SwAlignment")]
+    pub struct Alignment {
+        pub query: String,
+        pub target: String,
+        pub score: u32,
+        /// 1-based, inclusive.
+        pub query_start: u32,
+        pub query_end: u32,
+        pub target_start: u32,
+        pub target_end: u32,
+        /// The aligned letters, `-` for gaps; empty when the pair is too large to trace.
+        pub query_row: String,
+        pub target_row: String,
+        /// Between the rows: `|` identical, `+` positive score, space otherwise.
+        pub middle: String,
+        pub identities: u32,
+        pub positives: u32,
+        pub gaps: u32,
+        pub columns: u32,
+    }
+}

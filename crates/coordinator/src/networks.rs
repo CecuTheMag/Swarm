@@ -878,9 +878,10 @@ pub async fn start_job(
     if let Some(bytes) = template.template.blob(&body.params) {
         db::put_blob(&state.db, &bytes).await?;
     }
+    let stored = template.template.stored_params(&body.params);
     let (program, params) = match &placement.program {
         Some((program, shown)) => (Some(program), shown),
-        None => (None, &body.params),
+        None => (None, &stored),
     };
     let job = db::create_job(
         &state.db,
@@ -1222,6 +1223,64 @@ pub struct Model {
     /// SHA-256 of the integer weights, as the devices reported it.
     pub digest: String,
     pub network: Vec<ModelLayer>,
+}
+
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+pub struct AlignmentQuery {
+    /// The query's index in the job.
+    pub query: usize,
+    /// The hit's rank in the query's result, from 0.
+    pub hit: usize,
+}
+
+/// `GET …/jobs/{job}/alignment?query=&hit=`: one hit of a finished sequence-alignment job,
+/// aligned (spec 0024). Computed on request, off the async runtime: one pair, at most
+/// 5·10⁷ cells of traceback.
+#[utoipa::path(
+    operation_id = "networks_alignment",
+    get,
+    path = "/api/networks/{id}/jobs/{job}/alignment",
+    tag = "jobs",
+    params(("id" = uuid::Uuid, Path, description = "Network"), ("job" = uuid::Uuid, Path, description = "Job"), AlignmentQuery),
+    responses((status = 200, description = "The hit's alignment", body = Object), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError), (status = 409, description = "Conflict with the current state", body = protocol::ApiError)),
+    security(("session" = []), ("api_key" = []))
+)]
+pub async fn alignment(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Path((id, job_id)): Path<(Uuid, Uuid)>,
+    axum::extract::Query(at): axum::extract::Query<AlignmentQuery>,
+) -> Result<Json<protocol::templates::sw::Alignment>, AppError> {
+    use protocol::templates::sw::{ID, JobResult, StoredParams};
+    auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    let job = job_in(&state, id, job_id).await?;
+    if job.template != ID {
+        return Err(AppError::NotFound);
+    }
+    let result: JobResult = job
+        .result
+        .and_then(|r| serde_json::from_value(r).ok())
+        .ok_or_else(|| AppError::Conflict("the search has not finished".into()))?;
+    let target = result
+        .queries
+        .get(at.query)
+        .and_then(|q| q.hits.get(at.hit))
+        .ok_or(AppError::NotFound)?
+        .target as usize;
+    let params: StoredParams = serde_json::from_value(job.params)
+        .map_err(|e| AppError::BadRequest(format!("job params: {e}")))?;
+    let bytes = db::blob(&state.db, &params.database)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let view = tokio::task::spawn_blocking(move || {
+        let db = crate::templates::sw::database(&params.database, &bytes)?;
+        crate::templates::sw::alignment(&params, &db, at.query, target)
+    })
+    .await
+    .map_err(|e| AppError::BadRequest(e.to_string()))?
+    .map_err(AppError::BadRequest)?;
+    Ok(Json(view))
 }
 
 /// `GET …/jobs/{job}/model.json`: the best configuration's network. Devices never

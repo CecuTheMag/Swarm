@@ -10,6 +10,7 @@ pub mod nn;
 mod pi;
 pub mod program;
 pub mod pt;
+pub mod sw;
 pub mod tt;
 
 use serde_json::Value;
@@ -41,6 +42,21 @@ pub trait Template: Send + Sync {
     fn blob(&self, _params: &Value) -> Option<Vec<u8>> {
         None
     }
+    /// What the job keeps of its parameters: by default all of them. A template whose
+    /// parameters carry a large input (spec 0024's database) keeps its hash instead, so
+    /// job summaries and every result's check stay small.
+    fn stored_params(&self, params: &Value) -> Value {
+        params.clone()
+    }
+    /// The blob (by its SHA-256) that checking a result of this job, or aggregating it,
+    /// reads and the template does not hold in memory yet; the coordinator then loads it
+    /// and gives it to [`Template::load_blob`]. None for most templates.
+    fn needs_blob(&self, _job_params: &Value) -> Option<String> {
+        None
+    }
+    fn load_blob(&self, _sha256: &str, _bytes: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
     /// The largest GPU buffer a device needs for this job's units, or none when any device
     /// can compute them: a language model's weights (spec 0017).
     fn min_gpu_buffer(&self, _params: &Value) -> Option<u64> {
@@ -64,13 +80,14 @@ pub struct Registered {
 }
 
 static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
-    let all: [&'static dyn Template; 6] = [
+    let all: [&'static dyn Template; 7] = [
         &pi::Pi,
         &pt::Pt,
         &nn::Nn,
         &program::Program,
         &tt::Tt,
         &ai::Ai,
+        &sw::Sw,
     ];
     all.into_iter()
         .map(|template| Registered {
@@ -97,13 +114,13 @@ mod tests {
 
     #[test]
     fn registry_hashes_are_hex_sha256() {
-        for id in ["pi", "pt", "nn", "tt", "ai"] {
+        for id in ["pi", "pt", "nn", "tt", "ai", "sw"] {
             let sha256 = get(id).unwrap().sha256.clone().unwrap();
             assert_eq!(sha256.len(), 64);
             assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
         }
         assert_eq!(get("program").unwrap().sha256, None);
-        assert_eq!(current_hashes().len(), 5);
+        assert_eq!(current_hashes().len(), 6);
     }
 
     #[test]

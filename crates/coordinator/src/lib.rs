@@ -49,7 +49,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/flags", get(flags::states))
         .route("/api/admin/flags", get(flags::list))
         .route("/api/admin/flags/{key}", patch(flags::update))
-        .route("/api/jobs", post(api::create_job).get(api::list_jobs))
+        // A sequence database of 16 MB comes with its job (spec 0024).
+        .route(
+            "/api/jobs",
+            post(api::create_job)
+                .get(api::list_jobs)
+                .layer(DefaultBodyLimit::max(24 << 20)),
+        )
         .route("/api/jobs/{id}", get(api::get_job))
         .route("/api/jobs/{id}/cancel", post(api::cancel_job))
         .route("/api/jobs/{id}/image.png", get(api::job_image))
@@ -167,6 +173,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/networks/{id}/jobs/{job}/model.json",
             get(networks::model),
+        )
+        .route(
+            "/api/networks/{id}/jobs/{job}/alignment",
+            get(networks::alignment),
         )
         .route(
             "/api/networks/{id}/chaos/workers/{worker}/kill",

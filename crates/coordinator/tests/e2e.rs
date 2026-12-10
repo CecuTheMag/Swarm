@@ -760,6 +760,89 @@ async fn key_proofs_may_name_the_public_host(db: PgPool) {
     ));
 }
 
+/// A sequence search through the whole system (spec 0024): split, computed by two
+/// simulated devices that must agree exactly, aggregated, and one hit aligned on request.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_sequence_search_runs_on_the_swarm(db: PgPool) {
+    use protocol::templates::sw::{Alignment, JobResult};
+    let addr = serve(db, without_honeypots()).await;
+    let mut state = 11u32;
+    let mut dna = |n: usize| -> String {
+        (0..n)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                b"ACGT"[state as usize % 4] as char
+            })
+            .collect()
+    };
+    let gene = dna(800);
+    let mut fasta = String::new();
+    for k in 0..300 {
+        let seq = if k == 123 {
+            format!("{}{}{}", dna(100), &gene[100..700], dna(100))
+        } else {
+            dna(200 + (k * 53) % 3000)
+        };
+        fasta.push_str(&format!(">seq{k} test sequence\n{seq}\n"));
+    }
+    let res = reqwest::Client::new()
+        .post(format!("http://{addr}/api/jobs"))
+        .json(&json!({"template": "sw", "params": {
+            "alphabet": "dna", "database": fasta, "top": 5,
+            "queries": [{"name": "gene", "sequence": gene}, {"name": "other", "sequence": dna(5000)}],
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 201);
+    let job: JobSummary = res.json().await.unwrap();
+    assert!(job.units_total >= 2, "{} units", job.units_total);
+    // The job keeps the database's hash, not the database.
+    assert_eq!(job.params["database"].as_str().unwrap().len(), 64);
+    assert_eq!(job.params["sequences"], 300);
+
+    let workers: Vec<_> = (0..2)
+        .map(|_| tokio::spawn(sim_worker::run(sim(&addr))))
+        .collect();
+    for w in workers {
+        w.await.unwrap().unwrap();
+    }
+    let done = get_job(&addr, job.id).await;
+    assert_eq!(done.status, JobStatus::Done, "{:?}", done.error);
+    let result: JobResult = serde_json::from_value(done.result.unwrap()).unwrap();
+    let best = &result.queries[0].hits[0];
+    assert_eq!(
+        (best.target, best.name.as_str()),
+        (123, "seq123 test sequence")
+    );
+    assert_eq!(best.score, 600 * 2, "600 identical letters at +2");
+    assert_eq!(result.queries[1].hits.len(), 5);
+
+    let al: Alignment = reqwest::get(format!(
+        "http://{addr}/api/networks/{}/jobs/{}/alignment?query=0&hit=0",
+        coordinator::auth::PUBLIC_NETWORK,
+        job.id
+    ))
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(al.score, 1200);
+    assert!(al.query_start <= 101 && al.query_end >= 700, "{al:?}");
+    assert!(al.identities >= 600);
+    let missing = reqwest::get(format!(
+        "http://{addr}/api/networks/{}/jobs/{}/alignment?query=0&hit=9",
+        coordinator::auth::PUBLIC_NETWORK,
+        job.id
+    ))
+    .await
+    .unwrap();
+    assert_eq!(missing.status(), 404);
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }

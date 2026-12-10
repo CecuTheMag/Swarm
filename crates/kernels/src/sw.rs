@@ -373,6 +373,113 @@ pub fn traceback(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Option<Alig
     })
 }
 
+/// One record of a FASTA file: its header (after `>`, trimmed) and its letters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub name: String,
+    pub sequence: Vec<u8>,
+}
+
+/// Longest header kept, in bytes.
+pub const NAME_MAX: usize = 200;
+
+/// Reads FASTA: `>header` lines start records, the lines after them are its letters
+/// (whitespace dropped); blank lines and `;` comments are skipped. Every record needs
+/// at least one letter.
+pub fn parse_fasta(text: &[u8]) -> Result<Vec<Record>, String> {
+    let mut records: Vec<Record> = Vec::new();
+    for (n, line) in text.split(|&b| b == b'\n').enumerate() {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.iter().all(u8::is_ascii_whitespace) || line.first() == Some(&b';') {
+            continue;
+        }
+        if let Some(header) = line.strip_prefix(b">") {
+            let header = String::from_utf8_lossy(header);
+            let mut name = header.trim().to_owned();
+            if name.len() > NAME_MAX {
+                let mut cut = NAME_MAX;
+                while !name.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                name.truncate(cut);
+            }
+            records.push(Record {
+                name,
+                sequence: Vec::new(),
+            });
+        } else {
+            let record = records
+                .last_mut()
+                .ok_or_else(|| format!("line {}: letters before the first '>' header", n + 1))?;
+            if let Some(bad) = line
+                .iter()
+                .find(|b| !b.is_ascii_graphic() && !b.is_ascii_whitespace())
+            {
+                return Err(format!("line {}: byte {bad:#04x} is not a letter", n + 1));
+            }
+            record
+                .sequence
+                .extend(line.iter().filter(|b| !b.is_ascii_whitespace()));
+        }
+    }
+    if let Some(empty) = records.iter().find(|r| r.sequence.is_empty()) {
+        return Err(format!("the sequence {:?} has no letters", empty.name));
+    }
+    Ok(records)
+}
+
+/// A hit of one unit: a database sequence (its index in the database), the best local
+/// score with the query, and where that alignment ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    pub target: u32,
+    pub score: i32,
+    pub query_end: u32,
+    pub target_end: u32,
+}
+
+/// The order hits are kept and reported in: higher score first, then lower index.
+pub fn hit_order(a: &Hit, b: &Hit) -> std::cmp::Ordering {
+    b.score.cmp(&a.score).then(a.target.cmp(&b.target))
+}
+
+/// One unit: the query (letter codes) against database sequences `first..` (letter
+/// codes, in order), keeping the best `top` hits that score above 0, in [`hit_order`].
+pub fn search(
+    alphabet: Alphabet,
+    query: &[u8],
+    first: u32,
+    targets: &[&[u8]],
+    top: usize,
+) -> Vec<Hit> {
+    let mut scratch = Scratch::default();
+    let mut hits: Vec<Hit> = Vec::with_capacity(top + 1);
+    for (k, target) in targets.iter().enumerate() {
+        let best = align(alphabet, query, target, &mut scratch);
+        if best.score <= 0 {
+            continue;
+        }
+        let hit = Hit {
+            target: first + k as u32,
+            score: best.score,
+            query_end: best.query_end,
+            target_end: best.target_end,
+        };
+        // Kept sorted; a full list takes a new hit only if it beats the last.
+        if hits.len() == top
+            && hits
+                .last()
+                .is_some_and(|last| hit_order(&hit, last).is_ge())
+        {
+            continue;
+        }
+        let at = hits.partition_point(|h| hit_order(h, &hit).is_lt());
+        hits.insert(at, hit);
+        hits.truncate(top);
+    }
+    hits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,6 +603,68 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn reads_fasta() {
+        let text = b";comment\n>sp|P69905|HBA_HUMAN Hemoglobin alpha\nMVLSPADKTN\nVKAAW\r\n\n>second\nACGT ACGT\n";
+        let r = parse_fasta(text).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].name, "sp|P69905|HBA_HUMAN Hemoglobin alpha");
+        assert_eq!(r[0].sequence, b"MVLSPADKTNVKAAW");
+        assert_eq!(r[1].sequence, b"ACGTACGT");
+        assert!(parse_fasta(b"ACGT\n>x\nA").is_err());
+        assert!(parse_fasta(b">x\n>y\nA").is_err());
+        assert!(parse_fasta(b">x\nA\x00C").is_err());
+        assert_eq!(parse_fasta(b"").unwrap(), vec![]);
+        let long = format!(">{}\nA", "n".repeat(300));
+        assert_eq!(
+            parse_fasta(long.as_bytes()).unwrap()[0].name.len(),
+            NAME_MAX
+        );
+    }
+
+    /// The unit's hits are the best `top` of all pairs, in order, whatever the order
+    /// the sequences come in.
+    #[test]
+    fn search_keeps_the_best_in_order() {
+        let a = Alphabet::Dna;
+        let q = a.encode(b"ACGTACGTAC");
+        let db: Vec<Vec<u8>> = [
+            &b"TTTT"[..],
+            b"ACGTACGTAC",
+            b"ACGTAC",
+            b"GGGGGGGG",
+            b"ACGTACGTAC",
+            b"CGTA",
+        ]
+        .iter()
+        .map(|t| a.encode(t))
+        .collect();
+        let refs: Vec<&[u8]> = db.iter().map(Vec::as_slice).collect();
+        let hits = search(a, &q, 10, &refs, 3);
+        assert_eq!(
+            hits.iter().map(|h| h.target).collect::<Vec<_>>(),
+            vec![11, 14, 12]
+        );
+        assert_eq!(hits[0].score, 20);
+        // Every pair, brute force: the same.
+        let mut all: Vec<Hit> = (0..db.len())
+            .map(|k| {
+                let b = align(a, &q, &db[k], &mut Scratch::default());
+                Hit {
+                    target: 10 + k as u32,
+                    score: b.score,
+                    query_end: b.query_end,
+                    target_end: b.target_end,
+                }
+            })
+            .filter(|h| h.score > 0)
+            .collect();
+        all.sort_by(hit_order);
+        all.truncate(3);
+        assert_eq!(hits, all);
+        assert!(search(a, &q, 0, &refs, 0).is_empty());
     }
 
     /// Cells per second on this machine, one core (spec 0024, criterion 5):

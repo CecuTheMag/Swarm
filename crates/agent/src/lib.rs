@@ -15,7 +15,7 @@ pub mod update;
 use anyhow::bail;
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, pt, tt},
+    templates::{ai, nn, pi, pt, sw, tt},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -55,6 +55,7 @@ pub struct Pins {
     pt: String,
     nn: String,
     tt: String,
+    sw: String,
 }
 
 impl Default for Pins {
@@ -65,6 +66,7 @@ impl Default for Pins {
             pt: hash(gpu::PT_WGSL),
             nn: hash(gpu::NN_WGSL),
             tt: hash(include_str!("../../../templates/tt/vectors.json")),
+            sw: hash(include_str!("../../../templates/sw/vectors.json")),
         }
     }
 }
@@ -76,6 +78,7 @@ impl Pins {
             pt::ID => Some(&self.pt),
             nn::ID => Some(&self.nn),
             tt::ID => Some(&self.tt),
+            sw::ID => Some(&self.sw),
             _ => None,
         }
     }

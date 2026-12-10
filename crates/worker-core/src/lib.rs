@@ -17,7 +17,7 @@ use futures_util::{SinkExt, StreamExt};
 use protocol::{
     CoordinatorMessage, DeviceControl, DeviceInfo, HourTelemetry, MAX_LEASES_PER_WORKER,
     MAX_TELEMETRY_HOURS, PROTOCOL_VERSION, TemplateRef, WorkerMessage,
-    templates::{nn, pi, program, pt, tt},
+    templates::{nn, pi, program, pt, sw, tt},
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -149,8 +149,11 @@ impl Engine for Reference {
 pub fn compute_unit(unit: &Unit, fuel: u64) -> anyhow::Result<Value> {
     match (unit.template.id.as_str(), &unit.input) {
         (tt::ID, Some(school)) => compute_timetable(school, &unit.params),
+        (sw::ID, Some(database)) => compute_alignment(database, &unit.params),
         (program::ID, Some(module)) => compute_program(module, &unit.params, fuel),
-        (tt::ID | program::ID, None) => bail!("{} unit without its input", unit.template.id),
+        (tt::ID | sw::ID | program::ID, None) => {
+            bail!("{} unit without its input", unit.template.id)
+        }
         (id, _) => compute(id, unit.template.version, &unit.params),
     }
 }
@@ -340,6 +343,59 @@ pub fn compute_timetable(school: &[u8], params: &Value) -> anyhow::Result<Value>
     })?)
 }
 
+/// The last sequence database read, by hash and alphabet: a device runs many units of
+/// one database, and reading 16 MB of FASTA for each would cost more than some units.
+type ReadDatabase = (String, kernels::sw::Alphabet, Arc<Vec<Vec<u8>>>);
+static DATABASE: std::sync::Mutex<Option<ReadDatabase>> = std::sync::Mutex::new(None);
+
+/// Computes one alignment unit (spec 0024): the query against its range of the
+/// database, the best hits kept. `database` is the FASTA text, checked against the
+/// unit's hash when it was downloaded.
+pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Value> {
+    use kernels::sw::{Alphabet, parse_fasta, search};
+    let p: sw::UnitParams = serde_json::from_value(params.clone())?;
+    let alphabet = Alphabet::parse(&p.alphabet).context("unknown alphabet")?;
+    let cached = DATABASE
+        .lock()
+        .ok()
+        .and_then(|d| d.clone())
+        .filter(|(sha, a, _)| *sha == p.database && *a == alphabet)
+        .map(|(_, _, seqs)| seqs);
+    let sequences = match cached {
+        Some(seqs) => seqs,
+        None => {
+            let records = parse_fasta(database).map_err(anyhow::Error::msg)?;
+            let seqs = Arc::new(
+                records
+                    .iter()
+                    .map(|r| alphabet.encode(&r.sequence))
+                    .collect::<Vec<_>>(),
+            );
+            if let Ok(mut d) = DATABASE.lock() {
+                *d = Some((p.database.clone(), alphabet, seqs.clone()));
+            }
+            seqs
+        }
+    };
+    let range = sequences
+        .get(p.first as usize..p.last as usize)
+        .context("the unit's range is outside the database")?;
+    let targets: Vec<&[u8]> = range.iter().map(Vec::as_slice).collect();
+    let query = alphabet.encode(p.sequence.as_bytes());
+    let hits = search(alphabet, &query, p.first, &targets, p.top as usize);
+    Ok(serde_json::to_value(sw::UnitOutput {
+        hits: hits
+            .into_iter()
+            .map(|h| sw::Hit {
+                target: h.target,
+                score: h.score as u32,
+                query_end: h.query_end,
+                target_end: h.target_end,
+            })
+            .collect(),
+    })?)
+}
+
 /// Where a unit's input comes from, if it needs one: the coordinator's `/api/{dir}`,
 /// by hash and file extension.
 pub fn needs_input<'a>(
@@ -352,6 +408,14 @@ pub fn needs_input<'a>(
             "blobs",
             params
                 .get("school")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            ".json",
+        )),
+        sw::ID => Some((
+            "blobs",
+            params
+                .get("database")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
             ".json",

@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, program, pt, tt},
+    templates::{ai, nn, pi, program, pt, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -125,6 +125,9 @@ impl Cheat {
             }
             // A timetable no school has, with the best cost there is: refused on arrival.
             tt::ID => Some(json!({ "slots": "", "cost": 0 })),
+            // No hits at all: passes the form checks, disagrees with honest devices
+            // wherever the query aligns with something.
+            sw::ID => Some(json!({ "hits": [] })),
             program::ID => {
                 let output: Vec<u8> = if constant {
                     b"swarm".to_vec()

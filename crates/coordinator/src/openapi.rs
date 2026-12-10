@@ -60,6 +60,7 @@ use utoipa::{
         networks::job_image,
         networks::leaderboard,
         networks::model,
+        networks::alignment,
         catalog::outputs,
         catalog::list,
         catalog::create,
