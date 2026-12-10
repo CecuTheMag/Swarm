@@ -440,8 +440,40 @@ timed from creation to finish by the coordinator. A fresh agent each run, 8 slot
 
 +2 %, within the rounds' spread: on this machine the two cores beyond 8 are efficiency
 cores and add next to nothing to integer work the performance cores already saturate.
-The change is for PCs with more than 8 equal cores (12- and 16-thread desktops,
-servers); not measured on one yet.
+
+**2026-12-10, a desktop beyond 8 threads** (the owner's PC: Intel Core i5-14600KF, 6
+performance cores with two threads each and 8 efficiency cores, 20 threads; 31 GB; Arch
+Linux 7.3). Same job, same procedure, a local coordinator:
+
+| Slots | Round 1 | Round 2 | Round 3 | Mean |
+|---|---|---|---|---|
+| 8 | 20.02 s, 30.0 units/s | 20.96 s, 28.6 units/s | 21.04 s, 28.5 units/s | 29.0 units/s |
+| 20 | 14.02 s, 42.8 units/s | 15.49 s, 38.7 units/s | 14.67 s, 40.9 units/s | 40.8 units/s |
+
+**+41 %**: what the old cap of 8 left unused on a 20-thread PC.
+
+## Native agent on a Linux desktop (spec 0022)
+
+**2026-12-10, the same PC** (Arch Linux, GNOME 51 on Wayland, NVIDIA RTX 4060 with
+driver 620.73). Release build of 8e89025.
+
+- `swarm-agent info`: 20 cores, AVX2 and FMA, and the GPU through Vulkan passes the π,
+  path-tracer and neural-sweep checks (the first NVIDIA card checked).
+- `install`: a systemd user service (`Nice=19`, restarts on failure), the status page
+  answering, the tray started and registered on the session bus
+  (`org.kde.StatusNotifierItem-…`), its autostart entry valid by `desktop-file-validate`.
+  GNOME shows no tray icons without the AppIndicator extension, which this desktop does
+  not have: the icon is registered and waits for a host.
+- The screen rule on a real desktop: the Caffeine extension keeps an idle inhibitor, and
+  the agent held as „a program keeps the screen on“ (GNOME's `IsInhibited(8)` = true),
+  which led to `--ignore-screen` for such computers. NetworkManager reports the wired
+  connection as „guessed not metered“ (`u 4`), read as not metered.
+- A signed update (a throwaway key): the installed 0.1.0 took a signed 0.1.1 from its
+  coordinator, replaced both programs (kept as `.old`) and exited with 75; systemd started
+  it again as 0.1.1, **12 s** from install to the new version. Its device key: a
+  key-derived id, the same before and after the update, the key file `-rw-------`.
+- `uninstall`: the service, the autostart entry, the state folder and both programs gone.
+
 
 ## A phone on mobile data through the public address
 

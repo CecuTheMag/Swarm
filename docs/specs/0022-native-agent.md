@@ -417,8 +417,11 @@ unknown does not hold; pause and battery still first), parser tests of `pmset`,
 in use, Wi-Fi not metered) and answering "unknown" in a Linux container without a
 desktop. Live on this Mac: an agent with `--when always` held as "screen in use" while
 `caffeinate -d` held a display assertion, the same a video player takes, and computed
-again when it ended. Windows runs its probe tests in CI; a phone's hotspot, a Windows
-film in full screen and a Linux desktop: the home test.
+again when it ended. Windows runs its probe tests in CI. On a real Linux desktop (GNOME 51,
+the owner's PC, 10 December) the Caffeine extension's inhibitor made the agent hold as
+„screen in use“, which added `--ignore-screen` for computers kept awake on purpose, and
+NetworkManager's metered value was read. Still for a home test: a phone's hotspot and a
+Windows film in full screen. `swarm-agent info` shows both readings.
 
 **Step 7: signed updates (design, 10 December).**
 

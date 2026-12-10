@@ -331,6 +331,16 @@ fn info() -> anyhow::Result<()> {
         ),
         None => println!("battery: none"),
     }
+    let yes_no = |v: Option<bool>| match v {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "cannot tell on this computer",
+    };
+    println!(
+        "screen kept on by a program: {}",
+        yes_no(probe::screen_in_use())
+    );
+    println!("metered connection: {}", yes_no(probe::metered()));
     println!("state: {}", state_dir()?.display());
     Ok(())
 }
