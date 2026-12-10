@@ -121,6 +121,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm test:unit --run
       - run: pnpm build
+      # The model-splitting spike's scripts (spec 0017, stage 2), against a stand-in server.
+      - run: python3 -W error::ResourceWarning -m unittest discover -s scripts/split-spike -v
+        working-directory: .
 
   e2e:
     runs-on: ubuntu-latest

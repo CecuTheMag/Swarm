@@ -1,0 +1,102 @@
+[
+ {
+  "id": "bg-summary-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Обобщи в три изречения: Фотосинтезата е процес, при който растенията, водораслите и някои бактерии превръщат светлинната енергия в химична. В хлоропластите въглеродният диоксид и водата се превръщат в глюкоза и кислород. Процесът поддържа почти целия живот на Земята и е основният източник на кислород в атмосферата."
+ },
+ {
+  "id": "bg-summary-2",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Обобщи в две изречения ученическо есе: „Книгата, която промени мислите ми, е „Под игото“. Тя ми показа, че свободата се плаща скъпо и че обикновени хора могат да бъдат герои. Най-силно ме впечатли образът на Бойчо Огнянов, който жертва всичко за другите.“"
+ },
+ {
+  "id": "bg-label-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Към кой предмет спада въпросът? Отговори с една дума: математика, физика, история, литература или биология. Въпрос: „Каква е причината за Освобождението на България през 1878 г.?“"
+ },
+ {
+  "id": "bg-label-2",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Към кой предмет спада въпросът? Отговори с една дума: математика, физика, история, литература или биология. Въпрос: „Колко е лицето на триъгълник с основа 6 см и височина 4 см?“"
+ },
+ {
+  "id": "bg-explain-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Обясни на ученик от седми клас какво е електрически ток, в не повече от четири изречения."
+ },
+ {
+  "id": "bg-explain-2",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Обясни разликата между метафора и сравнение с по един пример за всяко."
+ },
+ {
+  "id": "bg-quiz-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Състави три въпроса с по четири възможни отговора за клетката, като отбележиш верния отговор."
+ },
+ {
+  "id": "bg-correct-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Поправи правописните грешки и върни само поправеното изречение: „Утре ще отидем на екскурзия до Рилския монастир и ще вземем храна за из път.“"
+ },
+ {
+  "id": "bg-math-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Реши стъпка по стъпка: 3x + 7 = 22. Колко е x?"
+ },
+ {
+  "id": "bg-feedback-1",
+  "system": "Ти си помощник на учител. Отговаряй кратко и точно на български.",
+  "user": "Напиши кратка насърчителна обратна връзка за ученик, който е подобрил оценката си по математика от 3 на 5."
+ },
+ {
+  "id": "en-summary-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Summarise in two sentences: The water cycle describes how water evaporates from oceans and lakes, condenses into clouds, falls as precipitation, and returns to bodies of water through rivers and groundwater. The sun drives the cycle by heating water and air."
+ },
+ {
+  "id": "en-summary-2",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Summarise this student essay in one sentence: 'My favourite season is autumn because the forests turn red and gold, the air smells of rain, and we go to my grandparents' village to pick grapes and make jam together.'"
+ },
+ {
+  "id": "en-label-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Label the sentiment of this feedback as positive, negative or mixed, with one word: 'The lesson was interesting, but the homework was far too long.'"
+ },
+ {
+  "id": "en-label-2",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Which subject does this question belong to? Answer with one word: maths, physics, history, literature or biology. Question: 'Why do objects fall at the same rate in a vacuum?'"
+ },
+ {
+  "id": "en-explain-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Explain to a twelve-year-old what a prime number is, with three examples."
+ },
+ {
+  "id": "en-explain-2",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Explain in three sentences why the Moon has phases."
+ },
+ {
+  "id": "en-quiz-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Write two multiple-choice questions about the solar system with four options each, and mark the correct answer."
+ },
+ {
+  "id": "en-translate-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Translate into Bulgarian: 'The library opens at eight in the morning and closes at six in the evening.'"
+ },
+ {
+  "id": "en-code-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Write a short Python function that returns the average of a list of numbers, and explain it in one sentence."
+ },
+ {
+  "id": "en-plan-1",
+  "system": "You are a teacher's assistant. Answer briefly and precisely.",
+  "user": "Give a five-step plan for a 45-minute lesson introducing fractions to ten-year-olds."
+ }
+]
