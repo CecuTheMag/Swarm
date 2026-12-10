@@ -89,6 +89,10 @@ pub struct Config {
     /// `/agent/update/` (`SWARM_AGENT_UPDATES`): the manifest, its signature and the
     /// binaries. The agents check the signature; this only serves the files.
     pub agent_updates: Option<std::path::PathBuf>,
+    /// The hosts devices reach this coordinator by from outside (`SWARM_PUBLIC_HOSTS`,
+    /// comma-separated), which their key proofs may name (spec 0023, L4) besides the
+    /// `Host` header: a proxy in front may pass on its own upstream's address instead.
+    pub public_hosts: Vec<String>,
 }
 
 impl Config {
@@ -111,6 +115,12 @@ impl Config {
         if let Some(dir) = std::env::var_os("SWARM_MODELS_DIR").filter(|d| !d.is_empty()) {
             cfg.models_dir = dir.into();
         }
+        cfg.public_hosts = std::env::var("SWARM_PUBLIC_HOSTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(protocol::normal_host)
+            .filter(|h| !h.is_empty())
+            .collect();
         cfg.agent_updates = std::env::var_os("SWARM_AGENT_UPDATES")
             .filter(|d| !d.is_empty())
             .map(Into::into);
@@ -166,6 +176,7 @@ impl Default for Config {
             test_models: false,
             models_dir: "models".into(),
             agent_updates: None,
+            public_hosts: Vec::new(),
         }
     }
 }

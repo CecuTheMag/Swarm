@@ -706,6 +706,60 @@ async fn devices_prove_their_keys(db: PgPool) {
     assert!(welcomed(&prove(&mut ws, signed(&key, &addr, &nonce)).await));
 }
 
+/// Behind a proxy that passes its upstream's address as `Host` (the host's Caddy), a
+/// device's proof names the public host: accepted when it is one of the coordinator's
+/// own, refused for any other (spec 0023, L4).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn key_proofs_may_name_the_public_host(db: PgPool) {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let addr = serve(
+        db,
+        Config {
+            public_hosts: vec!["swarm.example".into()],
+            ..unverified()
+        },
+    )
+    .await;
+    let key = worker_core::DeviceKey::generate().unwrap().0;
+    let attempt = async |host: &str| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        ws.send(Message::text(
+            json!({"type":"hello","protocol_version":PROTOCOL_VERSION,"client_version":"test",
+                   "device":{"backend":"native","vendor":"x","architecture":"x"},
+                   "key": URL_SAFE_NO_PAD.encode(key.public_key())})
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+        let CoordinatorMessage::Challenge { nonce } = next(&mut ws).await else {
+            panic!("expected a challenge");
+        };
+        let sig = key
+            .sign(&protocol::device_proof_message(host, &nonce))
+            .unwrap();
+        ws.send(Message::text(
+            json!({"type":"proof","signature": URL_SAFE_NO_PAD.encode(sig)}).to_string(),
+        ))
+        .await
+        .unwrap();
+        next(&mut ws).await
+    };
+    assert!(matches!(
+        attempt("Swarm.Example:443").await,
+        CoordinatorMessage::Welcome { .. }
+    ));
+    assert!(matches!(
+        attempt(&addr).await,
+        CoordinatorMessage::Welcome { .. }
+    ));
+    assert!(matches!(
+        attempt("evil.example").await,
+        CoordinatorMessage::Error { .. }
+    ));
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }

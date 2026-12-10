@@ -205,7 +205,16 @@ async fn prove_key(
         Some(id) => id,
         None => derived,
     };
-    let host = host.ok_or("no Host header to prove the key against")?;
+    // The host the device named must be this connection's, or one of the coordinator's
+    // own public hosts (a proxy in front may pass its upstream's address as `Host`). A
+    // proof relayed through someone else's coordinator names that one, and fails.
+    let hosts: Vec<&str> = host
+        .into_iter()
+        .chain(state.config.public_hosts.iter().map(String::as_str))
+        .collect();
+    if hosts.is_empty() {
+        return Err("no Host header to prove the key against".into());
+    }
     let mut nonce = [0u8; 32];
     aws_lc_rs::rand::fill(&mut nonce).map_err(|_| "internal error")?;
     let nonce = URL_SAFE_NO_PAD.encode(nonce);
@@ -228,9 +237,14 @@ async fn prove_key(
     let signature = URL_SAFE_NO_PAD
         .decode(signature)
         .map_err(|_| "the proof is not base64url")?;
-    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &key)
-        .verify(&protocol::device_proof_message(host, &nonce), &signature)
-        .map_err(|_| "the key proof does not check out")?;
+    let public_key = UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &key);
+    if !hosts.iter().any(|host| {
+        public_key
+            .verify(&protocol::device_proof_message(host, &nonce), &signature)
+            .is_ok()
+    }) {
+        return Err("the key proof does not check out".into());
+    }
     let bound = db::retrying(|| db::bind_client_key(&state.db, id, &key))
         .await
         .map_err(|e| {

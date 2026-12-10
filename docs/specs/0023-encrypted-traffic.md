@@ -110,7 +110,10 @@ the way WebAuthn binds its assertions instead:
   answers `proof`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes, WebCrypto's form)
   over `swarm-device-proof-v1\n<host>\n<nonce>`, where `<host>` is the host (and a
   non-default port) the device connected to. The coordinator checks it against the
-  connection's own `Host` header.
+  connection's own `Host` header, or one of its own public hosts (`SWARM_PUBLIC_HOSTS`):
+  the Caddy in front of the server passes its upstream's address as `Host`, which the
+  first deploy found (every keyed device was refused through the public address until
+  this was added).
 - A proof replayed on another connection fails (another nonce). A device lured to a
   fake coordinator that relays the challenge signs the fake host, which the real
   coordinator refuses. Only then does `welcome` follow.
