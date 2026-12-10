@@ -148,8 +148,8 @@ pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary
     let job: JobRow = sqlx::query_as(concat!(
         "INSERT INTO jobs (id, template, template_version, template_sha256, params, status,
                            units_total, network_id, quorum, program_id, owner_network_id,
-                           min_gpu_buffer)
-         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11)
+                           min_gpu_buffer, needs)
+         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12)
          RETURNING ",
         job_columns!(),
         ""
@@ -170,6 +170,7 @@ pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary
             .min_gpu_buffer(params)
             .map(|b| i64::try_from(b).unwrap_or(i64::MAX)),
     )
+    .bind(template.template.needs())
     .fetch_one(&mut *tx)
     .await?;
 
@@ -409,8 +410,9 @@ pub async fn insert_worker(
     }
     let connected_at = sqlx::query_scalar(
         "INSERT INTO workers (id, backend, vendor, architecture, client_version, client_id,
-                              network_id, device_id, community, max_buffer_size)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING connected_at",
+                              network_id, device_id, community, max_buffer_size,
+                              capabilities)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING connected_at",
     )
     .bind(id)
     .bind(backend)
@@ -426,6 +428,7 @@ pub async fn insert_worker(
             .max_buffer_size
             .map(|b| i64::try_from(b).unwrap_or(i64::MAX)),
     )
+    .bind(&device.capabilities)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -637,8 +640,8 @@ struct PendingUnit {
     quorum: i32,
 }
 
-/// The next pending unit of `network_id` this client may take, locked; program units
-/// only with `programs`.
+/// The next pending unit of `network_id` this client may take, locked; program and
+/// Python-test units only with `programs`.
 async fn pending_unit(
     tx: &mut Transaction<'_, Postgres>,
     client_id: Uuid,
@@ -650,10 +653,15 @@ async fn pending_unit(
         "SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM units u
          JOIN jobs j ON j.id = u.job_id
          WHERE u.network_id = $3 AND u.status = 'pending'
-           AND (j.program_id IS NULL OR $4)
+           -- Code written by others (a network's programs, Python tests: spec 0012,
+           -- 0025) only where the device agreed to run it.
+           AND ((j.program_id IS NULL AND j.needs IS NULL) OR $4)
            -- A language model only for a device whose GPU can hold it (spec 0017).
            AND (j.min_gpu_buffer IS NULL OR j.min_gpu_buffer <=
                 (SELECT w.max_buffer_size FROM workers w WHERE w.id = $2))
+           -- Units that need a capability only for a device that has it (spec 0025).
+           AND (j.needs IS NULL OR
+                (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[j.needs])
            -- Nor for one that computes the job's model wrongly.
            AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.id = $2 AND j.id = ANY(w.unfit_jobs))
            AND NOT EXISTS (
@@ -734,6 +742,9 @@ async fn pick_honeypot(
                  -- choose a different token at a near-tie, and a wrong answer to a
                  -- known unit bans (spec 0017, phase 3).
                  AND template <> 'ai'
+                 -- A known unit that needs a capability only for a device that has it.
+                 AND (needs IS NULL OR
+                      (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[needs])
                ORDER BY random() LIMIT 1) j
          JOIN units u ON u.job_id = j.id AND u.seq = j.seq AND u.status = 'done'
          WHERE NOT EXISTS (

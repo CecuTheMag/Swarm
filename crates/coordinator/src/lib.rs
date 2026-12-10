@@ -41,6 +41,7 @@ pub static MIGRATOR: Migrator = sqlx::migrate!();
 
 pub fn router(state: AppState) -> Router {
     let updates = state.config.agent_updates.clone();
+    let runtimes = state.config.runtimes.clone();
     let app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/api/openapi.json", get(openapi::spec))
@@ -199,6 +200,11 @@ pub fn router(state: AppState) -> Router {
     // signature, so serving them needs no trust.
     let app = match updates {
         Some(dir) => app.nest_service("/agent/update", tower_http::services::ServeDir::new(dir)),
+        None => app,
+    };
+    // Runtimes for the agents (spec 0025): files only, checked by their pinned hashes.
+    let app = match runtimes {
+        Some(dir) => app.nest_service("/runtimes", tower_http::services::ServeDir::new(dir)),
         None => app,
     };
     app.layer(middleware::map_response(security_headers))

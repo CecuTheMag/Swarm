@@ -36,6 +36,8 @@ url = "2"
 uuid = { version = "1.29.0", features = ["v4"] }
 wgpu = "31.0.1"
 worker-core = { version = "0.1.0", path = "../worker-core" }
+sandbox = { version = "0.1.0", path = "../sandbox" }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 user-idle = { version = "0.6", default-features = false }

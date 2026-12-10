@@ -843,6 +843,82 @@ async fn a_sequence_search_runs_on_the_swarm(db: PgPool) {
     assert_eq!(missing.status(), 404);
 }
 
+/// Python tests on the swarm (spec 0025): checked by devices with the sandbox only, two
+/// of them agreeing; a device without it gets none; a checker claiming passes it did not
+/// see loses to the honest ones. Needs CPython for WASI (`SWARM_PYTHON_WASI`); skipped
+/// without it unless `SWARM_REQUIRE_SANDBOX=1`.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn python_tests_are_checked_by_two_sandboxes(db: PgPool) {
+    use protocol::templates::pytest::JobResult;
+    let Some(dir) = std::env::var_os("SWARM_PYTHON_WASI") else {
+        assert!(
+            !std::env::var("SWARM_REQUIRE_SANDBOX").is_ok_and(|v| v == "1"),
+            "SWARM_REQUIRE_SANDBOX=1 but SWARM_PYTHON_WASI is not set"
+        );
+        return;
+    };
+    let python = std::sync::Arc::new(
+        sim_worker::load_python(std::path::Path::new(&dir)).expect("CPython for WASI"),
+    );
+    let addr = serve(db.clone(), without_honeypots()).await;
+    let res = reqwest::Client::new()
+        .post(format!("http://{addr}/api/jobs"))
+        .json(&json!({"template": "pytest", "params": {"tasks": [
+            {"id": "add", "solution": "def add(a, b):\n    return a + b\n",
+             "tests": "def test_one():\n    assert add(1, 2) == 3\n\ndef test_neg():\n    assert add(-1, -1) == -2\n"},
+            {"id": "off-by-one", "solution": "def last(xs):\n    return xs[len(xs)]\n",
+             "tests": "def test_last():\n    assert last([1, 2, 3]) == 3\n"},
+            {"id": "broken", "solution": "def f(:\n",
+             "tests": "def test_f():\n    assert f() == 1\n"},
+        ]}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 201);
+    let job: JobSummary = res.json().await.unwrap();
+
+    // A device without the sandbox: nothing for it.
+    let stats = sim_worker::run(sim(&addr)).await.unwrap();
+    assert_eq!(
+        stats.completed, 0,
+        "a device without the sandbox got a unit"
+    );
+
+    // Two honest checkers and one that claims everything passes.
+    let with_python = |cheat| {
+        let mut o = sim(&addr);
+        o.python = Some(python.clone());
+        o.cheat = cheat;
+        o
+    };
+    let workers = [
+        sim_worker::Cheat::Honest,
+        sim_worker::Cheat::Constant { rate: 1.0 },
+        sim_worker::Cheat::Honest,
+    ]
+    .map(|c| tokio::spawn(sim_worker::run(with_python(c))));
+    for w in workers {
+        w.await.unwrap().unwrap();
+    }
+    let done = get_job(&addr, job.id).await;
+    assert_eq!(done.status, JobStatus::Done, "{:?}", done.error);
+    let r: JobResult = serde_json::from_value(done.result.unwrap()).unwrap();
+    assert_eq!(r.solved, 1);
+    let by_id = |id: &str| r.tasks.iter().find(|t| t.id == id).unwrap();
+    assert!(by_id("add").solved);
+    assert_eq!((by_id("add").passed, by_id("add").total), (2, 2));
+    let off = by_id("off-by-one");
+    assert!(!off.solved);
+    assert_eq!(off.results[0].outcome, "error");
+    assert!(off.results[0].message.contains("IndexError"), "{off:?}");
+    let broken = by_id("broken");
+    assert_eq!(broken.results[0].name, "(loading)");
+    assert!(
+        broken.results[0].message.contains("SyntaxError"),
+        "{broken:?}"
+    );
+}
+
 async fn seed_job(addr: &str) {
     create_pi_job(addr, 3, 100, 0).await;
 }

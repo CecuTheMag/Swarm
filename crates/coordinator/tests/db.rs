@@ -37,6 +37,7 @@ async fn worker_of(db: &PgPool, client_id: Uuid) -> Uuid {
         vendor: "test".into(),
         architecture: "test".into(),
         max_buffer_size: None,
+        capabilities: Vec::new(),
     };
     let registration = db::insert_worker(
         db,
@@ -1083,6 +1084,7 @@ async fn a_banned_client_is_blocked_and_what_it_decided_is_redone(db: PgPool) {
         vendor: "test".into(),
         architecture: "test".into(),
         max_buffer_size: None,
+        capabilities: Vec::new(),
     };
     assert!(matches!(
         db::insert_worker(

@@ -10,6 +10,7 @@ pub mod nn;
 mod pi;
 pub mod program;
 pub mod pt;
+pub mod pytest;
 pub mod sw;
 pub mod tt;
 
@@ -62,6 +63,11 @@ pub trait Template: Send + Sync {
     fn min_gpu_buffer(&self, _params: &Value) -> Option<u64> {
         None
     }
+    /// The capability a device needs for this template's units (spec 0025): only
+    /// devices that declared it in `hello` get them. None for most templates.
+    fn needs(&self) -> Option<&'static str> {
+        None
+    }
     /// Whether the job uses something meant only for tests, accepted only where
     /// `SWARM_TEST_MODELS=1` (spec 0017).
     fn test_only(&self, _params: &Value) -> bool {
@@ -80,7 +86,7 @@ pub struct Registered {
 }
 
 static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
-    let all: [&'static dyn Template; 7] = [
+    let all: [&'static dyn Template; 8] = [
         &pi::Pi,
         &pt::Pt,
         &nn::Nn,
@@ -88,6 +94,7 @@ static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
         &tt::Tt,
         &ai::Ai,
         &sw::Sw,
+        &pytest::Pytest,
     ];
     all.into_iter()
         .map(|template| Registered {
@@ -114,13 +121,13 @@ mod tests {
 
     #[test]
     fn registry_hashes_are_hex_sha256() {
-        for id in ["pi", "pt", "nn", "tt", "ai", "sw"] {
+        for id in ["pi", "pt", "nn", "tt", "ai", "sw", "pytest"] {
             let sha256 = get(id).unwrap().sha256.clone().unwrap();
             assert_eq!(sha256.len(), 64);
             assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
         }
         assert_eq!(get("program").unwrap().sha256, None);
-        assert_eq!(current_hashes().len(), 6);
+        assert_eq!(current_hashes().len(), 7);
     }
 
     #[test]

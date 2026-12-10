@@ -723,3 +723,81 @@ pub mod sw {
         pub columns: u32,
     }
 }
+
+pub mod pytest {
+    //! Python tests on the swarm (spec 0025): each task's solution against its tests, in
+    //! the sandbox of a native agent; two agents must give the same results.
+
+    use serde::{Deserialize, Serialize};
+    use ts_rs::TS;
+
+    pub const ID: &str = "pytest";
+    pub const VERSION: u32 = 1;
+    /// The capability a device needs for these units.
+    pub const NEEDS: &str = "python";
+
+    pub const MAX_TASKS: usize = 500;
+    pub const MAX_SOURCE_BYTES: usize = 64 << 10;
+    pub const MAX_TESTS: usize = 1000;
+    pub const MAX_MESSAGE_BYTES: usize = 2048;
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "PytestTask")]
+    pub struct Task {
+        pub id: String,
+        /// Python source of `solution.py`.
+        pub solution: String,
+        /// Python source with `test_*` functions; it sees the solution's names.
+        pub tests: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "PytestJobParams")]
+    pub struct JobParams {
+        pub tasks: Vec<Task>,
+    }
+
+    /// One task: a unit carries it whole.
+    pub type UnitParams = Task;
+
+    /// How one test went (as `sandbox::TestResult`).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "PytestOutcome")]
+    pub struct Outcome {
+        pub name: String,
+        /// `pass`, `fail`, `error` or `not_run`.
+        pub outcome: String,
+        pub message: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "PytestUnitOutput")]
+    pub struct UnitOutput {
+        pub results: Vec<Outcome>,
+        /// How the run ended: `exited`, `out_of_time`, `out_of_memory` or `trapped`.
+        pub ended: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "PytestTaskResult")]
+    pub struct TaskResult {
+        pub id: String,
+        pub passed: u32,
+        pub total: u32,
+        /// Every test passed, and there was at least one.
+        pub solved: bool,
+        pub ended: String,
+        pub results: Vec<Outcome>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "PytestResult")]
+    pub struct JobResult {
+        pub solved: u32,
+        pub tasks: Vec<TaskResult>,
+    }
+}

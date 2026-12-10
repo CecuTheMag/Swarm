@@ -89,6 +89,9 @@ pub struct Config {
     /// `/agent/update/` (`SWARM_AGENT_UPDATES`): the manifest, its signature and the
     /// binaries. The agents check the signature; this only serves the files.
     pub agent_updates: Option<std::path::PathBuf>,
+    /// Runtimes the agents fetch, served at `/runtimes/` (`SWARM_RUNTIMES`): CPython for
+    /// WebAssembly (spec 0025). The agents check each file's pinned SHA-256.
+    pub runtimes: Option<std::path::PathBuf>,
     /// The hosts devices reach this coordinator by from outside (`SWARM_PUBLIC_HOSTS`,
     /// comma-separated), which their key proofs may name (spec 0023, L4) besides the
     /// `Host` header: a proxy in front may pass on its own upstream's address instead.
@@ -122,6 +125,9 @@ impl Config {
             .filter(|h| !h.is_empty())
             .collect();
         cfg.agent_updates = std::env::var_os("SWARM_AGENT_UPDATES")
+            .filter(|d| !d.is_empty())
+            .map(Into::into);
+        cfg.runtimes = std::env::var_os("SWARM_RUNTIMES")
             .filter(|d| !d.is_empty())
             .map(Into::into);
         cfg
@@ -176,6 +182,7 @@ impl Default for Config {
             test_models: false,
             models_dir: "models".into(),
             agent_updates: None,
+            runtimes: None,
             public_hosts: Vec::new(),
         }
     }
@@ -673,6 +680,7 @@ mod tests {
                 vendor: "test".into(),
                 architecture: "test".into(),
                 max_buffer_size: None,
+                capabilities: Vec::new(),
             },
             connected_at: 0,
             units_done: 3,

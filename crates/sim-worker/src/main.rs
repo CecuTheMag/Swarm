@@ -42,6 +42,11 @@ struct Args {
     /// (spec 0023, L4).
     #[arg(long)]
     keyed: bool,
+    /// Run `pytest` units (spec 0025) with CPython for WASI from this folder
+    /// (scripts/fetch-python-wasi.sh).
+    #[cfg(feature = "sandbox")]
+    #[arg(long)]
+    python_wasi: Option<std::path::PathBuf>,
     /// Disconnect every worker after this many seconds.
     #[arg(long)]
     duration: Option<f64>,
@@ -133,6 +138,12 @@ async fn main() -> anyhow::Result<()> {
         ca_pem: args
             .ca
             .map(|path| std::fs::read(&path).with_context(|| format!("reading {}", path.display())))
+            .transpose()?,
+        #[cfg(feature = "sandbox")]
+        python: args
+            .python_wasi
+            .as_deref()
+            .map(|dir| sim_worker::load_python(dir).map(std::sync::Arc::new))
             .transpose()?,
     };
     let handles: Vec<_> = (0..args.workers)

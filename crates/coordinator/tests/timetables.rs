@@ -257,6 +257,7 @@ async fn worker(db: &PgPool) -> Uuid {
         vendor: "test".into(),
         architecture: "test".into(),
         max_buffer_size: None,
+        capabilities: Vec::new(),
     };
     let registration = db::insert_worker(
         db,

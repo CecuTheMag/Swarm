@@ -24,7 +24,7 @@
 		?Referrer-Policy same-origin
 	}
 
-	@coordinator path /api/* /ws/* /healthz /agent/update/*
+	@coordinator path /api/* /ws/* /healthz /agent/update/* /runtimes/*
 	handle @coordinator {
 		reverse_proxy https://coordinator:7700 {
 			transport http {

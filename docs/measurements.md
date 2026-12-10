@@ -810,3 +810,35 @@ Home page live field (1440×900):
 | 319 (300 more simulated) | 0.32 ms | — |
 | 19, tab hidden | — | 0 in 3 s |
 | 19, scrolled off screen | — | 0 in 3 s |
+
+## Python sandbox (spec 0025, 2026-12-10)
+
+CPython 3.15.2 for WASI under wasmtime 48, with the `pytest` template's pinned limits
+(fuel 20·10⁹, 256 MB, 64 KB of output). Times are one run each, from
+`cargo run --release -p sandbox --example check`, including starting CPython (no
+compiled bytecode: the standard library is read from source every run).
+
+| Machine | One task (start, import, 1–3 tests) | Loop of 10⁶ additions | 10⁷ | 3·10⁷ |
+|---|---|---|---|---|
+| MacBook, M1 Max | 142–164 ms | 253 ms | 1,240 ms | out of fuel at 1.76 s |
+| King, i5-14600KF | — | 181 ms | 895 ms | out of fuel at 1.27 s |
+| ThinkPad, Ryzen 7 7730U | — | 286 ms | 1,425 ms | out of fuel at 2.05 s |
+
+The fuel runs out at the same point on every machine; only the time differs.
+
+**Same output on every machine.** Eight tasks printing what could differ (string and
+tuple hashes, set order, the random generator, `os.urandom`, floats from `sin`, `exp`,
+`lgamma` and a long sum, the clock, `id` of a new object, deep recursion, a 1 GB
+allocation, an endless loop): byte-identical outputs on macOS (APFS) and on both Linux
+machines (ext4) — after one fix. The first run differed in `id(object())`: Linux lists
+folders in another order than macOS, CPython's imports read those listings, and so
+objects landed elsewhere in memory (which also reorders a set of plain objects). Since
+then the standard library comes from one zip in a fixed order, the runner sorts every
+listing and the run's files carry the fixed time.
+
+**End to end.** A job of two tasks on a local coordinator with a fresh agent: the agent
+fetched CPython from the coordinator (`/runtimes/`, 16 MB, checked by SHA-256), loaded
+it, reconnected offering `python`, and checked both: the right solution passed 2 of 2,
+an endless loop ended `out_of_time`. Coordinator test with simulated devices: a device
+without the sandbox gets no unit; one claiming every test passed loses to two honest
+ones.

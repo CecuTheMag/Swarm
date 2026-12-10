@@ -51,8 +51,9 @@ ones, which only checkers see. Text that "looks right" counts for nothing; only 
 builds of CPython for WASI, pinned by SHA-256), run by wasmtime inside the agent:
 - no network (WASI preview 1 has no sockets) and no file outside one throwaway folder
   per run, holding `solution.py` and the tests; the standard library is mounted read-only;
-- memory capped (256 MB), CPU time capped by fuel (about 10 s of a laptop's work per
-  run), output capped (64 KB);
+- memory capped (256 MB), CPU work capped by fuel (20·10⁹ units: 10 to 30 million
+  steps of a Python loop, about 1.5 s on an M1 Max; the same work on every machine, so
+  a slower one takes longer but stops at the same point), output capped (64 KB);
 - deterministic: the clock and the random generator given to the program are fixed, so
   two checkers get the same results. A test that depends on real time or randomness
   fails on both alike.
@@ -84,11 +85,36 @@ built-in example set), and a result page: each task with its solution and test t
    deterministic; tested against escapes (files, network, time, memory, fuel).
 2. **Check units** end to end: a job of tasks *with given solutions* (no model yet), two
    simulated and real agents checking them, the quorum, the result. This alone is useful
-   ("run these tests on the swarm") and tests the whole path without a model.
+   ("run these tests on the swarm") and tests the whole path without a model. Built as
+   its own template, `pytest` (below); phase 3's write units add their checks as its
+   units.
 3. **Write units**: the agent runs `llama-server` with the owner's model and the loop.
 4. **Measure**: a public task set (MBPP, CC BY 4.0, its 500 test problems; hidden tests
    are MBPP's own, the visible ones the first assert of each) on King's RTX 4060 and the
    MacBook, solved share and tasks per hour, in `docs/measurements.md`.
+
+## Check units: the `pytest` template (phase 2)
+
+- **Params:** `{"tasks": [{"id", "solution", "tests"}]}`, at most 500 tasks, 64 KB per
+  source. One unit per task, carrying it whole. **Output:** each test's name, outcome
+  (`pass`, `fail`, `error`, `not_run`) and message, and how the run ended (`exited`,
+  `out_of_time`, `out_of_memory`, `trapped`). Two outputs agree only if equal.
+  **Result:** per task the tests passed out of all, solved (all passed, the run
+  ended normally) and the outcomes; the number solved.
+- **Pin:** `templates/pytest/runtime.json`: CPython's build and its SHA-256, the
+  runner's SHA-256 (`templates/pytest/runner.py`) and the limits. The template's hash is
+  this file's, so an agent with another runtime or other limits refuses the units.
+- **Who gets the units.** A device says what else it can run in `hello`:
+  `capabilities: ["python"]` once its sandbox is ready. A template may need one
+  (`needs`, stored with the job); a unit that needs it goes only to devices that have
+  it, honeypots included. Running others' code is consent, as for a network's programs
+  (spec 0012): on the public network only devices that accept community work
+  (`--no-community` refuses both). `--no-python` turns the sandbox off.
+- **The runtime on the agent.** Fetched once into the state folder from the
+  coordinator (`/runtimes/<zip>`, `SWARM_RUNTIMES`), else from the pinned release,
+  checked against the pinned SHA-256 and unpacked without leaving its folder; compiled
+  code cached there. The agent loads it in the background and reconnects to offer
+  Python when it is ready.
 
 ## Acceptance criteria
 

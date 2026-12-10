@@ -6,6 +6,12 @@
 //! has no sockets, and none are granted), no other file, no environment. The clock and
 //! the random generator it sees are fixed, so the same program gives the same output on
 //! every machine. Memory, CPU work (fuel) and output are capped.
+//!
+//! The host's file system must not show through either: Linux lists a folder in another
+//! order than macOS, which would change what `os.listdir` returns and even where objects
+//! land in memory (`id`, the order of a set of objects). So the standard library is
+//! given as one zip built in a fixed order (imports read its index, not a folder), the
+//! runner sorts every folder listing, and the run's files carry a fixed time.
 
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
@@ -66,14 +72,23 @@ pub struct Python {
     stdlib: PathBuf,
 }
 
+impl std::fmt::Debug for Python {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Python({})", self.stdlib.display())
+    }
+}
+
 /// The time the program sees: always 2026-01-01 00:00:00 UTC.
+const FIXED_TIME: u64 = 1_767_225_600;
+
+/// The program's wall clock: always [`FIXED_TIME`].
 struct FixedWallClock;
 impl HostWallClock for FixedWallClock {
     fn resolution(&self) -> Duration {
         Duration::from_secs(1)
     }
     fn now(&self) -> Duration {
-        Duration::from_secs(1_767_225_600)
+        Duration::from_secs(FIXED_TIME)
     }
 }
 
@@ -93,6 +108,79 @@ struct State {
     limits: StoreLimits,
 }
 
+/// The folder the guest sees as `/lib`, made once next to the runtime (`dir/guest-lib`):
+/// `python3XY.zip`, the whole standard library stored in path order, which CPython reads
+/// before any folder, and `python3.XY/os.py` alone, the landmark CPython looks for to find
+/// its prefix. Nothing in it depends on how the host lists folders.
+fn guest_lib(dir: &Path) -> anyhow::Result<PathBuf> {
+    use std::io::Write;
+    let lib = dir.join("lib");
+    let mut versions = Vec::new();
+    for entry in std::fs::read_dir(&lib)
+        .map_err(|e| anyhow::anyhow!("no standard library at {}: {e}", lib.display()))?
+    {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.starts_with("python3.") {
+            versions.push(name);
+        }
+    }
+    let [version] = versions.as_slice() else {
+        bail!(
+            "{} holds {} python3.* folders, not one",
+            lib.display(),
+            versions.len()
+        );
+    };
+    let guest = dir.join("guest-lib");
+    let zip_name = format!("{}.zip", version.replace('.', ""));
+    if guest.join(&zip_name).is_file() {
+        return Ok(guest);
+    }
+    let stdlib = lib.join(version);
+    let mut files = Vec::new();
+    let mut folders = vec![stdlib.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    let mut names: Vec<(String, PathBuf)> = files
+        .into_iter()
+        .map(|p| {
+            let rel = p.strip_prefix(&stdlib).expect("under the library");
+            let name = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            (name, p)
+        })
+        .collect();
+    names.sort();
+    let tmp = dir.join("guest-lib.new");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join(version))?;
+    std::fs::copy(stdlib.join("os.py"), tmp.join(version).join("os.py"))?;
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(tmp.join(&zip_name))?);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::default());
+    for (name, path) in &names {
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(&std::fs::read(path)?)?;
+    }
+    zip.finish()?;
+    let _ = std::fs::remove_dir_all(&guest);
+    std::fs::rename(&tmp, &guest)?;
+    Ok(guest)
+}
+
 impl Python {
     /// Loads `dir/python.wasm` with its standard library `dir/lib`. Compiling it takes a
     /// few seconds; with `cache`, later loads reuse the compiled code from that folder.
@@ -101,19 +189,15 @@ impl Python {
         config.consume_fuel(true);
         if let Some(cache) = cache {
             let mut c = wasmtime::CacheConfig::new();
-            c.with_directory(cache);
+            // wasmtime takes only an absolute folder.
+            c.with_directory(std::path::absolute(cache)?);
             config.cache(Some(wasmtime::Cache::new(c)?));
         }
         let engine = Engine::new(&config)?;
         let wasm = dir.join("python.wasm");
         let module = Module::from_file(&engine, &wasm)
             .map_err(|e| anyhow::anyhow!("compiling {}: {e:#}", wasm.display()))?;
-        let stdlib = dir.join("lib");
-        anyhow::ensure!(
-            stdlib.is_dir(),
-            "no standard library at {}",
-            stdlib.display()
-        );
+        let stdlib = guest_lib(dir)?;
         Ok(Self {
             engine,
             module,
@@ -137,7 +221,13 @@ impl Python {
         }
         let work = tempdir()?;
         for (name, bytes) in files {
-            std::fs::write(work.path.join(name), bytes)?;
+            let path = work.path.join(name);
+            std::fs::write(&path, bytes)?;
+            // The run's clock, not the host's.
+            std::fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(FIXED_TIME))?;
         }
         let stdout = MemoryOutputPipe::new(limits.output_bytes);
         let stderr = MemoryOutputPipe::new(limits.output_bytes);
@@ -257,39 +347,7 @@ pub struct TestResult {
 /// The test runner: imports the solution, runs each `test_*` function of the tests in
 /// name order, and writes the results to `results.json` after each, so a run cut short
 /// still reports the tests it finished.
-const RUNNER: &str = r#"
-import json, sys
-sys.path.insert(0, "/work")
-results = []
-def save():
-    with open("/work/results.json", "w") as f:
-        json.dump(results, f)
-def short(e):
-    text = f"{type(e).__name__}: {e}"
-    return text[:2048]
-save()
-ns = {"__name__": "tests"}
-try:
-    with open("/work/tests.py") as f:
-        source = f.read()
-    exec(compile("from solution import *\n" + source, "tests.py", "exec"), ns)
-except BaseException as e:
-    results.append({"name": "(loading)", "outcome": "error", "message": short(e)})
-    save()
-    sys.exit(0)
-names = sorted(k for k, v in ns.items() if k.startswith("test_") and callable(v))
-results.extend({"name": n, "outcome": "not_run", "message": ""} for n in names)
-save()
-for i, n in enumerate(names):
-    try:
-        ns[n]()
-        results[i] = {"name": n, "outcome": "pass", "message": ""}
-    except AssertionError as e:
-        results[i] = {"name": n, "outcome": "fail", "message": short(e)}
-    except BaseException as e:
-        results[i] = {"name": n, "outcome": "error", "message": short(e)}
-    save()
-"#;
+const RUNNER: &str = include_str!("../../../templates/pytest/runner.py");
 
 /// The results of `tests` (Python source with `test_*` functions) against `solution`
 /// (Python source), and how the run ended.
@@ -315,6 +373,70 @@ pub fn run_tests(
         .and_then(|(_, b)| serde_json::from_slice::<Vec<TestResult>>(b).ok())
         .unwrap_or_default();
     Ok((results, run.ended))
+}
+
+/// The `pytest` template's pin (spec 0025): CPython's build, the runner and the limits.
+pub const RUNTIME_JSON: &str = include_str!("../../../templates/pytest/runtime.json");
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Runtime {
+    pub python: PythonBuild,
+    pub runner_sha256: String,
+    pub limits: RuntimeLimits,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PythonBuild {
+    pub version: String,
+    /// How the sandbox lays it out for the guest: a change here changes the pin.
+    pub layout: String,
+    pub zip: String,
+    pub url: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct RuntimeLimits {
+    pub memory_bytes: usize,
+    pub fuel: u64,
+    pub output_bytes: usize,
+}
+
+/// The pinned runtime.
+pub fn runtime() -> Runtime {
+    serde_json::from_str(RUNTIME_JSON).expect("templates/pytest/runtime.json is valid")
+}
+
+/// One `pytest` unit: the task's solution against its tests, with the pinned limits.
+pub fn check_task(
+    python: &Python,
+    task: &protocol::templates::pytest::Task,
+) -> anyhow::Result<protocol::templates::pytest::UnitOutput> {
+    use protocol::templates::pytest::{Outcome, UnitOutput};
+    let l = runtime().limits;
+    let limits = Limits {
+        memory_bytes: l.memory_bytes,
+        fuel: l.fuel,
+        output_bytes: l.output_bytes,
+    };
+    let (results, ended) = run_tests(python, &task.solution, &task.tests, limits)?;
+    Ok(UnitOutput {
+        results: results
+            .into_iter()
+            .map(|r| Outcome {
+                name: r.name,
+                outcome: r.outcome,
+                message: r.message,
+            })
+            .collect(),
+        ended: match ended {
+            Ended::Exited { .. } => "exited",
+            Ended::OutOfTime => "out_of_time",
+            Ended::OutOfMemory => "out_of_memory",
+            Ended::Trapped { .. } => "trapped",
+        }
+        .into(),
+    })
 }
 
 #[cfg(test)]
@@ -418,6 +540,59 @@ mod tests {
         assert!(out(&a).starts_with("1767225600.0 "), "{}", out(&a));
     }
 
+    /// The host's file system does not show through: listings come in name order (Linux
+    /// lists by hash, macOS by name), the run's files carry the fixed time, and the
+    /// standard library comes from the zip.
+    #[test]
+    fn listings_and_file_times_are_fixed() {
+        let Some(py) = python() else {
+            return;
+        };
+        let mut files: Vec<(String, String)> = ["zeta", "alpha", "mid", "beta", "omega", "kappa"]
+            .iter()
+            .map(|n| (format!("{n}.txt"), String::new()))
+            .collect();
+        files.push((
+            "solution.py".into(),
+            "import os, sys\n\
+             def info():\n\
+             \x20   return [os.listdir('/work'), [e.name for e in os.scandir('/work')],\n\
+             \x20           os.stat('/work/alpha.txt').st_mtime, sys.modules['json'].__file__]\n"
+                .into(),
+        ));
+        files.push((
+            "tests.py".into(),
+            "def test_info():\n    assert info() == None, repr(info())\n".into(),
+        ));
+        let solution = &files[files.len() - 2].1.clone();
+        let tests = &files[files.len() - 1].1.clone();
+        // Through the runner, as units run; the extra files go in beside the solution.
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .filter(|(n, _)| n.ends_with(".txt"))
+            .map(|(n, b)| (n.as_str(), b.as_bytes()))
+            .chain([
+                ("solution.py", solution.as_bytes()),
+                ("tests.py", tests.as_bytes()),
+                ("runner.py", RUNNER.as_bytes()),
+            ])
+            .collect();
+        let run = py.run(&refs, "runner.py", Limits::default()).unwrap();
+        let results = String::from_utf8_lossy(
+            &run.files
+                .iter()
+                .find(|(n, _)| n == "results.json")
+                .unwrap()
+                .1,
+        )
+        .into_owned();
+        let names = "['alpha.txt', 'beta.txt', 'kappa.txt', 'mid.txt', 'omega.txt', \
+                     'results.json', 'runner.py', 'solution.py', 'tests.py', 'zeta.txt']";
+        let want =
+            format!("[{names}, {names}, 1767225600.0, '/lib/python315.zip/json/__init__.py']");
+        assert!(results.contains(&want), "{results}");
+    }
+
     /// Nothing outside its folder: not the host's files, not the network, not a way out
     /// of the folder, not the host's environment.
     #[test]
@@ -492,5 +667,15 @@ mod tests {
         assert_eq!(ended, Ended::OutOfTime);
         let got: Vec<&str> = results.iter().map(|r| r.outcome.as_str()).collect();
         assert_eq!(got, ["pass", "not_run", "not_run"]);
+    }
+
+    #[test]
+    fn the_pin_names_this_runner() {
+        use sha2::{Digest, Sha256};
+        let hex: String = Sha256::digest(RUNNER.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(runtime().runner_sha256, hex);
     }
 }

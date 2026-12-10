@@ -112,12 +112,16 @@ services:
       SWARM_MODELS_DIR: /models
       # The native agent's signed updates (spec 0022), copied by `just deploy-update`.
       SWARM_AGENT_UPDATES: /agent-updates
+      # CPython for WebAssembly, for the agents' Python checks (spec 0025):
+      # sh scripts/fetch-python-wasi.sh <tmp> ~/swarm-runtimes.
+      SWARM_RUNTIMES: /runtimes
       # The public address devices sign their key proofs for (spec 0023, L4): the Caddy in
       # front passes its upstream's address as Host, not this one.
       SWARM_PUBLIC_HOSTS: ${SWARM_PUBLIC_HOSTS:-swarmrelay.duckdns.org}
     volumes:
       - "${HOME}/swarm-models:/models:ro"
       - "${HOME}/swarm-agent-updates:/agent-updates:ro"
+      - "${HOME}/swarm-runtimes:/runtimes:ro"
       - tls:/tls:ro
     depends_on:
       postgres: { condition: service_healthy }

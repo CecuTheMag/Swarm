@@ -10,4 +10,9 @@ vendor: string, architecture: string,
  * The GPU's largest buffer (`maxBufferSize`), so the coordinator gives language-model
  * units only to devices that can hold the model (spec 0017). None without a GPU.
  */
-max_buffer_size?: number, };
+max_buffer_size?: number, 
+/**
+ * What else the device can run (spec 0025): `python`, the sandbox of the coding
+ * agent's tests. Jobs that need one go only to devices that list it.
+ */
+capabilities?: Array<string>, };

@@ -1,0 +1,16 @@
+{
+  "python": {
+    "version": "3.15.2",
+    "build": "wasi_sdk-33",
+    "zip": "python-3.15.2-wasi_sdk-33.zip",
+    "url": "https://github.com/brettcannon/cpython-wasi-build/releases/download/v3.15.2/python-3.15.2-wasi_sdk-33.zip",
+    "sha256": "b8a63559c56760bbdc310dedb74fd69d10bcbafae26b705bea0ad353ad256888",
+    "layout": "stdlib zip in path order, sorted listings, fixed file times (v1)"
+  },
+  "runner_sha256": "9459c984b42b41b8ff2896269fe9a7f2dace6de42e142606c993436d68549f22",
+  "limits": {
+    "memory_bytes": 268435456,
+    "fuel": 20000000000,
+    "output_bytes": 65536
+  }
+}

@@ -47,6 +47,7 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--battery-min P` | 30 | On battery, pause below this charge. |
 | `--telemetry` | off | Send the network hourly counts of how free this computer was (only with `--join`). |
 | `--cpu-only` | | Leave the graphics card alone. |
+| `--no-python` | | Do not check others' Python code (spec 0025). Otherwise the agent fetches CPython for WebAssembly once (16 MB) and runs tests in its sandbox: no files, network or real clock reach the code. On the public network only with community work allowed. |
 | `--no-tray` | | No tray icon. |
 | `--no-updates` | | Do not update itself. |
 | `--ignore-metered` | | Compute on a metered connection too. |

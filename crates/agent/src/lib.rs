@@ -5,6 +5,7 @@
 
 pub mod gpu;
 pub mod probe;
+pub mod python;
 pub mod rules;
 pub mod service;
 pub mod status;
@@ -15,7 +16,7 @@ pub mod update;
 use anyhow::bail;
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, pt, sw, tt},
+    templates::{ai, nn, pi, pt, pytest, sw, tt},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -56,6 +57,7 @@ pub struct Pins {
     nn: String,
     tt: String,
     sw: String,
+    pytest: String,
 }
 
 impl Default for Pins {
@@ -67,6 +69,7 @@ impl Default for Pins {
             nn: hash(gpu::NN_WGSL),
             tt: hash(include_str!("../../../templates/tt/vectors.json")),
             sw: hash(include_str!("../../../templates/sw/vectors.json")),
+            pytest: hash(sandbox::RUNTIME_JSON),
         }
     }
 }
@@ -79,6 +82,7 @@ impl Pins {
             nn::ID => Some(&self.nn),
             tt::ID => Some(&self.tt),
             sw::ID => Some(&self.sw),
+            pytest::ID => Some(&self.pytest),
             _ => None,
         }
     }
@@ -92,6 +96,8 @@ pub struct Agent {
     pins: Pins,
     gpu: Option<Mutex<gpu::Gpu>>,
     fuel: u64,
+    /// The Python sandbox (spec 0025), once it is ready on this computer.
+    pub python: python::Ready,
 }
 
 impl Agent {
@@ -100,6 +106,7 @@ impl Agent {
             pins: Pins::default(),
             gpu: gpu.map(Mutex::new),
             fuel: worker_core::DEFAULT_FUEL,
+            python: python::Ready::default(),
         }
     }
 
@@ -118,6 +125,10 @@ impl Agent {
             architecture: std::env::consts::ARCH.into(),
             // No language models yet: reporting a GPU buffer would bring their units.
             max_buffer_size: None,
+            capabilities: match self.python.get() {
+                Some(_) => vec![pytest::NEEDS.to_owned()],
+                None => Vec::new(),
+            },
         }
     }
 }
@@ -137,6 +148,12 @@ impl Engine for Agent {
             return Outcome::failed(format!(
                 "template {id} hash mismatch; refusing to run (this agent may be out of date)"
             ));
+        }
+        if id == pytest::ID {
+            return match self.python.get() {
+                Some(python) => python::check(python, &unit.params).into(),
+                None => Outcome::failed("the Python sandbox is not ready on this computer"),
+            };
         }
         if let Some(gpu) = &self.gpu
             && let Ok(gpu) = gpu.try_lock()

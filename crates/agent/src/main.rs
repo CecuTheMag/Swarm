@@ -88,6 +88,11 @@ struct RunArgs {
     /// Do not run reviewed community programs on the public network.
     #[arg(long)]
     no_community: bool,
+    /// Do not check Python code (spec 0025). The agent otherwise fetches CPython for
+    /// WebAssembly once and runs others' tests in its sandbox: no files, network or
+    /// clock of this computer reach the code.
+    #[arg(long)]
+    no_python: bool,
     /// Trust only the CA certificates in this PEM file (a private network's coordinator,
     /// spec 0023).
     #[arg(long)]
@@ -148,6 +153,9 @@ impl RunArgs {
         }
         if self.no_community {
             a.push("--no-community".into());
+        }
+        if self.no_python {
+            a.push("--no-python".into());
         }
         if self.telemetry {
             a.push("--telemetry".into());
@@ -371,6 +379,25 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         (Some(g.info.name.clone()), g.templates())
     });
     let engine = Arc::new(Agent::new(gpu));
+    // The Python sandbox loads in the background; once it is ready the connection
+    // starts again, to say so in `hello`.
+    let python_ready = Arc::new(tokio::sync::Notify::new());
+    if !args.no_python {
+        let (state, url, ca, ready) = (
+            state.clone(),
+            args.url.clone(),
+            ca_pem.clone(),
+            engine.python.clone(),
+        );
+        let notify = python_ready.clone();
+        tokio::spawn(async move {
+            agent::python::prepare(state, url, ca, ready.clone()).await;
+            if ready.get().is_some() {
+                // Only a running connection restarts; the next one says it anyway.
+                notify.notify_waiters();
+            }
+        });
+    }
 
     // One slot per core. The coordinator lets a connection hold half as many units
     // again (protocol::lease_limit), fetched ahead so no slot idles for a round trip;
@@ -472,9 +499,15 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             () = updated.notified() => restart_updated(),
         }
         let started = Instant::now();
+        opts.device = engine.device_info();
         let session = worker_core::run(opts.clone(), engine.clone());
         let ended = tokio::select! {
             r = session => r,
+            () = python_ready.notified() => {
+                tracing::info!("reconnecting to offer Python checks");
+                wait = FIRST_WAIT;
+                continue;
+            }
             () = stop_signal() => {
                 tracing::info!("stopping");
                 return Ok(());

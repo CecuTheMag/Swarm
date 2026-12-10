@@ -52,4 +52,5 @@ time = "0.3.55"
 tokio-tungstenite = "0.30.0"
 uuid = "1.29.0"
 worker-core = { path = "../worker-core" }
+sim-worker = { path = "../sim-worker", features = ["sandbox"] }
 base64 = "0.22.1"

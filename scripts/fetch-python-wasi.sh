@@ -2,9 +2,10 @@
 # CPython for WebAssembly (WASI preview 1), the coding agent's sandbox (spec 0025):
 # Brett Cannon's builds of CPython for WASI, release v3.15.2, pinned by SHA-256.
 #
-#     sh scripts/fetch-python-wasi.sh DIR
+#     sh scripts/fetch-python-wasi.sh DIR [ZIPDIR]
 #
-# leaves DIR/python.wasm and DIR/lib/python3.15. Not committed (43 MB).
+# leaves DIR/python.wasm and DIR/lib/python3.15 (not committed: 43 MB), and with ZIPDIR
+# also the zip there, for a coordinator to serve at /runtimes/ (SWARM_RUNTIMES).
 set -eu
 dir=${1:?usage: fetch-python-wasi.sh DIR}
 url=https://github.com/brettcannon/cpython-wasi-build/releases/download/v3.15.2/python-3.15.2-wasi_sdk-33.zip
@@ -18,5 +19,9 @@ if [ "$got" != "$sha" ]; then
   exit 1
 fi
 unzip -q -o "$tmp/python.zip" -d "$dir"
+if [ -n "${2:-}" ]; then
+  mkdir -p "$2"
+  cp "$tmp/python.zip" "$2/$(basename "$url")"
+fi
 rm -rf "$tmp"
 ls -l "$dir/python.wasm"

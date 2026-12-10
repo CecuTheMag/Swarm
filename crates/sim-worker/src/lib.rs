@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, nn, pi, program, pt, sw, tt},
+    templates::{ai, nn, pi, program, pt, pytest, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -64,6 +64,9 @@ pub struct Options {
     /// PEM certificates of a private CA to trust instead of the public roots, for a
     /// coordinator whose certificate `coordinator tls-init` issued (spec 0023).
     pub ca_pem: Option<Vec<u8>>,
+    /// Runs `pytest` units (spec 0025) and says so in `hello`.
+    #[cfg(feature = "sandbox")]
+    pub python: Option<Arc<sandbox::Python>>,
 }
 
 impl Default for Options {
@@ -86,6 +89,8 @@ impl Default for Options {
             gpu_buffer: None,
             ai_unfit: false,
             ca_pem: None,
+            #[cfg(feature = "sandbox")]
+            python: None,
         }
     }
 }
@@ -128,6 +133,11 @@ impl Cheat {
             // No hits at all: passes the form checks, disagrees with honest devices
             // wherever the query aligns with something.
             sw::ID => Some(json!({ "hits": [] })),
+            // Every test passed: what a lazy or dishonest checker would claim.
+            pytest::ID => Some(json!({
+                "results": [{ "name": "test_all", "outcome": "pass", "message": "" }],
+                "ended": "exited",
+            })),
             program::ID => {
                 let output: Vec<u8> = if constant {
                     b"swarm".to_vec()
@@ -184,6 +194,8 @@ struct Simulated {
     cheat: Cheat,
     ai_unfit: bool,
     fuel: u64,
+    #[cfg(feature = "sandbox")]
+    python: Option<Arc<sandbox::Python>>,
 }
 
 impl Engine for Simulated {
@@ -197,6 +209,19 @@ impl Engine for Simulated {
         if let Some(fake) = self.cheat.falsify(&unit.template.id, &unit.params) {
             return Outcome::Done(fake);
         }
+        #[cfg(feature = "sandbox")]
+        if unit.template.id == pytest::ID {
+            let Some(python) = &self.python else {
+                return Outcome::failed("no sandbox on this device");
+            };
+            return match serde_json::from_value::<pytest::Task>(unit.params) {
+                Ok(task) => match sandbox::check_task(python, &task) {
+                    Ok(out) => Outcome::Done(serde_json::to_value(out).expect("outputs serialise")),
+                    Err(e) => Outcome::failed(format!("{e:#}")),
+                },
+                Err(e) => Outcome::failed(e),
+            };
+        }
         if unit.template.id == ai::ID {
             return match serde_json::from_value::<ai::UnitParams>(unit.params) {
                 Ok(p) => Outcome::Done(
@@ -209,12 +234,27 @@ impl Engine for Simulated {
     }
 }
 
+/// CPython for WASI from `dir`, its compiled code cached beside it.
+#[cfg(feature = "sandbox")]
+pub fn load_python(dir: &std::path::Path) -> anyhow::Result<sandbox::Python> {
+    sandbox::Python::load(dir, Some(&dir.join("compiled")))
+}
+
 /// Runs one simulated worker until it is done (see [`Options`]).
 pub async fn run(opts: Options) -> anyhow::Result<Stats> {
+    #[cfg(feature = "sandbox")]
+    let capabilities = match opts.python {
+        Some(_) => vec![pytest::NEEDS.to_owned()],
+        None => Vec::new(),
+    };
+    #[cfg(not(feature = "sandbox"))]
+    let capabilities = Vec::new();
     let engine = Arc::new(Simulated {
         cheat: opts.cheat,
         ai_unfit: opts.ai_unfit,
         fuel: opts.fuel,
+        #[cfg(feature = "sandbox")]
+        python: opts.python,
     });
     let mut core = worker_core::Options::new(
         opts.url,
@@ -224,6 +264,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
             vendor: "cpu".into(),
             architecture: std::env::consts::ARCH.into(),
             max_buffer_size: opts.gpu_buffer,
+            capabilities,
         },
     );
     core.max_units = opts.max_units;
