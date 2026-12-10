@@ -309,7 +309,9 @@ the lab run**, one of:
 3. Measure agreement differently, for example the share of answers whose first 32 tokens
    match, at 1 stream, with a bar set now.
 
-The bar is not changed here: that is for the owner, and only before the lab run. The result goes into
+**Decided (owner, 10 December): option 1.** The bar stays as written; the lab run goes
+ahead and its result on criterion 3 is recorded as a no-go, with the lab's throughput and
+recovery as the evidence for the rest. The result goes into
 `docs/measurements.md` either way, and a no-go is reported as plainly as a go.
 
 **Needs the owner:** the lab for a few hours with its switch isolated, one PC to power off
