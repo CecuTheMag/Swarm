@@ -1,7 +1,7 @@
 # The test runner of the `pytest` template (spec 0025), run in the sandbox: imports the
 # solution, runs each `test_*` function of the tests in name order, and writes the
 # results to results.json after each, so a run cut short still reports what it finished.
-import json, os, posix, sys
+import json, os, posix, sys, traceback
 
 # Folders listed in name order, whatever the host's file system does: the import system
 # (through posix) and the program (through os) see the same order on every machine.
@@ -35,14 +35,22 @@ def save():
     with open("/work/results.json", "w") as f:
         json.dump(results, f)
 def short(e):
-    text = f"{type(e).__name__}: {e}"
+    # The exception, and where in the solution or the tests it happened: a bare
+    # `assert` says nothing by itself.
+    text = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+    frames = [f for f in traceback.extract_tb(e.__traceback__)
+              if f.filename in ("/work/solution.py", "/work/tests.py")]
+    if frames:
+        f = frames[-1]
+        text += f" ({f.filename[6:]}, line {f.lineno}" + (f": {f.line}" if f.line else "") + ")"
     return text[:2048]
 save()
 ns = {"__name__": "tests"}
 try:
     with open("/work/tests.py") as f:
         source = f.read()
-    exec(compile("from solution import *\n" + source, "tests.py", "exec"), ns)
+    exec("from solution import *", ns)
+    exec(compile(source, "/work/tests.py", "exec"), ns)
 except BaseException as e:
     results.append({"name": "(loading)", "outcome": "error", "message": short(e)})
     save()

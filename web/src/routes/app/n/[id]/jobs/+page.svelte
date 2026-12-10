@@ -19,6 +19,8 @@
 	import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 	import type { SwResult } from '#lib/protocol/SwResult.ts';
 	import { parseQueries } from '#lib/sw.ts';
+	import { EXAMPLE_TEXT as pyExample, parseTasks } from '#lib/console/pytest.ts';
+	import type { PytestResult } from '#lib/protocol/PytestResult.ts';
 	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
 	import { aiCatalogText } from '#lib/templates.ts';
@@ -39,7 +41,7 @@
 	const jobs = $derived(live ? sortedJobs(live.state) : []);
 
 	// What to compute, in plain terms; the technical fields stay one click away.
-	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'ai'>('pt');
+	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'ai'>('pt');
 	let quality = $state<'fast' | 'normal' | 'high'>('normal');
 	const QUALITY = {
 		fast: { width: 960, height: 540, spp: 64, passes: 4 },
@@ -237,6 +239,23 @@
 		};
 	}
 
+	// Python tests (spec 0025): each task's solution against its tests, in the sandbox of
+	// two installed agents.
+	let pySource = $state<'text' | 'file'>('text');
+	let pyText = $state('');
+	let pyFile = $state<File | null>(null);
+
+	/** The body of a Python test job, from the form. */
+	async function pytestJob() {
+		const tasks = parseTasks(pySource === 'text' ? pyText : ((await pyFile?.text()) ?? ''));
+		if (tasks.length === 0) throw new Error('Добавете поне една задача.');
+		return {
+			template: 'pytest',
+			params: { tasks },
+			...(network.view?.public ? {} : { quorum })
+		};
+	}
+
 	// Questions for a language model (spec 0017): every capable device runs the whole
 	// model and answers some of them. Test models are listed only when the address asks.
 	const aiModels = $derived(
@@ -292,24 +311,30 @@
 								? await timetableJob()
 								: template === 'sw'
 									? await alignmentJob()
-									: template === 'pi'
-										? { template, params: { units, samples_per_unit: samples, seed }, ...checked }
-										: template === 'nn'
-											? {
-													template,
-													params: {
-														dataset,
-														steps: nnSteps,
-														hidden: list(nnHidden),
-														layers: list(nnLayers),
-														learning_rate: list(nnLr),
-														batch: list(nnBatch),
-														seeds: nnSeeds,
-														seed
-													},
-													...checked
-												}
-											: { template, params: { width, height, tile, spp, passes, seed }, ...checked }
+									: template === 'pytest'
+										? await pytestJob()
+										: template === 'pi'
+											? { template, params: { units, samples_per_unit: samples, seed }, ...checked }
+											: template === 'nn'
+												? {
+														template,
+														params: {
+															dataset,
+															steps: nnSteps,
+															hidden: list(nnHidden),
+															layers: list(nnLayers),
+															learning_rate: list(nnLr),
+															batch: list(nnBatch),
+															seeds: nnSeeds,
+															seed
+														},
+														...checked
+													}
+												: {
+														template,
+														params: { width, height, tile, spp, passes, seed },
+														...checked
+													}
 			});
 		} catch (e) {
 			error = failureText(e);
@@ -419,6 +444,14 @@
 					data-testid="kind-sw"
 				>
 					<Icon name="dna" size={16} /> Последователности
+				</button>
+				<button
+					type="button"
+					aria-pressed={template === 'pytest'}
+					onclick={() => (template = 'pytest')}
+					data-testid="kind-pytest"
+				>
+					<Icon name="code" size={16} /> Python тестове
 				</button>
 				{#if flags.on('ai_jobs')}
 					<button
@@ -688,6 +721,59 @@
 						{/each}
 					</select>
 				</label>
+			{:else if template === 'pytest'}
+				<p class="muted">
+					Проверява решения на Python срещу техните тестове. Всяка задача се пуска в затворена среда
+					(Python в WebAssembly, без мрежа и без достъп до файловете на компютъра) на две
+					инсталирани програми Рояк, които трябва да получат един и същ резултат. Браузърите и
+					сървърът не изпълняват този код.
+				</p>
+				<div class="segmented stack-sm" role="group" aria-label="Откъде са задачите">
+					<button
+						type="button"
+						aria-pressed={pySource === 'text'}
+						onclick={() => (pySource = 'text')}
+					>
+						Въвеждане
+					</button>
+					<button
+						type="button"
+						aria-pressed={pySource === 'file'}
+						onclick={() => (pySource = 'file')}
+					>
+						От файл
+					</button>
+				</div>
+				{#if pySource === 'text'}
+					<label>
+						Задачи (JSON Lines: по една на ред, с полета „id“, „solution“ и „tests“; тестовете са
+						функции test_… с assert)
+						<textarea
+							rows="6"
+							bind:value={pyText}
+							spellcheck="false"
+							class="mono"
+							data-testid="pytest-tasks"
+							placeholder={pyExample.split('\n')[0]}></textarea>
+					</label>
+					<button
+						type="button"
+						class="ghost sm"
+						onclick={() => (pyText = pyExample)}
+						data-testid="pytest-example"
+					>
+						Попълни пример с три задачи
+					</button>
+				{:else}
+					<label>
+						Файл със задачите (JSON Lines или JSON, до 500 задачи)
+						<input
+							type="file"
+							accept=".jsonl,.json,.txt"
+							onchange={(e) => (pyFile = e.currentTarget.files?.[0] ?? null)}
+						/>
+					</label>
+				{/if}
 			{:else if template === 'ai'}
 				<p class="muted">
 					Езиков модел отговаря на много въпроси наведнъж. Всеки компютър с видеокарта пуска целия
@@ -992,6 +1078,20 @@
 							{#if job.result && swResult(job.result).queries[0]?.hits[0]}
 								<span class="muted">
 									най-близо: {swResult(job.result).queries[0].hits[0].name}
+								</span>
+							{/if}
+						{:else if job.template === 'pytest'}
+							<a
+								href={resolve('/app/n/[id]/jobs/[job]/tests', { id, job: job.id })}
+								data-testid="tests-link"
+							>
+								Тестове
+							</a>
+							{#if job.result}
+								<span class="muted">
+									решени {(job.result as unknown as PytestResult).solved} от {(
+										job.result as unknown as PytestResult
+									).tasks.length}
 								</span>
 							{/if}
 						{:else if job.template === 'ai'}
