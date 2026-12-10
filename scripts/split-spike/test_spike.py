@@ -60,6 +60,11 @@ class Stub(BaseHTTPRequestHandler):
     hash of the prompt, unless `drift` changes one of them."""
     drift = False
     down_until = 0.0
+    # Drop each completion's first connection without an answer, as an overflowing
+    # listen backlog does.
+    drop_first = False
+    dropped = set()
+    lock = threading.Lock()
 
     def log_message(self, *a):
         pass
@@ -69,6 +74,13 @@ class Stub(BaseHTTPRequestHandler):
             self.send_error(503)
             return
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/completion" and Stub.drop_first:
+            with Stub.lock:
+                first = body["prompt"] not in Stub.dropped
+                Stub.dropped.add(body["prompt"])
+            if first:
+                self.close_connection = True
+                return
         if self.path == "/apply-template":
             out = {"prompt": "|".join(m["content"] for m in body["messages"])}
         else:
@@ -86,10 +98,17 @@ class Stub(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class StubServer(ThreadingHTTPServer):
+    # Room for every stream's connection at once: with the default backlog of 5, Linux
+    # resets the connections beyond it when 16 streams connect together (macOS queues
+    # them, so it passed there).
+    request_queue_size = 64
+
+
 class MeasureTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+        cls.server = StubServer(("127.0.0.1", 0), Stub)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.server.server_address[1]}"
         cls.prompts = json.loads((measure.HERE / "prompts.json").read_text())
@@ -102,6 +121,8 @@ class MeasureTest(unittest.TestCase):
     def setUp(self):
         Stub.drift = False
         Stub.down_until = 0.0
+        Stub.drop_first = False
+        Stub.dropped = set()
 
     def measure(self, streams):
         runs = [measure.run(self.url, self.prompts, s, 32, 10, "") for s in streams]
@@ -119,6 +140,14 @@ class MeasureTest(unittest.TestCase):
             self.assertEqual(run["tokens"], 20 * 20)
             self.assertEqual(len(run["answers"]), 20)
             self.assertGreater(run["tokens_per_second"], 0)
+
+    def test_a_dropped_connection_is_asked_again(self):
+        ref = self.measure([4])
+        Stub.drop_first = True
+        r = self.measure([4])
+        self.assertEqual(len(Stub.dropped), 20)
+        self.assertEqual(r["runs"][0]["tokens"], 20 * 20)
+        self.assertTrue(compare.compare(ref, r)["meets_bar"])
 
     def test_agreement_with_the_reference(self):
         ref = self.measure([1])

@@ -11,6 +11,7 @@ standard library.
 """
 
 import argparse
+import http.client
 import json
 import sys
 import time
@@ -51,12 +52,29 @@ def ask(server: str, prompt: dict, n_predict: int, timeout: float, suffix: str) 
     }
 
 
+def ask_again_if_dropped(server: str, prompt: dict, n_predict: int, timeout: float,
+                         suffix: str, tries: int = 4) -> dict:
+    """`ask`, again when the connection was dropped before any answer: many streams
+    connecting at once can overflow the server's listen backlog (llama-server's HTTP
+    library keeps 5), and the request then never reached the model. Greedy decoding makes
+    the answer the same; the wait counts in the wall time."""
+    for attempt in range(tries):
+        try:
+            return ask(server, prompt, n_predict, timeout, suffix)
+        except (ConnectionResetError, http.client.RemoteDisconnected):
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.2 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def run(server: str, prompts: list, streams: int, n_predict: int, timeout: float, suffix: str) -> dict:
     """Every prompt once, `streams` at a time; the total rate counts all tokens over the
     wall time."""
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=streams) as pool:
-        answers = list(pool.map(lambda p: ask(server, p, n_predict, timeout, suffix), prompts))
+        answers = list(pool.map(
+            lambda p: ask_again_if_dropped(server, p, n_predict, timeout, suffix), prompts))
     wall = time.monotonic() - started
     tokens = sum(a["predicted_n"] for a in answers)
     return {"streams": streams, "wall_seconds": wall, "tokens": tokens,
