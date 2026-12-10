@@ -201,58 +201,98 @@ Playwright with the tiny model; measurements on real devices in
 
 ## Stage 2: one model across a lab
 
-Status: draft, 7 December 2026. A proposal and a measurement plan, not a design: nothing
-here is built, and no number below is a result.
+Status: revised 10 December 2026 with the lab's own numbers and a measurement harness
+(`scripts/split-spike/`). Still a measurement plan, not a design: nothing is built into
+the agent, and no number below is a result.
 
 **Why revisit.** The jury (НОИТ, December 2026) asked for a large model, not only small
 ones. The "not" above was about phones on Wi-Fi in a browser. A school lab is wired PCs on
 one switch, with the native agent (spec 0022) giving each PC its RAM, so the question is
 open again for that case only. Browsers and phones keep the phase 1 design.
 
-**The idea.** A mixture-of-experts model with few active parameters (candidate:
-Qwen3.6-35B-A3B, about 20 GB quantised; its licence and size are **to be confirmed on the
-model card**, the sources found disagree) is split in layers over the lab's PCs, each
-holding a share that fits its RAM, and runs as a pipeline over the LAN. Few active
-parameters means each token reads little memory per device, which is what limits slow PCs.
-Built on an existing engine (llama.cpp's distributed RPC mode is the first candidate), not
-a new inference engine.
+**The idea.** A mixture-of-experts model with few active parameters is split in layers
+over the lab's PCs, each holding the share its free RAM allows, and runs as a pipeline
+over the LAN. Few active parameters means each token reads little memory per PC, which is
+what limits old PCs; a layer split sends only one small vector per token per hop. Built on
+llama.cpp's RPC backend (each PC runs `rpc-server`, one host runs `llama-server --rpc`),
+not on an engine of our own.
 
-**What it is for.** Overnight batch work (summarise a term's essays, transcribe lessons,
-label a collection) on a model no single lab PC can hold, with the school's data never
-leaving the lab. It is **not** a chat product: expect a few tokens per second.
+**What it is for.** Overnight batch work (summarise a term's essays, label a collection)
+on a model no single lab PC can hold, with the school's data never leaving the lab. It is
+**not** a chat product: expect a few tokens per second.
 
-**Hard parts, in order of risk.**
+### What the lab allows (arithmetic, to be checked by the measurement)
 
-1. Speed on old PCs: unknown until measured. Secondhand reports exist only for two GPUs.
-2. A PC leaving mid-run breaks the pipeline: needs spare capacity and a restart that
-   resumes from the prompt, not from nothing.
-3. Verification: a quorum of identical answers does not fit a pipeline. Options: a fixed
-   prompt set checked against a single-machine reference on a bigger host, spot-checking
-   stages by recomputing them on a second PC, and known-answer prompts mixed into the
-   batch.
-4. Peer traffic must be authenticated and encrypted (spec 0023, L7); llama.cpp's RPC
-   port must never be exposed.
-5. Fairness to lessons: the pipeline stops when a PC's user returns (spec 0022 rules), so
-   it needs the lab to be idle as a whole; that is what the idle telemetry measures.
+The lab measured on 4 November (docs/measurements.md): **13 PCs, Intel i3 of 2011–2012,
+4 GB RAM, Windows 10**, no usable GPU. Sandy and Ivy Bridge i3s have AVX but not AVX2 or
+FMA, which llama.cpp's fastest CPU kernels use.
 
-**Measurement plan (a spike, before any claim).** On the real lab, all PCs on one switch,
-a fixed set of 20 prompts, greedy decoding:
+| Quantity | Estimate | Why |
+|---|---|---|
+| RAM a PC can lend | 1.5–2.0 GB | Windows 10 idles at about 2 GB of 4 GB; the bar below keeps 25 % of each PC's RAM (1 GB) for the system on top |
+| Pool across 13 PCs | 19–26 GB | |
+| Usable for weights | about 14–20 GB | Each stage also needs its share of the KV cache and compute buffers (assumed ~0.5 GB per PC, to be measured) |
+| Qwen3-30B-A3B at Q4_K_M | 18.6 GB | Apache-2.0, 48 layers, 3.3 B of 30.5 B parameters active per token |
+| Qwen3-30B-A3B at Q3_K_M / IQ3_XXS | about 14.7 / 12 GB | Lower quality; to be checked on the prompt set |
+| Weights read per token | about 1.9 GB at Q4 | 3.3 B active parameters at ~4.5 bits, spread over the stages, read one stage after another |
+| Memory bandwidth per PC | about 10 GB/s | Dual-channel DDR3 in practice |
+| Network per token per hop | a few KB | One activation vector (2 048 numbers); 13 hops of ~1 ms on a 1 Gbit/s switch |
 
-| Measure | Why |
-|---|---|
-| Tokens per second, one stream, and total with 4 and 16 streams at once | Single-stream speed and what batching buys |
-| Time to load the model into the lab's RAM, and network use while loading | Setup cost |
-| Output agreement with a single-machine reference run, per prompt | Do heterogeneous CPUs and quantisation change answers? |
-| A PC powered off mid-run: time to resume, and whether any wrong output is produced | Fault tolerance |
-| CPU and RAM left for the user while it runs | Whether lessons can coexist |
+So, on paper: **Q4 does not fit with the margin the bar asks for; a 3-bit quantisation
+does, just.** Single-stream speed is bounded by reading ~1.9 GB at ~10 GB/s plus the AVX-only
+compute: in the order of **0.5–2 tokens per second**. Batched streams read the shared
+layers once for all of them, which is where the bar's total throughput must come from.
+Each of these is a guess until the spike measures it.
 
-**Go / no-go bar (draft; fixed in writing before the run, adjusted only before, never
-after).** Go if all hold: total throughput over 16 streams of at least 2 tokens per
-second; at least 95 % of tokens identical to the reference on the prompt set; recovery
-from one lost PC in under 60 s with no wrong output; the model fits the lab's RAM with at
-least 25 % left for the system. If it misses, the fallback is what phase 1 already does:
-small whole models on single machines, plus a mid-size model on the PCs with enough RAM.
-The honest description of the result goes in `docs/measurements.md` either way.
+The original candidate, "Qwen3.6-35B-A3B", could not be confirmed on any model card; it is
+replaced by Qwen3-30B-A3B, whose licence (Apache-2.0) and sizes are published.
 
-**Needs the owner:** the lab for a few hours, a PC to power off on purpose, a bigger
-machine (or a rented one) for the reference run.
+### Hard parts, in order of risk
+
+1. **Memory and speed on these PCs:** above; the spike decides.
+2. **A PC leaving breaks the pipeline.** llama.cpp has no fault tolerance: the run fails
+   and starts again without that PC (a spare is needed). Each prompt restarts from its
+   beginning; a finished answer is kept.
+3. **Verification:** a quorum of identical answers does not fit a pipeline. The spike
+   compares every answer with a reference run of the same model and quantisation on one
+   bigger machine, token by token; later, known-answer prompts mixed into each batch.
+4. **Security.** `rpc-server` has no authentication: its own README says never to run it
+   on an open network, and it is not hardened against a malicious client. **For the spike**
+   it runs only on the lab's switch with the lab cut off from the school network, and
+   is stopped afterwards. **In the agent** it would listen on loopback only, reached
+   through the mutual-TLS tunnel of spec 0023 (L7), never exposed.
+5. **Fairness to lessons:** the pipeline needs the lab idle as a whole (overnight); one
+   student touching one PC stops a run (spec 0022's rules). The idle telemetry measures
+   how often whole-lab windows exist.
+
+### The spike (owner, a few hours in the lab)
+
+`scripts/split-spike/` holds everything, with the steps in its README:
+
+- `plan.py` takes each PC's free RAM (from `swarm-agent info`) and a model file, prints
+  the layer split llama.cpp should use, and says whether the RAM bar can hold before any
+  download.
+- `measure.py` drives `llama-server` (the head) over its HTTP API with the 20 fixed prompts
+  of `prompts.json`, greedy, at 1, 4 and 16 streams at once, and records tokens per
+  second, load time and every answer's tokens. Run once on the reference machine and once
+  on the lab; `compare.py` gives the share of tokens identical to the reference, per
+  prompt.
+- The fault test: power off one PC during a 16-stream run; `measure.py --until-recovered`
+  measures how long until answers come again (after restarting the head without that PC)
+  and that no answer differs from the reference.
+
+**Go / no-go bar (fixed now, before the run; adjusted only before, never after).** Go if
+all hold:
+
+- the model fits the lab's RAM with at least 25 % of each PC's RAM left for the system;
+- total throughput over 16 streams of at least 2 tokens per second;
+- at least 95 % of tokens identical to the single-machine reference on the prompt set;
+- recovery from one lost PC in under 60 s, with no wrong output.
+
+If it misses, the fallback is what phase 1 already does: small whole models on single
+machines, plus a mid-size model on the PCs with enough RAM. The result goes into
+`docs/measurements.md` either way, and a no-go is reported as plainly as a go.
+
+**Needs the owner:** the lab for a few hours with its switch isolated, one PC to power off
+on purpose, `swarm-agent info` from each PC (its free RAM), and a bigger machine for the
+reference run (this MacBook, 32 GB, can hold the model at Q4).
