@@ -88,6 +88,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p agent -p worker-core -p tray
+      # The Python sandbox gives the same bytes here as on Linux and the owner's Mac
+      # (spec 0025): sandbox's tests compare with tests/same-everywhere.out.json.
+      - uses: actions/cache@v4
+        with:
+          path: ~/python-wasi
+          key: python-wasi-3.15.2-wasi_sdk-33
+      - name: CPython for WASI
+        shell: bash
+        run: test -f ~/python-wasi/python.wasm || sh scripts/fetch-python-wasi.sh ~/python-wasi
+      - name: The sandbox, same output as everywhere
+        shell: bash
+        run: SWARM_PYTHON_WASI="$HOME/python-wasi" SWARM_REQUIRE_SANDBOX=1 cargo test -p sandbox
       - name: Install, status page, tray, uninstall
         shell: bash
         env:

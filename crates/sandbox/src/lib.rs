@@ -678,4 +678,36 @@ mod tests {
             .collect();
         assert_eq!(runtime().runner_sha256, hex);
     }
+
+    /// The same tasks give the same bytes on every machine (spec 0025, criterion 2): the
+    /// outputs are compared with `tests/same-everywhere.out.json`, written on one machine
+    /// and checked by CI on Linux, macOS and Windows. `SWARM_BLESS=1` writes it anew.
+    #[test]
+    fn same_output_on_every_machine() {
+        let Some(py) = python() else {
+            return;
+        };
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let tasks: protocol::templates::pytest::JobParams =
+            serde_json::from_slice(&std::fs::read(dir.join("same-everywhere.json")).unwrap())
+                .unwrap();
+        let mut out = String::new();
+        for task in &tasks.tasks {
+            let o = check_task(py, task).unwrap();
+            out +=
+                &serde_json::to_string(&serde_json::json!({ "id": task.id, "output": o })).unwrap();
+            out.push('\n');
+        }
+        let expected = dir.join("same-everywhere.out.json");
+        if std::env::var("SWARM_BLESS").is_ok_and(|v| v == "1") {
+            std::fs::write(&expected, &out).unwrap();
+        }
+        let want = std::fs::read_to_string(&expected)
+            .unwrap()
+            .replace("\r\n", "\n");
+        for (got, want) in out.lines().zip(want.lines()) {
+            assert_eq!(got, want);
+        }
+        assert_eq!(out.lines().count(), want.lines().count());
+    }
 }

@@ -18,7 +18,12 @@ if [ "$got" != "$sha" ]; then
   echo "python.zip: SHA-256 $got, not $sha" >&2
   exit 1
 fi
-unzip -q -o "$tmp/python.zip" -d "$dir"
+if command -v unzip >/dev/null; then
+  unzip -q -o "$tmp/python.zip" -d "$dir"
+else
+  # Windows' Git Bash has no unzip; Python's zipfile does the same.
+  python -m zipfile -e "$tmp/python.zip" "$dir" 2>/dev/null || python3 -m zipfile -e "$tmp/python.zip" "$dir"
+fi
 if [ -n "${2:-}" ]; then
   mkdir -p "$2"
   cp "$tmp/python.zip" "$2/$(basename "$url")"

@@ -1,0 +1,54 @@
+{
+ "tasks": [
+  {
+   "id": "hashes",
+   "solution": "def f():\n    return [hash('abc'), hash(('x', 1)), hash(1.5), sorted({'q','w','e','r'}), list({'q','w','e','r'}), list({3: 'a', 1: 'b'})]\n",
+   "tests": "def test_show():\n    assert f() == None, repr(f())\n"
+  },
+  {
+   "id": "random",
+   "solution": "import random\ndef f():\n    random.seed()\n    return [random.random(), random.randint(0, 10**9), random.sample(range(100), 5), random.gauss(0, 1)]\n",
+   "tests": "def test_show():\n    assert f() == None, repr(f())\n"
+  },
+  {
+   "id": "floats",
+   "solution": "import math\ndef f():\n    return [math.sin(1e10), math.exp(0.5), 0.1 + 0.2, sum(1/k for k in range(1, 10**5)), math.lgamma(3.7), math.atan2(1, 3), 2 ** 0.5, float.fromhex('0x1.8p1')]\n",
+   "tests": "def test_show():\n    assert f() == None, repr(f())\n"
+  },
+  {
+   "id": "time-and-memory",
+   "solution": "import time, os\ndef f():\n    return [time.time(), time.monotonic(), time.localtime()[:6], os.urandom(4).hex(), id(object()) % 4096, {object(), object()}.__len__()]\n",
+   "tests": "def test_show():\n    assert f() == None, repr(f())\n"
+  },
+  {
+   "id": "files",
+   "solution": "import os\ndef f():\n    return [os.listdir('/work'), [e.name for e in os.scandir('/work')], os.stat('/work/solution.py').st_mtime, os.getcwd()]\n",
+   "tests": "def test_show():\n    assert f() == None, repr(f())\n"
+  },
+  {
+   "id": "tests-pass-and-fail",
+   "solution": "def add(a, b):\n    return a + b\n",
+   "tests": "def test_ok():\n    assert add(1, 2) == 3\n\ndef test_bad():\n    assert add(1, 1) == 3\n\ndef test_error():\n    [][1]\n"
+  },
+  {
+   "id": "recursion",
+   "solution": "def deep(n):\n    return 0 if n == 0 else 1 + deep(n - 1)\n",
+   "tests": "def test_deep():\n    assert deep(10**6) == 10**6\n"
+  },
+  {
+   "id": "memory",
+   "solution": "def big():\n    return len(bytearray(10**9))\n",
+   "tests": "def test_big():\n    assert big() == 10**9\n"
+  },
+  {
+   "id": "endless",
+   "solution": "def spin():\n    while True:\n        pass\n",
+   "tests": "def test_spin():\n    spin()\n"
+  },
+  {
+   "id": "syntax-error",
+   "solution": "def f(:\n",
+   "tests": "def test_f():\n    f()\n"
+  }
+ ]
+}
