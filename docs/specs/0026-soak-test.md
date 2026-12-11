@@ -27,6 +27,7 @@ TLS off (loopback and SSH tunnels only).
 | Native agent, GPU (RTX 4060) | King | every template; `code` with the model |
 | Native agent, GPU (Radeon Vega) | ThinkPad | every template but `code` |
 | Native agent, CPU, half power | home server | every template but `code` |
+| Native agent 0.1.1, CPU (a school-class PC: i3-4170 from 2014, 4 GB, Windows 11) | office PC | every template but `code` |
 | Native agent, GPU (M1 Max) | MacBook, plugged in | every template; `code` with the model |
 | Chromium, headless (WebAssembly) | ThinkPad, two tabs | browser templates |
 | 100 simulated devices that come and go (each connects for 5 to 30 minutes, then reconnects) | home server | every template but `code` |
