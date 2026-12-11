@@ -347,6 +347,31 @@ impl Identity {
 
 #[cfg(test)]
 mod tests {
+    /// Every file the agent pins is embedded with LF line endings, whatever the checkout
+    /// did: the pins are hashes of the bytes, and the coordinator's are of LF files, so a
+    /// CRLF checkout (git on Windows) would build an agent that refuses every unit.
+    #[test]
+    fn pinned_files_have_unix_line_endings() {
+        for (name, text) in [
+            ("pi.wgsl", gpu::PI_WGSL),
+            ("pt.wgsl", gpu::PT_WGSL),
+            ("nn.wgsl", gpu::NN_WGSL),
+            ("sw.wgsl", gpu::SW_WGSL),
+            (
+                "tt/vectors.json",
+                include_str!("../../../templates/tt/vectors.json"),
+            ),
+            (
+                "sw/vectors.json",
+                include_str!("../../../templates/sw/vectors.json"),
+            ),
+            ("pytest/runtime.json", sandbox::RUNTIME_JSON),
+            ("code/catalog.json", model::CATALOG_JSON),
+        ] {
+            assert!(!text.contains('\r'), "{name} has CR line endings");
+        }
+    }
+
     use super::*;
     use protocol::TemplateRef;
     use serde_json::json;

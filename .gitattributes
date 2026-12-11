@@ -1,2 +1,4 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Text files are checked out with LF on every system: the agent embeds templates
+# (shaders, test vectors, catalogs, the Python runner) and pins them by their bytes'
+# hash, so a Windows checkout with CRLF would build an agent that refuses every unit.
+* text=auto eol=lf
