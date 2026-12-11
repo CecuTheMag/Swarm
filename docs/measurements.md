@@ -899,3 +899,21 @@ failure, and after eight tries the coordinator failed the whole job. Since then 
 round sends only the task, the last solution and its failures (cut to 3,000 bytes),
 and a request the server refuses ends the unit with the best solution so far. The
 rerun above refused nothing; that task used four rounds.
+
+## The agent on a Windows 11 office PC (2026-12-11)
+
+A Fujitsu Esprimo E520: Intel Core i3-4170 (2 cores, 4 threads, 2014), 3.9 GB of RAM,
+Intel HD Graphics 4400, Windows 11 (10.0.26200), reached over SSH. swarm-agent 0.1.1 from
+its release (the zip, its SHA-256 checked against `SHA256SUMS`), CPU only, against the
+public address:
+
+- It fetched CPython for WebAssembly from the coordinator and loaded it in **13 s**, then
+  reconnected offering Python checks.
+- With a π job (8 units of 2²² samples) and a Python job on the public network, it
+  computed **all 8 π units and the Python unit**, every one agreeing with the other
+  devices, with no "template hash mismatch" — the bug of 0.1.0, whose Windows build pinned
+  templates checked out with CRLF line endings, never matching the coordinator's.
+- Through SSH, Windows offered only its **Basic Render Driver** (a renderer in software,
+  on the CPU) as the GPU; 0.1.1 took it, which would only take CPU time from the CPU
+  kernels. The agent now refuses a renderer in software (`SWARM_SOFTWARE_GPU=1` allows one,
+  for tests).

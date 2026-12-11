@@ -27,6 +27,9 @@ pub struct GpuInfo {
     pub name: String,
     pub vendor: String,
     pub backend: String,
+    /// A renderer in software on the CPU (Windows' Basic Render Driver, llvmpipe,
+    /// lavapipe), not a graphics card.
+    pub software: bool,
 }
 
 /// One GPU with the kernels that passed their checks.
@@ -71,6 +74,7 @@ impl Gpu {
                 vendor: vendor_name(adapter_info.vendor, &adapter_info.name),
                 name: adapter_info.name,
                 backend: format!("{:?}", adapter_info.backend).to_lowercase(),
+                software: adapter_info.device_type == wgpu::DeviceType::Cpu,
             },
             pi: Some(pi),
             pt: Some(pt),

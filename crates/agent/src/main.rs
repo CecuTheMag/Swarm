@@ -310,8 +310,28 @@ fn cores() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
 
+/// A GPU the agent may use: not a renderer in software, which would only take CPU time
+/// from the CPU kernels (Windows offers its Basic Render Driver when the graphics card's
+/// driver is missing or the session has no display). `SWARM_SOFTWARE_GPU=1` allows one,
+/// for tests on machines without a graphics card.
+fn usable(gpu: anyhow::Result<Gpu>) -> anyhow::Result<Gpu> {
+    let gpu = gpu?;
+    if !gpu_allowed(
+        gpu.info.software,
+        std::env::var("SWARM_SOFTWARE_GPU").ok().as_deref(),
+    ) {
+        anyhow::bail!("only a renderer in software, {}", gpu.info.name);
+    }
+    Ok(gpu)
+}
+
+/// A graphics card always; a renderer in software only with `SWARM_SOFTWARE_GPU=1`.
+fn gpu_allowed(software: bool, software_gpu: Option<&str>) -> bool {
+    !software || software_gpu == Some("1")
+}
+
 fn open_gpu() -> Option<Gpu> {
-    match Gpu::new() {
+    match usable(Gpu::new()) {
         Ok(gpu) => {
             tracing::info!(
                 gpu = %gpu.info.name,
@@ -344,7 +364,7 @@ fn info() -> anyhow::Result<()> {
         );
     }
     println!("cpu features: {}", cpu_features());
-    match Gpu::new() {
+    match usable(Gpu::new()) {
         Ok(gpu) => println!(
             "GPU: {} ({}, {}), computes {}",
             gpu.info.name,
@@ -804,5 +824,16 @@ async fn stop_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_software_renderer_is_no_gpu() {
+        assert!(super::gpu_allowed(false, None));
+        assert!(!super::gpu_allowed(true, None));
+        assert!(!super::gpu_allowed(true, Some("0")));
+        assert!(super::gpu_allowed(true, Some("1")));
     }
 }
