@@ -40,7 +40,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "coordinator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "kernels"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2672,7 +2672,7 @@ dependencies = [
 
 [[package]]
 name = "kernels-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kernels",
  "serde_json",
@@ -3471,7 +3471,7 @@ dependencies = [
 
 [[package]]
 name = "os-probe"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "windows-sys 0.61.2",
@@ -3724,7 +3724,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "programs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3757,7 +3757,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4339,7 +4339,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "protocol",
@@ -4567,7 +4567,7 @@ dependencies = [
 
 [[package]]
 name = "sim-worker"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4905,7 +4905,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swarm-program"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "syn"
@@ -5157,7 +5157,7 @@ dependencies = [
 
 [[package]]
 name = "timetable"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "serde",
@@ -5465,7 +5465,7 @@ dependencies = [
 
 [[package]]
 name = "tray"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -7042,7 +7042,7 @@ dependencies = [
 
 [[package]]
 name = "worker-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "aws-lc-rs",

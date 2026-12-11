@@ -16,6 +16,24 @@ Stage 2 of the competition, planned in the [roadmap](docs/roadmap.md):
   ([spec 0017](docs/specs/0017-ai-on-the-swarm.md)).
 - Science and engineering engines: sequence alignment, molecular docking, parameter sweeps.
 
+## [swarm-agent 0.1.1] - 2026-12-11
+
+### Fixed
+
+- The Windows agent refused every unit with "template hash mismatch": git on Windows checked
+  the embedded templates out with CRLF line endings, so their hashes never matched the
+  coordinator's. Text files are now checked out with LF on every system, and a test guards it.
+
+### Added
+
+- Python tests checked in a WebAssembly sandbox, and code written by a language model with
+  `--model` ([spec 0025](docs/specs/0025-coding-agent.md)).
+- Sequence alignment on the CPU and the GPU ([spec 0024](docs/specs/0024-sequence-alignment.md)).
+- A tray icon; every core used (the old limit was 8); signed updates once an update key is
+  set up; a key per device; holding while a program keeps the screen on or on a metered
+  connection, with `--ignore-screen` and `--ignore-metered`
+  ([spec 0022](docs/specs/0022-native-agent.md), [spec 0023](docs/specs/0023-encrypted-traffic.md)).
+
 ## [0.1.0] - 2026-12-07
 
 The version shown at the Национален есенен турнир по информационни технологии „Джон
