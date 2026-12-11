@@ -1,0 +1,71 @@
+# 0026 — Twelve hours without a break
+
+Status: spec (11 December 2026)
+
+## Problem
+
+Every number so far was measured in minutes: the lab's 70 s render, MBPP's 39 minutes,
+a load test of 1,000 devices for a few minutes. A lab lent overnight, the public server
+and a defense day run for hours. What only shows over hours is untested: memory that
+grows a little with every unit, leases that never expire, reputations that drift until
+an honest device is banned, a database that grows faster than the work, a job that
+waits forever.
+
+## What
+
+One run of **12 hours**, on the owner's machines, with every kind of device and job at
+once, sampled every minute.
+
+**Coordinator.** A release build on King (`~/swarm-test`, its own PostgreSQL database
+`swarm_soak`), as in production: two results per unit, honeypots and reputation on,
+TLS off (loopback and SSH tunnels only).
+
+**Devices.**
+
+| Device | Where | Runs |
+|---|---|---|
+| Native agent, GPU (RTX 4060) | King | every template; `code` with the model |
+| Native agent, GPU (Radeon Vega) | ThinkPad | every template but `code` |
+| Native agent, CPU, half power | home server | every template but `code` |
+| Native agent, GPU (M1 Max) | MacBook, plugged in | every template; `code` with the model |
+| Chromium, headless (WebAssembly) | ThinkPad, two tabs | browser templates |
+| 100 simulated devices that come and go (each connects for 5 to 30 minutes, then reconnects) | home server | every template but `code` |
+| 5 cheaters (each its own made-up results) and 3 colluders (the same made-up result) | home server | as above |
+
+**Work.** Every 2 minutes a job, in turn: π (64 units), a small render, a neural sweep,
+a sequence search (10 *B. subtilis* proteins against 4,403 of *E. coli*), Python tests
+(MBPP's reference solutions for 20 tasks), code by the model (5 MBPP tasks), a timetable
+of the 40-class example school. About 360 jobs. Each result with a known answer is
+checked: π against the reference count, the search's best hits, the Python tests' solved
+count (MBPP's own solutions: all pass but three known ones).
+
+**Sampled every minute** (`scripts/soak.py`, into two CSV files): the coordinator's memory
+and CPU; PostgreSQL's size and connections; leases active and leases older than their
+maximum life; units decided; jobs queued, running, done and failed, and each finished
+job's time; clients banned (simulated cheaters against everyone else); each agent's
+memory, over SSH.
+
+## Acceptance criteria
+
+1. Twelve hours without restarting any component.
+2. Every job finishes; every result with a known answer is right.
+3. Every injected cheater and colluder is banned; no honest device is.
+4. After the first hour, the coordinator's and each agent's memory grow by less than 10 %
+   over the remaining eleven.
+5. No lease lives past its maximum; no unit waits more than 30 minutes while devices are
+   idle.
+6. Jobs of the last hour take at most 25 % longer at the 95th percentile than those of
+   the second hour.
+7. The database grows in proportion to the work: bytes per decided unit in the last hour
+   within 25 % of the second hour's.
+
+## How it is verified
+
+The run itself: `scripts/soak.py` prints a pass or fail per criterion at the end, and the
+CSV files and the summary go into `docs/measurements.md`. A two-minute dry run on one
+machine checks the script before the real one.
+
+## Not in this spec
+
+Phones (the owner's to add if they want), the lab itself (a run of its own, with the idle
+telemetry of spec 0022), power measurements.

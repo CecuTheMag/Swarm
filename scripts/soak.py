@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Twelve hours without a break (spec 0026): submits a job every few minutes, samples the
+coordinator, the database and the devices every minute, and judges the run at the end.
+
+Runs on the coordinator's machine, next to its PostgreSQL container:
+
+    python3 scripts/soak.py --url http://127.0.0.1:7710 --db swarm_soak --hours 12 \
+        --jobs DIR [--every 120] [--devices "user@host1 user@host2"] [--cheaters 8] [--out DIR]
+
+DIR holds the jobs to cycle through, one JSON file each (`{"template": …, "params": …}`),
+in name order; a file NAME.json may come with NAME.expect.json, the parts of the result
+it must have (a JSON object whose keys must be equal in the job's result). `--devices`
+are SSH hosts whose `swarm-agent` memory is sampled. `--cheaters` is how many simulated
+cheaters were started: that many clients must end up banned, and no other.
+
+Writes OUT/metrics.csv (one row a minute), OUT/jobs.csv (one row a job) and
+OUT/summary.txt, the verdict on each criterion of the spec.
+"""
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+LOCK = threading.Lock()
+
+
+def api(url, path, body=None, timeout=30):
+    req = urllib.request.Request(
+        url + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"content-type": "application/json"},
+        method="GET" if body is None else "POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as res:
+        return json.load(res)
+
+
+def psql(container, db, sql):
+    out = subprocess.run(
+        ["docker", "exec", container, "psql", "-U", "swarm", "-d", db, "-AtF,", "-c", sql],
+        capture_output=True, text=True, timeout=60,
+    )
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip())
+    return out.stdout.strip()
+
+
+def rss_kib(pid):
+    out = subprocess.run(["ps", "-o", "rss=,%cpu=", "-p", str(pid)], capture_output=True, text=True)
+    parts = out.stdout.split()
+    return (int(parts[0]), float(parts[1])) if len(parts) == 2 else (0, 0.0)
+
+
+def remote_agent_rss(host):
+    out = subprocess.run(
+        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", host,
+         "ps -o rss= -C swarm-agent 2>/dev/null || ps -axo rss=,comm= | awk '/swarm-agent$/ {print $1}'"],
+        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+    )
+    values = [int(x) for x in out.stdout.split() if x.isdigit()]
+    return sum(values) if values else -1
+
+
+def load_jobs(folder):
+    jobs = []
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json") or name.endswith(".expect.json"):
+            continue
+        job = json.load(open(os.path.join(folder, name), encoding="utf-8"))
+        expect_path = os.path.join(folder, name[: -len(".json")] + ".expect.json")
+        expect = json.load(open(expect_path, encoding="utf-8")) if os.path.exists(expect_path) else None
+        jobs.append((name, job, expect))
+    if not jobs:
+        sys.exit(f"no jobs in {folder}")
+    return jobs
+
+
+def submitter(args, jobs, rows, stop):
+    """One job every `every` seconds, in turn; each followed until it finishes."""
+    i = 0
+    while not stop.is_set():
+        name, job, expect = jobs[i % len(jobs)]
+        i += 1
+        try:
+            created = api(args.url, "/api/jobs", job)
+            row = {"job": created["id"], "file": name, "template": job["template"],
+                   "submitted": time.time(), "status": created["status"], "seconds": "", "correct": ""}
+        except Exception as e:  # noqa: BLE001 - a refused job is a result too
+            row = {"job": "", "file": name, "template": job["template"], "submitted": time.time(),
+                   "status": f"refused: {e}", "seconds": "", "correct": "no"}
+        with LOCK:
+            rows.append((row, expect))
+        stop.wait(args.every)
+
+
+def follow(args, rows, stop):
+    """Finished jobs: their time and whether the result has what it must."""
+    while not stop.is_set() or any(r["status"] in ("queued", "running") for r, _ in rows):
+        with LOCK:
+            open_rows = [(r, e) for r, e in rows if r["status"] in ("queued", "running")]
+        for row, expect in open_rows:
+            try:
+                job = api(args.url, f"/api/jobs/{row['job']}")
+            except Exception:  # noqa: BLE001 - try again next round
+                continue
+            if job["status"] in ("queued", "running"):
+                continue
+            with LOCK:
+                row["status"] = job["status"]
+                row["seconds"] = round((job["finished_at"] - job["created_at"]) / 1000, 1) if job.get("finished_at") else ""
+                if job["status"] != "done":
+                    row["correct"] = "no"
+                elif expect is None:
+                    row["correct"] = ""
+                else:
+                    result = job.get("result") or {}
+                    row["correct"] = "yes" if all(result.get(k) == v for k, v in expect.items()) else "no"
+        if stop.is_set() and time.time() > stop.deadline:
+            break
+        time.sleep(10)
+
+
+METRICS = ["time", "coordinator_rss_kib", "coordinator_cpu", "db_bytes", "db_connections",
+           "leases_active", "leases_overdue", "units_decided", "units_waiting_long",
+           "jobs_queued", "jobs_running", "jobs_done", "jobs_failed", "clients_banned",
+           "agents_banned"]
+
+
+def sample(args, container, pid):
+    row = {"time": round(time.time())}
+    row["coordinator_rss_kib"], row["coordinator_cpu"] = rss_kib(pid)
+    q = psql(container, args.db, f"""
+        SELECT pg_database_size('{args.db}'),
+          (SELECT count(*) FROM pg_stat_activity WHERE datname = '{args.db}'),
+          (SELECT count(*) FROM leases WHERE completed_at IS NULL AND released_at IS NULL),
+          (SELECT count(*) FROM leases WHERE completed_at IS NULL AND released_at IS NULL
+                                       AND issued_at < now() - interval '{args.max_lease} seconds'),
+          (SELECT count(*) FROM units WHERE status = 'done'),
+          (SELECT count(*) FROM units u JOIN jobs j ON j.id = u.job_id
+             WHERE u.status IN ('pending', 'leased') AND j.status IN ('queued', 'running')
+               AND u.created_at < now() - interval '30 minutes'),
+          (SELECT count(*) FROM jobs WHERE status = 'queued'),
+          (SELECT count(*) FROM jobs WHERE status = 'running'),
+          (SELECT count(*) FROM jobs WHERE status = 'done'),
+          (SELECT count(*) FROM jobs WHERE status = 'failed'),
+          (SELECT count(*) FROM clients WHERE banned_at IS NOT NULL),
+          (SELECT count(DISTINCT c.id) FROM clients c JOIN workers w ON w.client_id = c.id
+             WHERE c.banned_at IS NOT NULL AND w.client_version LIKE 'swarm-agent%')
+    """)
+    for key, value in zip(METRICS[3:], q.split(",")):
+        row[key] = int(value)
+    for host in args.devices.split():
+        row[f"agent_rss_kib@{host}"] = remote_agent_rss(host)
+    return row
+
+
+def growth(series, start, end):
+    """Relative growth from the mean around `start` to the mean around `end`."""
+    def around(t):
+        near = [v for ts, v in series if abs(ts - t) <= 300 and v > 0]
+        return sum(near) / len(near) if near else None
+    a, b = around(start), around(end)
+    return None if not a or b is None else (b - a) / a
+
+
+def judge(args, metrics, rows, started):
+    lines, ok = [], True
+
+    def verdict(name, passed, detail):
+        nonlocal ok
+        ok &= passed
+        lines.append(f"{'PASS' if passed else 'FAIL'}  {name}: {detail}")
+
+    end = metrics[-1]["time"]
+    hour = 3600
+    jobs = [r for r, _ in rows]
+    unfinished = [r for r in jobs if r["status"] != "done"]
+    wrong = [r for r in jobs if r["correct"] == "no"]
+    verdict("every job finishes, known answers right", not unfinished and not wrong,
+            f"{len(jobs)} jobs, {len(unfinished)} not done, {len(wrong)} wrong")
+    banned = metrics[-1]["clients_banned"]
+    agents = metrics[-1]["agents_banned"]
+    verdict("cheaters banned, nobody else", banned == args.cheaters and agents == 0,
+            f"{banned} clients banned (cheaters started: {args.cheaters}), {agents} of them agents")
+    series = [(m["time"], m["coordinator_rss_kib"]) for m in metrics]
+    g = growth(series, started + hour, end)
+    verdict("coordinator memory grows < 10 % after the first hour", g is not None and g < 0.10,
+            "n/a" if g is None else f"{g:+.1%}")
+    for key in [k for k in metrics[0] if k.startswith("agent_rss_kib@")]:
+        g = growth([(m["time"], m[key]) for m in metrics], started + hour, end)
+        verdict(f"{key[len('agent_rss_kib@'):]} agent memory grows < 10 %", g is not None and g < 0.10,
+                "n/a" if g is None else f"{g:+.1%}")
+    overdue = max(m["leases_overdue"] for m in metrics)
+    waiting = max(m["units_waiting_long"] for m in metrics)
+    verdict("no lease past its maximum, no unit waits 30 min", overdue == 0 and waiting == 0,
+            f"most overdue leases at once: {overdue}; most units waiting > 30 min: {waiting}")
+
+    def p95(lo, hi):
+        times = sorted(r["seconds"] for r in jobs if r["seconds"] != "" and lo <= r["submitted"] < hi)
+        return times[int(0.95 * (len(times) - 1))] if times else None
+
+    second, last = p95(started + hour, started + 2 * hour), p95(end - hour, end)
+    verdict("last hour's p95 job time within 25 % of the second hour's",
+            second is not None and last is not None and last <= 1.25 * second,
+            f"second hour {second} s, last hour {last} s")
+
+    def bytes_per_unit(lo, hi):
+        a = min((m for m in metrics if m["time"] >= lo), key=lambda m: m["time"], default=None)
+        b = max((m for m in metrics if m["time"] <= hi), key=lambda m: m["time"], default=None)
+        if not a or not b or b["units_decided"] <= a["units_decided"]:
+            return None
+        return (b["db_bytes"] - a["db_bytes"]) / (b["units_decided"] - a["units_decided"])
+
+    first, final = bytes_per_unit(started + hour, started + 2 * hour), bytes_per_unit(end - hour, end)
+    verdict("database bytes per unit, last hour within 25 % of the second",
+            first is not None and final is not None and final <= 1.25 * max(first, 1),
+            f"second hour {first and round(first)} B, last hour {final and round(final)} B")
+    lines.append("RESULT: " + ("PASS" if ok else "FAIL"))
+    return "\n".join(lines)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--url", required=True)
+    p.add_argument("--db", required=True)
+    p.add_argument("--jobs", required=True)
+    p.add_argument("--hours", type=float, default=12)
+    p.add_argument("--every", type=float, default=120)
+    p.add_argument("--devices", default="")
+    p.add_argument("--cheaters", type=int, default=0)
+    p.add_argument("--max-lease", type=int, default=600)
+    p.add_argument("--postgres", default=None, help="the PostgreSQL container (default: docker compose's)")
+    p.add_argument("--coordinator-pid", type=int, default=None)
+    p.add_argument("--out", default="soak-out")
+    args = p.parse_args()
+
+    container = args.postgres or subprocess.run(
+        ["docker", "compose", "ps", "-q", "postgres"], capture_output=True, text=True).stdout.strip()
+    pid = args.coordinator_pid or int(subprocess.run(
+        ["pgrep", "-n", "-x", "coordinator"], capture_output=True, text=True).stdout.split()[0])
+    jobs = load_jobs(args.jobs)
+    os.makedirs(args.out, exist_ok=True)
+    urllib.request.urlopen(args.url + "/healthz", timeout=10)  # the coordinator is up
+
+    started = time.time()
+    stop = threading.Event()
+    stop.deadline = started + args.hours * 3600 + 1800  # half an hour to finish the last jobs
+    rows, metrics = [], []
+    threads = [threading.Thread(target=submitter, args=(args, jobs, rows, stop), daemon=True),
+               threading.Thread(target=follow, args=(args, rows, stop), daemon=True)]
+    for t in threads:
+        t.start()
+    metrics_file = open(os.path.join(args.out, "metrics.csv"), "w", newline="")
+    writer = None
+    try:
+        while True:
+            now = time.time()
+            if now >= started + args.hours * 3600 and not stop.is_set():
+                stop.set()
+            if stop.is_set() and (now > stop.deadline or not any(r["status"] in ("queued", "running") for r, _ in rows)):
+                break
+            try:
+                row = sample(args, container, pid)
+            except Exception as e:  # noqa: BLE001 - one bad sample is noted, not fatal
+                print(f"sample failed: {e}", file=sys.stderr)
+                time.sleep(60)
+                continue
+            metrics.append(row)
+            if writer is None:
+                writer = csv.DictWriter(metrics_file, fieldnames=list(row))
+                writer.writeheader()
+            writer.writerow(row)
+            metrics_file.flush()
+            print(f"{time.strftime('%H:%M')}  jobs done {row['jobs_done']} failed {row['jobs_failed']}  "
+                  f"rss {row['coordinator_rss_kib'] // 1024} MiB  db {row['db_bytes'] // 2**20} MiB  "
+                  f"banned {row['clients_banned']}", flush=True)
+            time.sleep(max(0, 60 - (time.time() - now)))
+    finally:
+        stop.set()
+        metrics_file.close()
+        with open(os.path.join(args.out, "jobs.csv"), "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["job", "file", "template", "submitted", "status", "seconds", "correct"])
+            w.writeheader()
+            with LOCK:
+                for r, _ in rows:
+                    w.writerow(r)
+    summary = judge(args, metrics, rows, started) if len(metrics) >= 2 else "too short to judge"
+    open(os.path.join(args.out, "summary.txt"), "w").write(summary + "\n")
+    print(summary)
+
+
+if __name__ == "__main__":
+    main()
