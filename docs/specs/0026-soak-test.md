@@ -59,6 +59,12 @@ memory, over SSH.
 7. The database grows in proportion to the work: bytes per decided unit in the last hour
    within 25 % of the second hour's.
 
+**Tools.** `scripts/soak-jobs.py DIR` writes the jobs, with the known answers (π's exact
+count from `kernels`' `pi-expect`, the Python tests' solved count); `scripts/soak-browsers.mjs`
+keeps headless Chromium tabs computing; `scripts/soak.py` drives and samples the run, and
+also records each device's hottest CPU and GPU sensor (Linux), for the heat of a
+12-hour run.
+
 ## How it is verified
 
 The run itself: `scripts/soak.py` prints a pass or fail per criterion at the end, and the

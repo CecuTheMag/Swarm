@@ -10,7 +10,7 @@ Runs on the coordinator's machine, next to its PostgreSQL container:
 DIR holds the jobs to cycle through, one JSON file each (`{"template": …, "params": …}`),
 in name order; a file NAME.json may come with NAME.expect.json, the parts of the result
 it must have (a JSON object whose keys must be equal in the job's result). `--devices`
-are SSH hosts whose `swarm-agent` memory is sampled. `--cheaters` is how many simulated
+are SSH hosts whose `swarm-agent` memory and hottest CPU and GPU sensor are sampled. `--cheaters` is how many simulated
 cheaters were started: that many clients must end up banned, and no other.
 
 Writes OUT/metrics.csv (one row a minute), OUT/jobs.csv (one row a job) and
@@ -65,6 +65,37 @@ def remote_agent_rss(host):
     )
     values = [int(x) for x in out.stdout.split() if x.isdigit()]
     return sum(values) if values else -1
+
+
+# The hottest CPU and GPU sensor of a Linux machine, in °C: hwmon's temperatures by
+# driver (coretemp for Intel, k10temp/zenpower for AMD; amdgpu, radeon, nouveau for
+# graphics), and nvidia-smi for NVIDIA's own driver, which hwmon does not show.
+TEMPS = r"""
+for h in /sys/class/hwmon/hwmon*; do n=$(cat $h/name 2>/dev/null)
+  for t in $h/temp*_input; do [ -e "$t" ] && echo "$n $(cat $t)"; done; done
+command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits \
+  | sed 's/^/nvidia-smi /;s/$/000/'
+"""
+CPU_SENSORS = {"coretemp", "k10temp", "zenpower", "cpu_thermal"}
+GPU_SENSORS = {"amdgpu", "radeon", "nouveau", "nvidia-smi"}
+
+
+def remote_temps(host):
+    out = subprocess.run(
+        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", host, TEMPS],
+        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+    )
+    cpu, gpu = -1.0, -1.0
+    for line in out.stdout.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not parts[1].lstrip("-").isdigit():
+            continue
+        celsius = int(parts[1]) / 1000
+        if parts[0] in CPU_SENSORS:
+            cpu = max(cpu, celsius)
+        elif parts[0] in GPU_SENSORS:
+            gpu = max(gpu, celsius)
+    return cpu, gpu
 
 
 def load_jobs(folder):
@@ -157,6 +188,7 @@ def sample(args, container, pid):
         row[key] = int(value)
     for host in args.devices.split():
         row[f"agent_rss_kib@{host}"] = remote_agent_rss(host)
+        row[f"cpu_c@{host}"], row[f"gpu_c@{host}"] = remote_temps(host)
     return row
 
 
@@ -221,6 +253,10 @@ def judge(args, metrics, rows, started):
     verdict("database bytes per unit, last hour within 25 % of the second",
             first is not None and final is not None and final <= 1.25 * max(first, 1),
             f"second hour {first and round(first)} B, last hour {final and round(final)} B")
+    for key in [k for k in metrics[0] if k.startswith(("cpu_c@", "gpu_c@"))]:
+        values = [m[key] for m in metrics if m[key] >= 0]
+        if values:
+            lines.append(f"INFO  {key}: hottest {max(values):.0f} °C, mean {sum(values) / len(values):.0f} °C")
     lines.append("RESULT: " + ("PASS" if ok else "FAIL"))
     return "\n".join(lines)
 
