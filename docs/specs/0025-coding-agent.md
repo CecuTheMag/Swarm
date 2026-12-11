@@ -147,6 +147,24 @@ built-in example set), and a result page: each task with its solution and test t
   23 GB) — the owner's copy; the coder model on the owner's disk is MLX-only, which
   llama.cpp cannot load.
 
+## llama-server as a runtime (phase 5)
+
+Today a computer that writes code needs a recent llama-server of its own (`--llama-server`;
+Homebrew's 0.9.0 cannot load Qwen4). llama.cpp (MIT) publishes builds for every
+platform with SHA-256 digests, so the agent fetches one the way it fetches CPython:
+
+- `templates/code/catalog.json` gains `llama_server`: one pinned llama.cpp build (`bNNNNN`)
+  and, per platform, its archive's name, size and SHA-256: macOS arm64 (Metal), macOS x64,
+  Windows x64 and Linux x64 with Vulkan (one build for NVIDIA, AMD and Intel graphics).
+  The build is pinned only after it loads the catalog's models on all four, measured.
+- With `--model` and without `--llama-server`, the agent fetches its platform's archive
+  from the coordinator (`/runtimes/`), else from llama.cpp's release, checks the hash,
+  unpacks it into the state folder (paths that leave it refused, as for CPython) and runs
+  `llama-server` from there. `--llama-server` still wins, for a build of one's own.
+- The catalog's hash pins the build too: an agent with another catalog refuses the units.
+- Acceptance: a fresh agent with only `--model` writes and checks a task on macOS, Linux
+  and Windows; a tampered archive is refused; the archive is fetched once.
+
 ## Acceptance criteria
 
 1. The sandbox cannot read or write outside its folder, open a socket, read the real
