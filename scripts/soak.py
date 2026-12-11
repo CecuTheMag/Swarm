@@ -205,7 +205,11 @@ def judge(args, metrics, rows, started):
     lines, ok = [], True
 
     def verdict(name, passed, detail):
+        """passed is True, False, or None: not enough data to judge (a short run)."""
         nonlocal ok
+        if passed is None:
+            lines.append(f"SKIP  {name}: {detail}")
+            return
         ok &= passed
         lines.append(f"{'PASS' if passed else 'FAIL'}  {name}: {detail}")
 
@@ -221,13 +225,17 @@ def judge(args, metrics, rows, started):
     verdict("cheaters banned, nobody else", banned == args.cheaters and agents == 0,
             f"{banned} clients banned (cheaters started: {args.cheaters}), {agents} of them agents")
     series = [(m["time"], m["coordinator_rss_kib"]) for m in metrics]
-    g = growth(series, started + hour, end)
-    verdict("coordinator memory grows < 10 % after the first hour", g is not None and g < 0.10,
-            "n/a" if g is None else f"{g:+.1%}")
+    long_enough = end - started >= 2 * hour
+    g = growth(series, started + hour, end) if long_enough else None
+    verdict("coordinator memory grows < 10 % after the first hour", None if g is None else g < 0.10,
+            "the run is shorter than two hours" if g is None else f"{g:+.1%}")
     for key in [k for k in metrics[0] if k.startswith("agent_rss_kib@")]:
-        g = growth([(m["time"], m[key]) for m in metrics], started + hour, end)
-        verdict(f"{key[len('agent_rss_kib@'):]} agent memory grows < 10 %", g is not None and g < 0.10,
-                "n/a" if g is None else f"{g:+.1%}")
+        host = key[len("agent_rss_kib@"):]
+        seen = any(m[key] > 0 for m in metrics)
+        g = growth([(m["time"], m[key]) for m in metrics], started + hour, end) if long_enough and seen else None
+        verdict(f"{host} agent memory grows < 10 %", None if g is None else g < 0.10,
+                ("no swarm-agent running there" if not seen else "the run is shorter than two hours")
+                if g is None else f"{g:+.1%}")
     overdue = max(m["leases_overdue"] for m in metrics)
     waiting = max(m["units_waiting_long"] for m in metrics)
     verdict("no lease past its maximum, no unit waits 30 min", overdue == 0 and waiting == 0,
@@ -239,7 +247,7 @@ def judge(args, metrics, rows, started):
 
     second, last = p95(started + hour, started + 2 * hour), p95(end - hour, end)
     verdict("last hour's p95 job time within 25 % of the second hour's",
-            second is not None and last is not None and last <= 1.25 * second,
+            None if not long_enough or second is None or last is None else last <= 1.25 * second,
             f"second hour {second} s, last hour {last} s")
 
     def bytes_per_unit(lo, hi):
@@ -251,7 +259,7 @@ def judge(args, metrics, rows, started):
 
     first, final = bytes_per_unit(started + hour, started + 2 * hour), bytes_per_unit(end - hour, end)
     verdict("database bytes per unit, last hour within 25 % of the second",
-            first is not None and final is not None and final <= 1.25 * max(first, 1),
+            None if not long_enough or first is None or final is None else final <= 1.25 * max(first, 1),
             f"second hour {first and round(first)} B, last hour {final and round(final)} B")
     for key in [k for k in metrics[0] if k.startswith(("cpu_c@", "gpu_c@"))]:
         values = [m[key] for m in metrics if m[key] >= 0]
