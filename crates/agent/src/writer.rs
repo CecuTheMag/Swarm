@@ -94,6 +94,13 @@ impl Writer {
         s.take();
     }
 
+    /// Starts llama-server if it is not running, and waits until the model is loaded.
+    pub fn start(&self) -> anyhow::Result<()> {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        let _busy = Busy(self.busy.clone(), self.last_used.clone());
+        self.port().map(|_| ())
+    }
+
     /// The port of a running llama-server, started if need be.
     fn port(&self) -> anyhow::Result<u16> {
         let mut s = self.server.lock().unwrap_or_else(|e| e.into_inner());
@@ -344,6 +351,25 @@ pub fn solution_of(answer: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A llama-server that ends while loading (its GPU memory taken, say) makes `start`
+    /// fail at once, which the agent reports as unfit for the job.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_that_ends_while_loading_fails_start() {
+        let model = Verified {
+            model: crate::model::catalog().models[0].clone(),
+            path: PathBuf::from("/nonexistent.gguf"),
+        };
+        let log = std::env::temp_dir().join(format!("swarm-llama-{}.log", uuid::Uuid::new_v4()));
+        let w = Writer::new(model, PathBuf::from("false"), Vec::new(), log.clone());
+        let err = tokio::task::spawn_blocking(move || w.start())
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(err.to_string().contains("ended"), "{err:#}");
+        let _ = std::fs::remove_file(log);
+    }
 
     #[test]
     fn finds_the_code_in_an_answer() {

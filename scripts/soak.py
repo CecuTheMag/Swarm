@@ -59,12 +59,26 @@ def rss_kib(pid):
 
 def remote_agent_rss(host):
     out = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", host,
+        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
          "ps -o rss= -C swarm-agent 2>/dev/null || ps -axo rss=,comm= | awk '/swarm-agent$/ {print $1}'"],
-        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
     values = [int(x) for x in out.stdout.split() if x.isdigit()]
-    return sum(values) if values else -1
+    if values:
+        return sum(values)
+    # Windows: tasklist's CSV, memory as "45,284 K" (the separator depends on the locale).
+    out = subprocess.run(
+        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
+         'tasklist /fi "imagename eq swarm-agent.exe" /fo csv /nh'],
+        capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
+    )
+    total = 0
+    for line in out.stdout.splitlines():
+        fields = [f.strip('"') for f in line.split('","')]
+        if len(fields) >= 5 and fields[0].lower().startswith("swarm-agent"):
+            digits = "".join(ch for ch in fields[4] if ch.isdigit())
+            total += int(digits) if digits else 0
+    return total or -1
 
 
 # The hottest CPU and GPU sensor of a Linux machine, in °C: hwmon's temperatures by
@@ -74,7 +88,7 @@ TEMPS = r"""
 for h in /sys/class/hwmon/hwmon*; do n=$(cat $h/name 2>/dev/null)
   for t in $h/temp*_input; do [ -e "$t" ] && echo "$n $(cat $t)"; done; done
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits \
-  | sed 's/^/nvidia-smi /;s/$/000/'
+  | awk '{printf "nvidia-smi %d\n", $1 * 1000}'
 """
 CPU_SENSORS = {"coretemp", "k10temp", "zenpower", "cpu_thermal"}
 GPU_SENSORS = {"amdgpu", "radeon", "nouveau", "nvidia-smi"}
@@ -82,8 +96,8 @@ GPU_SENSORS = {"amdgpu", "radeon", "nouveau", "nvidia-smi"}
 
 def remote_temps(host):
     out = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", host, TEMPS],
-        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host, TEMPS],
+        capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
     cpu, gpu = -1.0, -1.0
     for line in out.stdout.splitlines():

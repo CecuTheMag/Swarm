@@ -172,6 +172,15 @@ impl Engine for Agent {
             let (Some(python), Some(writer)) = (self.python.get(), self.writer.get()) else {
                 return Outcome::failed("no model or no Python sandbox on this computer");
             };
+            // A model that does not load here (its graphics memory taken by a game, say)
+            // makes this device unfit for the job: its units go to other writers rather
+            // than coming back here until the job fails.
+            if let Err(e) = writer.start() {
+                return Outcome::Failed {
+                    reason: format!("{e:#}"),
+                    unfit: true,
+                };
+            }
             let write = || -> anyhow::Result<serde_json::Value> {
                 let p: code::UnitParams = serde_json::from_value(unit.params.clone())?;
                 Ok(serde_json::to_value(
