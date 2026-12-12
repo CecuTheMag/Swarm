@@ -917,3 +917,83 @@ public address:
   on the CPU) as the GPU; 0.1.1 took it, which would only take CPU time from the CPU
   kernels. The agent now refuses a renderer in software (`SWARM_SOFTWARE_GPU=1` allows one,
   for tests).
+
+## Twelve hours without a break (spec 0026, 2026-12-12)
+
+08:28–20:28 local time, coordinator 0.1.1 (release build of `dc7bc3c`; King's agent from
+`0ab70cf` after 11:31, see below) on King with its own PostgreSQL, two results per unit, honeypots and reputation on. Every
+device reached it through SSH tunnels from the MacBook. A job every 2 minutes in turn: π,
+a render, a neural sweep, a sequence search (10 *B. subtilis* proteins against 4,403 of
+*E. coli*), Python tests (20 MBPP reference solutions), code by the model (5 MBPP tasks),
+a timetable. `scripts/soak.py` sampled every minute.
+
+| Device | What it ran |
+|---|---|
+| King, i5-14600KF + RTX 4060 | coordinator, PostgreSQL; agent on the GPU, writing code with Qwen4 |
+| MacBook, M1 Max | agent on the GPU, writing code with Qwen4 from the SSD; two headless Chromium tabs (WebAssembly) |
+| ThinkPad, Ryzen 7 7730U, Radeon Vega | agent on the GPU |
+| Home server | agent, CPU, half power; 100 simulated devices reconnecting every 5–30 minutes as new ones; 5 cheaters and 3 colluders |
+| Office PC, i3-4170 (2014), Windows 11 | agent 0.1.1, CPU |
+
+**Work.** 360 jobs (51–52 of each kind, and the 50 checks of the code jobs), **200,405
+units**, from 4,286 device identities. Median job time: π 0.9 s, render 1.4 s, sweep
+0.4 s, timetable 0.8 s, Python tests 1.5 s, sequence search 13.4 s, code (writing and
+checking 5 tasks) 55 s.
+
+**Verdict of the script: FAIL, as written.** In detail:
+
+| Criterion | Result |
+|---|---|
+| Every job done, known answers right | **359 of 360.** One code job failed at 11:27 (below) |
+| Cheaters banned, nobody else | **Pass.** All 8, each within 12 s of its first wrong answer; 183,866 honeypot checks answered right by honest devices, 9 wrong, all by the cheaters |
+| No overdue lease, no unit waiting 30 min | **Pass**, all 12 hours |
+| Job time, last hour against the second (p95) | **Pass**: 33.7 s against 56.0 s |
+| Database bytes per unit | **Pass** |
+| Agents' memory after the first hour | **Pass** for every soak agent: King −31 %, server +0.9 %, MacBook +4 % (68 → 71 MB), ThinkPad −0.6 %, office PC +4 % (the script's raw figures, +28 % and +55 %, counted the side test's agents too; with them subtracted, from their own samples) |
+| Coordinator's memory after the first hour | **Fail, +48 %**: 200 MB at 09:28, 209 MB at 11:28, then the side test's burst (297 MB at 12:28), and with that load steady **258 → 290 MB from 13:28 to 19:28, about 5 MB an hour**. Not shown to be a leak or not: an open item (a run without the side test, or a heap profile) |
+
+**The failed job, and the fix.** From 11:26 the owner played a game on King, which took
+4.2 GB of its 8 GB of graphics memory. llama-server could no longer load the model, the
+agent reported each code unit as a plain failure, and the coordinator gave the same unit
+back to King eight times in 20 seconds and failed the job, while the MacBook could have
+written it. Fixed during the run (`0ab70cf`): a model that does not load makes the device
+unfit for the job, so its units go to other writers. King ran the fixed agent from 11:31;
+no job failed in the 9 hours after, the game running for part of them.
+
+**Other events.** Windows Update restarted the office PC twice at 08:22–08:26, ending its
+agent, which was started again (an installed agent starts with the computer). Hottest
+sensors: King's CPU 82 °C, GPU 65 °C (mean 46 °C); ThinkPad CPU 84 °C; server CPU
+74 °C, GPU 73 °C.
+
+### Side test: the two quiet machines at full power
+
+The ThinkPad and the office PC got little of the soak's work (the simulated devices and
+the strong machines took the units first), so from 11:54 a second agent on each, at
+100 %, joined a private network of their own fed with large jobs (quorum 2): renders
+for eight minutes (which put 1.1 GB of tiles into the database; π only after that) and
+π after. Until 20:29: **1,399 jobs; the ThinkPad's Radeon computed 365,367 units, the
+office PC's CPU 46,365**, with **no disagreement** between the two. Their memory was
+flat (ThinkPad 199 → 200 MB, office PC 26 → 27 MB); the office PC's CPU at 100 % for 8.5
+hours.
+
+### MBPP with three writers (2026-12-12, after the soak)
+
+The same 500 MBPP tasks and model as on 10 December, on a fresh database of the same
+coordinator; writers: the MacBook and King as before, and the **ThinkPad** (Radeon Vega,
+integrated) with **llama.cpp's official Linux Vulkan build b13171** (its archive checked
+against the SHA-256 GitHub publishes; it loaded Qwen4 in 16 s: spec 0025, phase 5's first
+data point). Checkers: all five agents.
+
+| | 10 December, 2 writers | 12 December, 3 writers |
+|---|---|---|
+| Solved (visible and hidden tests, two checkers agreeing) | 385 (77.0 %) | **398 (79.6 %)** |
+| Writing all 500 | 2,348 s | **2,705 s** |
+| Tasks written | MacBook 263, King 237 | MacBook 309 (median 5.6 s), King 180 (7.0 s), ThinkPad 11 (60.9 s) |
+| Rounds used (1 / 2 / 3 / 4) | 384 / 40 / 5 / 71 | 394 / 43 / 9 / 54 |
+| Checks, disagreements | 553, 0 | 654, 0 |
+
+The third writer made the job **slower**: the ThinkPad's integrated GPU wrote a task in a
+minute against the others' six or seven seconds, and the job waited for its last ones —
+stragglers, which the roadmap's "duplicate slow units when a job is nearly done" is for;
+measured here. The solved share differs from 10 December's by the model's own variation
+between GPUs (each writes slightly different code), not by a change of method.

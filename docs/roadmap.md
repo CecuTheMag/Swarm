@@ -101,6 +101,18 @@ from it, in build order; each item has its spec first:
    sandboxed engine with a known-answer check. One spec each. Sequence alignment started
    10 December ([spec 0024](specs/0024-sequence-alignment.md)): the Smith-Waterman kernel
    matches 73 known answers from Biopython.
+6. **Agent runtime** (spec 0027, next): Рояк as the model and the hands of agent
+   harnesses (Hermes Agent, OpenHands, aider and the like). First an OpenAI-compatible
+   endpoint on the coordinator, each request served by a device holding the model; then
+   the harness's tool calls (running code and tests, searching) as verified units in the
+   sandbox; then one agent made of many computers: an orchestrator splitting a task into
+   sub-agents on several machines, their work checked and merged, with the split model
+   (spec 0017) as the brain for models too large for one machine.
+7. **AI images across devices** (spec 0028, after 0027): many images, one per device —
+   prompts in, whole images out — not one image split (diffusion is global). Phones run a
+   small model in the browser through WebGPU, agents larger ones; the render's live view
+   becomes a gallery filling up. Checked by a second device regenerating the same prompt
+   and seed and comparing within a tolerance, or by a small vision model.
 
 ## 1. Defense readiness (before registration, ≤ 25 November 2026)
 
