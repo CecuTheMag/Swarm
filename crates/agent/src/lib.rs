@@ -18,7 +18,7 @@ pub mod writer;
 use anyhow::bail;
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, code, nn, pi, pt, pytest, sw, tt},
+    templates::{ai, chat, code, nn, pi, pt, pytest, sw, tt},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -87,7 +87,7 @@ impl Pins {
             tt::ID => Some(&self.tt),
             sw::ID => Some(&self.sw),
             pytest::ID => Some(&self.pytest),
-            code::ID => Some(&self.code),
+            code::ID | chat::ID => Some(&self.code),
             _ => None,
         }
     }
@@ -167,6 +167,18 @@ impl Engine for Agent {
             return Outcome::failed(format!(
                 "template {id} hash mismatch; refusing to run (this agent may be out of date)"
             ));
+        }
+        if id == chat::ID {
+            let Some(writer) = self.writer.get() else {
+                return Outcome::failed("no model on this computer");
+            };
+            if let Err(e) = writer.start() {
+                return Outcome::Failed {
+                    reason: format!("{e:#}"),
+                    unfit: true,
+                };
+            }
+            return writer.answer(&unit.params).into();
         }
         if id == code::ID {
             let (Some(python), Some(writer)) = (self.python.get(), self.writer.get()) else {

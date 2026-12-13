@@ -926,3 +926,18 @@ pub mod code {
         pub models: Vec<Model>,
     }
 }
+
+pub mod chat {
+    //! A chat request through Рояк (spec 0027): an OpenAI chat completion answered by a
+    //! device of the network that holds the model. The unit's params are the request as
+    //! the harness sent it, without `stream`; its output is llama-server's answer.
+
+    pub const ID: &str = "chat";
+    pub const VERSION: u32 = 1;
+    /// The largest request a unit carries: messages, tools and all.
+    pub const MAX_REQUEST_BYTES: usize = 2 << 20;
+    /// The largest answer a device may return.
+    pub const MAX_RESPONSE_BYTES: usize = 2 << 20;
+    /// How long the coordinator waits for the answer.
+    pub const WAIT_SECONDS: u64 = 600;
+}

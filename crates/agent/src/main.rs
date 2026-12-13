@@ -105,6 +105,10 @@ struct RunArgs {
     /// for a graphics card with little memory. Repeatable.
     #[arg(long, requires = "model", allow_hyphen_values = true)]
     llama_arg: Vec<String>,
+    /// Tokens of context in each of llama-server's two slots. Agent harnesses that send
+    /// their chats through Рояк want more: Hermes Agent at least 65536 (spec 0027).
+    #[arg(long, requires = "model", default_value_t = agent::writer::CONTEXT_PER_SLOT, value_parser = clap::value_parser!(i64).range(2048..=262144))]
+    context: i64,
     /// Trust only the CA certificates in this PEM file (a private network's coordinator,
     /// spec 0023).
     #[arg(long)]
@@ -183,6 +187,9 @@ impl RunArgs {
         }
         for arg in &self.llama_arg {
             a.push(format!("--llama-arg={arg}"));
+        }
+        if self.model.is_some() && self.context != agent::writer::CONTEXT_PER_SLOT {
+            a.extend(["--context".into(), self.context.to_string()]);
         }
         if self.telemetry {
             a.push("--telemetry".into());
@@ -454,6 +461,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             .clone()
             .unwrap_or_else(default_llama_server);
         let extra = args.llama_arg.clone();
+        let context = args.context;
         tokio::spawn(async move {
             let log = state.join("llama-server.log");
             let checked = {
@@ -463,9 +471,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             match checked {
                 Ok(Ok(model)) => {
                     tracing::info!(model = %model.model.id, "the model's files check out; it writes code");
-                    let _ = engine.writer.set(Arc::new(agent::writer::Writer::new(
-                        model, program, extra, log,
-                    )));
+                    let _ = engine.writer.set(Arc::new(
+                        agent::writer::Writer::new(model, program, extra, log)
+                            .with_context(context),
+                    ));
                     notify.notify_waiters();
                 }
                 Ok(Err(e)) => tracing::warn!("not writing code: {e:#}"),

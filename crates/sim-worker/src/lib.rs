@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, code, nn, pi, program, pt, pytest, sw, tt},
+    templates::{ai, chat, code, nn, pi, program, pt, pytest, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -224,6 +224,12 @@ impl Engine for Simulated {
         if let Some(fake) = self.cheat.falsify(&unit.template.id, &unit.params) {
             return Outcome::Done(fake);
         }
+        if unit.template.id == chat::ID {
+            if self.writer.is_none() {
+                return Outcome::failed("no model on this device");
+            }
+            return Outcome::Done(chat_answer(&unit.params));
+        }
         if unit.template.id == code::ID {
             let Some(writer) = &self.writer else {
                 return Outcome::failed("no model on this device");
@@ -264,6 +270,32 @@ impl Engine for Simulated {
 #[cfg(feature = "sandbox")]
 pub fn load_python(dir: &std::path::Path) -> anyhow::Result<sandbox::Python> {
     sandbox::Python::load(dir, Some(&dir.join("compiled")))
+}
+
+/// What a simulated device with a model answers a chat request (spec 0027): it runs no
+/// model, so it echoes the last message, and calls the first tool if it was given tools,
+/// in llama-server's shape.
+pub fn chat_answer(request: &serde_json::Value) -> serde_json::Value {
+    let last = request["messages"]
+        .as_array()
+        .and_then(|m| m.last())
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or("");
+    let message = match request["tools"].as_array().and_then(|t| t.first()) {
+        Some(tool) => json!({"role": "assistant", "content": null, "tool_calls": [{
+            "id": "call_sim", "type": "function",
+            "function": {"name": tool["function"]["name"], "arguments": "{}"}}]}),
+        None => json!({"role": "assistant", "content": format!("echo: {last}")}),
+    };
+    let finish = if message.get("tool_calls").is_some() {
+        "tool_calls"
+    } else {
+        "stop"
+    };
+    json!({"id": "chatcmpl-sim", "object": "chat.completion", "created": 0,
+           "model": request["model"], "choices": [{"index": 0, "message": message,
+           "finish_reason": finish}], "usage": {"prompt_tokens": 1, "completion_tokens": 1,
+           "total_tokens": 2}})
 }
 
 /// Runs one simulated worker until it is done (see [`Options`]).

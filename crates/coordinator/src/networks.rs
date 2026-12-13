@@ -864,6 +864,11 @@ pub async fn start_job(
         )
         .await?;
     }
+    if body.template == protocol::templates::chat::ID {
+        return Err(AppError::BadRequest(
+            "chat requests go through /v1/chat/completions with a private network's key".into(),
+        ));
+    }
     let template = templates::get(&body.template)
         .ok_or_else(|| AppError::BadRequest(format!("unknown template {:?}", body.template)))?;
     if template.template.test_only(&body.params) && !state.config.test_models {

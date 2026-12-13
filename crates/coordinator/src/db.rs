@@ -683,7 +683,8 @@ async fn pending_unit(
                WHERE l.unit_id = u.id AND l.released_at IS NULL
                  AND (w.client_id = $1 OR l.worker_id = $2)
            )
-         ORDER BY u.created_at, u.job_id, u.seq
+         -- A chat request first: someone is waiting for it (spec 0027).
+         ORDER BY j.template = 'chat' DESC, u.created_at, u.job_id, u.seq
          LIMIT 1
          FOR UPDATE OF u SKIP LOCKED",
     )
@@ -756,7 +757,7 @@ async fn pick_honeypot(
                  -- Not language models: an honest device on another kind of GPU may
                  -- choose a different token at a near-tie, and a wrong answer to a
                  -- known unit bans (spec 0017, phase 3; a model's code, spec 0025).
-                 AND template NOT IN ('ai', 'code')
+                 AND template NOT IN ('ai', 'code', 'chat')
                  -- A known unit that needs a capability only for a device that has it.
                  AND (needs IS NULL OR
                       (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[needs])

@@ -2,7 +2,7 @@
 //! annotations and the `protocol` types, served at `/api/openapi.json`. The web app's
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
-use crate::{accounts, api, catalog, chaos, edits, flags, models, networks, schools, ws};
+use crate::{accounts, api, catalog, chaos, edits, flags, models, networks, openai, schools, ws};
 use axum::{
     http::header,
     response::{IntoResponse, Response},
@@ -28,6 +28,8 @@ use utoipa::{
     ),
     paths(
         api::healthz,
+        openai::models,
+        openai::chat_completions,
         accounts::login,
         accounts::logout,
         accounts::current,
@@ -104,6 +106,7 @@ use utoipa::{
     modifiers(&Security, &Summaries),
     tags(
         (name = "health", description = "Whether the coordinator answers"),
+        (name = "openai", description = "An OpenAI-compatible door for agent harnesses, answered by a private network's devices"),
         (name = "accounts", description = "Signing in and invitations"),
         (name = "networks", description = "A school's or team's own network of devices"),
         (name = "devices", description = "The devices in a network"),

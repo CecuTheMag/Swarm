@@ -1305,3 +1305,173 @@ async fn telemetry_hours_are_kept_per_device_and_reported_in_opening_hours(db: P
         StatusCode::NOT_FOUND
     );
 }
+
+/// Agent harnesses through Рояк (spec 0027): `/v1/models` lists what the private
+/// network's connected devices hold; a chat request is answered by one of them, ahead of
+/// work already waiting, with tool calls passed through and server-sent events on
+/// request; the public network and unknown keys are refused.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn harnesses_chat_through_a_private_networks_devices(db: PgPool) {
+    use protocol::templates::code;
+    let addr = serve(
+        db,
+        Config {
+            submit_token: Some("public-token".into()),
+            ..config()
+        },
+    )
+    .await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 3").await;
+    let res = admin
+        .post(
+            &format!("/api/networks/{}/keys", network.id),
+            json!({ "label": "harness" }),
+        )
+        .await;
+    let key: CreatedApiKey = res.json().await.unwrap();
+    let http = Client::new();
+    let url = |p: &str| format!("http://{addr}{p}");
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+
+    // Refused: no key, an unknown key, the public network's token.
+    for (key, status) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some("swk_nonsense"), StatusCode::UNAUTHORIZED),
+        (Some("public-token"), StatusCode::FORBIDDEN),
+    ] {
+        let mut req = http.get(url("/v1/models"));
+        if let Some(k) = key {
+            req = req.bearer_auth(k);
+        }
+        assert_eq!(req.send().await.unwrap().status(), status, "{key:?}");
+    }
+    let models = |http: Client, key: String| async move {
+        let list: Value = http
+            .get(url("/v1/models"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(models(http.clone(), key.key.clone()).await.is_empty());
+
+    // Work already waiting in the network, then a device holding the model joins.
+    let waiting = http
+        .post(url(&format!("/api/networks/{}/jobs", network.id)))
+        .bearer_auth(&key.key)
+        .json(&sim_worker::pi_job(400, 1 << 20, 7))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(waiting.status(), StatusCode::CREATED);
+    let waiting: JobSummary = waiting.json().await.unwrap();
+    let mut device = sim(&addr, Some(&network.join_code));
+    device.exit_when_idle = false;
+    device.writer = Some((
+        model.clone(),
+        sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        })),
+    ));
+    let running = tokio::spawn(sim_worker::run(device));
+    for _ in 0..100 {
+        if !models(http.clone(), key.key.clone()).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        models(http.clone(), key.key.clone()).await,
+        vec![model.clone()]
+    );
+
+    // A plain answer, ahead of the 400 waiting units.
+    let answer: Value = http
+        .post(url("/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "messages": [{"role": "user", "content": "hello"}]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(answer["choices"][0]["message"]["content"], "echo: hello");
+    let pi: JobSummary = admin
+        .get(&format!("/api/networks/{}/jobs/{}", network.id, waiting.id))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        pi.units_done < pi.units_total,
+        "the chat waited for the whole job"
+    );
+
+    // Tools pass through; streamed, it is one chunk and [DONE].
+    let res = http
+        .post(url("/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "stream": true,
+                      "messages": [{"role": "user", "content": "run the tests"}],
+                      "tools": [{"type": "function", "function": {"name": "run_tests", "parameters": {}}}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let body = res.text().await.unwrap();
+    let events: Vec<&str> = body
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .collect();
+    assert_eq!(events.last(), Some(&"[DONE]"));
+    let chunk: Value = serde_json::from_str(events[0]).unwrap();
+    assert_eq!(
+        chunk["choices"][0]["delta"]["tool_calls"][0]["function"]["name"],
+        "run_tests"
+    );
+    assert_eq!(chunk["choices"][0]["finish_reason"], "tool_calls");
+
+    // An unknown model, and chat jobs through the ordinary job API, are refused.
+    let unknown = http
+        .post(url("/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": "gpt-5", "messages": [{"role": "user", "content": "x"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    let sideways = http
+        .post(url(&format!("/api/networks/{}/jobs", network.id)))
+        .bearer_auth(&key.key)
+        .json(&json!({"template": "chat", "params": {"model": model, "messages": [{"role": "user", "content": "x"}]}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sideways.status(), StatusCode::BAD_REQUEST);
+    running.abort();
+}

@@ -12,6 +12,7 @@ pub mod flags;
 pub mod hours;
 pub mod models;
 pub mod networks;
+pub mod openai;
 pub mod openapi;
 pub mod render;
 pub mod schools;
@@ -56,6 +57,12 @@ pub fn router(state: AppState) -> Router {
             post(api::create_job)
                 .get(api::list_jobs)
                 .layer(DefaultBodyLimit::max(24 << 20)),
+        )
+        // An OpenAI-compatible door for agent harnesses (spec 0027).
+        .route("/v1/models", get(openai::models))
+        .route(
+            "/v1/chat/completions",
+            post(openai::chat_completions).layer(DefaultBodyLimit::max(4 << 20)),
         )
         .route("/api/jobs/{id}", get(api::get_job))
         .route("/api/jobs/{id}/cancel", post(api::cancel_job))

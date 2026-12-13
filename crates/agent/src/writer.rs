@@ -20,8 +20,8 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const UNIT_BUDGET: Duration = Duration::from_secs(8 * 60);
 /// llama-server stops after this long without a request.
 const IDLE: Duration = Duration::from_secs(120);
-/// Context per slot.
-const CONTEXT_PER_SLOT: i64 = 8192;
+/// Context per slot, unless `--context` sets another.
+pub const CONTEXT_PER_SLOT: i64 = 8192;
 /// The failures sent back in a round, at most: long expected values in asserts would
 /// fill the context.
 const FAILURES_MAX: usize = 3000;
@@ -32,6 +32,8 @@ pub struct Writer {
     program: PathBuf,
     extra: Vec<String>,
     log: PathBuf,
+    /// Tokens of context per slot.
+    context: i64,
     server: Arc<Mutex<Option<Server>>>,
     busy: Arc<AtomicUsize>,
     last_used: Arc<Mutex<Instant>>,
@@ -59,6 +61,7 @@ impl Writer {
             program,
             extra,
             log,
+            context: CONTEXT_PER_SLOT,
             server: Arc::default(),
             busy: Arc::default(),
             last_used: Arc::new(Mutex::new(Instant::now())),
@@ -86,6 +89,46 @@ impl Writer {
             }
         });
         w
+    }
+
+    /// Each slot's context in tokens (agent harnesses want 64k: spec 0027).
+    pub fn with_context(mut self, tokens: i64) -> Self {
+        self.context = tokens;
+        self
+    }
+
+    /// One chat request of an agent harness (spec 0027), sent to llama-server as it came
+    /// (without streaming); its answer, as llama-server gives it.
+    pub fn answer(&self, request: &Value) -> anyhow::Result<Value> {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        let _busy = Busy(self.busy.clone(), self.last_used.clone());
+        let port = self.port()?;
+        let mut body = request.clone();
+        if let Some(object) = body.as_object_mut() {
+            object.remove("stream");
+            object.remove("stream_options");
+        }
+        let handle = tokio::runtime::Handle::current();
+        handle.block_on(async {
+            let res = reqwest::Client::new()
+                .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+                .header("content-type", "application/json")
+                .body(serde_json::to_vec(&body)?)
+                .timeout(UNIT_BUDGET)
+                .send()
+                .await?;
+            let status = res.status();
+            let bytes = res.bytes().await?;
+            anyhow::ensure!(
+                status.is_success(),
+                "llama-server answered {status}: {}",
+                String::from_utf8_lossy(&bytes)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            );
+            Ok(serde_json::from_slice(&bytes)?)
+        })
     }
 
     /// Stops llama-server now (the agent is leaving).
@@ -125,7 +168,7 @@ impl Writer {
             .arg(&self.model.path)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["-np", &slots.to_string()])
-            .args(["-c", &(slots * CONTEXT_PER_SLOT).to_string()])
+            .args(["-c", &(slots * self.context).to_string()])
             .args(["-ngl", "99", "--jinja"])
             .args(&self.extra)
             .stdin(Stdio::null())
