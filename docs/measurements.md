@@ -1015,3 +1015,17 @@ overhead, not a model).
   | idle devices wait for new work | 0.136 s | 0.151 s | 1.632 s |
 
   A harness takes many turns per task, so the wait was paid on every one of them.
+
+## Stragglers (spec 0029), 13 December 2026
+
+Local coordinator on the MacBook (debug build), a fresh database per run, π job of 24
+units; one simulated device that takes 60 s per unit (like the ThinkPad's 60.9 s median
+write against the MacBook's 5.6 s in MBPP) holds a unit before two fast devices join.
+
+| | job time | backup copies |
+|---|---|---|
+| without backups | 60.1 s | — |
+| with backups | 11.5 s | 1 |
+
+The backup comes once the unit has been out `straggler_after` (10 s) and three times the
+job's median unit time; the fast device that takes it decides the unit.

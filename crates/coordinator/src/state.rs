@@ -30,6 +30,9 @@ pub struct Config {
     pub redundancy: u32,
     /// Extra results a disputed unit may ask for before it fails.
     pub max_extra_results: u32,
+    /// A unit out this long at least, and three times its job's median unit time, gets a
+    /// backup copy on an idle device once the job has nothing pending (spec 0029).
+    pub straggler_after: Duration,
     /// Share of work requests answered with an already verified unit.
     pub honeypot_rate: f64,
     /// The same for clients that have not yet earned trust.
@@ -161,6 +164,7 @@ impl Default for Config {
             reap_interval: Duration::from_secs(5),
             redundancy: 2,
             max_extra_results: 3,
+            straggler_after: Duration::from_secs(10),
             honeypot_rate: 0.05,
             new_client_honeypot_rate: 0.2,
             spot_check_rate: 0.1,

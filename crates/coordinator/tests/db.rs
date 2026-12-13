@@ -1606,3 +1606,218 @@ async fn a_model_gets_no_more_units_than_its_slots(db: PgPool) {
             .is_some()
     );
 }
+
+/// A device that holds the given capabilities, of a new client.
+async fn worker_with(db: &PgPool, capabilities: Vec<String>) -> Uuid {
+    let id = Uuid::now_v7();
+    let device = DeviceInfo {
+        backend: Backend::Native,
+        vendor: "test".into(),
+        architecture: "test".into(),
+        max_buffer_size: None,
+        capabilities,
+    };
+    db::insert_worker(
+        db,
+        id,
+        &device,
+        "test",
+        Uuid::now_v7(),
+        db::Joining {
+            network_id: PUBLIC_NETWORK,
+            approval: false,
+            community: true,
+        },
+    )
+    .await
+    .unwrap();
+    id
+}
+
+async fn claim(db: &PgPool, worker: Uuid) -> Option<db::Claim> {
+    db::claim_unit(db, worker, PUBLIC_NETWORK, false, &cfg())
+        .await
+        .unwrap()
+}
+
+/// Stragglers (spec 0029): once a job has nothing pending, a unit out far longer than
+/// the job's pace gets one backup copy on an idle device, which decides it.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_straggling_unit_gets_one_backup_copy_in_its_jobs_tail(db: PgPool) {
+    let (job_id, _) = pi_job(&db, 4, 1000, 3).await;
+    let (slow, fast, idle, other) = (
+        worker(&db).await,
+        worker(&db).await,
+        worker(&db).await,
+        worker(&db).await,
+    );
+    let held = claim(&db, slow).await.unwrap();
+    // Out for long, but the job still has units pending: those come first.
+    age_lease(&db, held.lease_id, Duration::from_secs(60), Duration::ZERO).await;
+    let mut timed = 0;
+    while let Some(c) = claim(&db, fast).await {
+        assert_ne!(c.unit_id, held.unit_id, "a backup while units were pending");
+        db::complete_lease(&db, fast, c.lease_id, &honest(&c), 100, &cfg())
+            .await
+            .unwrap();
+        timed += 1;
+        if timed == 3 {
+            break;
+        }
+    }
+    assert_eq!(timed, 3);
+
+    // Nothing pending, the job's pace known (100 ms), the unit out for a minute.
+    let backup = claim(&db, idle).await.expect("a backup copy");
+    assert_eq!(backup.unit_id, held.unit_id);
+    assert!(claim(&db, other).await.is_none(), "a second backup");
+    assert!(
+        claim(&db, slow).await.is_none(),
+        "a copy for its own holder"
+    );
+    let done = db::complete_lease(&db, idle, backup.lease_id, &honest(&backup), 100, &cfg())
+        .await
+        .unwrap();
+    assert!(matches!(
+        done,
+        Completion::Decided {
+            job_finished: Some(_),
+            ..
+        }
+    ));
+    let job = db::get_job(&db, job_id).await.unwrap().unwrap();
+    assert_eq!(job.status, JobStatus::Done);
+}
+
+/// No backup before the job's pace is known, nor before `straggler_after`.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn no_backup_before_the_thresholds(db: PgPool) {
+    let (_, _) = pi_job(&db, 3, 1000, 5).await;
+    let (slow, fast, idle) = (worker(&db).await, worker(&db).await, worker(&db).await);
+    let held = claim(&db, slow).await.unwrap();
+    for _ in 0..2 {
+        let c = claim(&db, fast).await.unwrap();
+        db::complete_lease(&db, fast, c.lease_id, &honest(&c), 100, &cfg())
+            .await
+            .unwrap();
+    }
+    // Two units timed: the pace is not known yet.
+    age_lease(&db, held.lease_id, Duration::from_secs(600), Duration::ZERO).await;
+    assert!(claim(&db, idle).await.is_none(), "a backup without a pace");
+
+    let (_, _) = pi_job(&db, 4, 1000, 6).await;
+    let held = claim(&db, slow).await.unwrap();
+    for _ in 0..3 {
+        let c = claim(&db, fast).await.unwrap();
+        db::complete_lease(&db, fast, c.lease_id, &honest(&c), 100, &cfg())
+            .await
+            .unwrap();
+    }
+    // Three times the pace is far exceeded, `straggler_after` not yet.
+    age_lease(&db, held.lease_id, Duration::from_secs(5), Duration::ZERO).await;
+    assert!(
+        claim(&db, idle).await.is_none(),
+        "a backup before straggler_after"
+    );
+    age_lease(&db, held.lease_id, Duration::from_secs(11), Duration::ZERO).await;
+    assert_eq!(claim(&db, idle).await.unwrap().unit_id, held.unit_id);
+}
+
+/// Code written by a model is not compared (spec 0029): the slow writer's late program
+/// is superseded, not wrong, and its standing does not change. Devices without the
+/// model get no backup.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_late_program_is_superseded_not_wrong(db: PgPool) {
+    use protocol::templates::code;
+    let catalog: code::Catalog =
+        serde_json::from_str(include_str!("../../../templates/code/catalog.json")).unwrap();
+    let model = &catalog.models[0].id;
+    let tasks: Vec<Value> = (0..5)
+        .map(|i| {
+            json!({"id": format!("t{i}"), "statement": "Write f().",
+                   "visible": "def test_a():\n    assert f() == 1\n",
+                   "hidden": "def test_b():\n    assert f() == 1\n"})
+        })
+        .collect();
+    let params = json!({"model": model, "tasks": tasks});
+    let t = templates::get(code::ID).unwrap();
+    db::create_job(
+        &db,
+        db::NewJob::new(
+            PUBLIC_NETWORK,
+            t,
+            &params,
+            t.template.split(&params).unwrap(),
+            1,
+        ),
+    )
+    .await
+    .unwrap();
+    let written =
+        |solution: &str| json!({"solution": solution, "rounds": 1, "visible": [], "tokens": 1});
+
+    let slow = worker_with(&db, vec![code::needs(model)]).await;
+    let fast = worker_with(&db, vec![code::needs(model)]).await;
+    let plain = worker(&db).await;
+    let held = claim(&db, slow).await.unwrap();
+    let also_held = claim(&db, slow).await.unwrap();
+    for _ in 0..3 {
+        let c = claim(&db, fast).await.unwrap();
+        db::complete_lease(
+            &db,
+            fast,
+            c.lease_id,
+            &written("def f():\n    return 1\n"),
+            1000,
+            &cfg(),
+        )
+        .await
+        .unwrap();
+    }
+    for lease in [held.lease_id, also_held.lease_id] {
+        age_lease(&db, lease, Duration::from_secs(30), Duration::ZERO).await;
+    }
+    assert!(
+        claim(&db, plain).await.is_none(),
+        "a backup without the model"
+    );
+    let backup = claim(&db, fast).await.expect("a backup copy");
+    let backed = if backup.unit_id == held.unit_id {
+        held.lease_id
+    } else {
+        also_held.lease_id
+    };
+    db::complete_lease(
+        &db,
+        fast,
+        backup.lease_id,
+        &written("def f():\n    return 1\n"),
+        1000,
+        &cfg(),
+    )
+    .await
+    .unwrap();
+
+    // The slow writer's program comes later, and differs.
+    let late = db::complete_lease(
+        &db,
+        slow,
+        backed,
+        &written("def f():\n    x = 1\n    return x\n"),
+        60_000,
+        &cfg(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(late, Completion::Late { agreed: true, .. }),
+        "{late:?}"
+    );
+    let verdict: Option<String> = sqlx::query_scalar("SELECT verdict FROM leases WHERE id = $1")
+        .bind(backed)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(verdict.as_deref(), Some("superseded"));
+    assert_eq!(standing(&db, slow).await, (0, 0, false));
+}

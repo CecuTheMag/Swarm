@@ -587,6 +587,13 @@ pub async fn claim_unit(
         )
         .await?;
     }
+    if unit.is_none() {
+        unit =
+            straggling_unit(&mut tx, client.id, worker_id, network_id, own_programs, cfg).await?;
+        if let Some(u) = &unit {
+            tracing::info!(%worker_id, unit_id = %u.id, job_id = %u.job_id, "backup copy of a straggling unit");
+        }
+    }
     let Some(PendingUnit {
         id: unit_id,
         job_id,
@@ -648,19 +655,11 @@ struct PendingUnit {
     quorum: i32,
 }
 
-/// The next pending unit of `network_id` this client may take, locked; program and
-/// Python-test units only with `programs`.
-async fn pending_unit(
-    tx: &mut Transaction<'_, Postgres>,
-    client_id: Uuid,
-    worker_id: Uuid,
-    network_id: Uuid,
-    programs: bool,
-) -> sqlx::Result<Option<PendingUnit>> {
-    sqlx::query_as(
-        "SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM units u
-         JOIN jobs j ON j.id = u.job_id
-         WHERE u.network_id = $3 AND u.status = 'pending'
+/// Whether the device (`$2`, of client `$1`) may take unit `u` of job `j`; programs and
+/// Python-test units only with `$4`, at most `$5` model units at once.
+macro_rules! device_fits {
+    () => {
+        "
            -- Code written by others (a network's programs, Python tests: spec 0012,
            -- 0025) only where the device agreed to run it.
            AND ((j.program_id IS NULL AND j.needs IS NULL) OR $4)
@@ -682,19 +681,96 @@ async fn pending_unit(
                SELECT 1 FROM leases l JOIN workers w ON w.id = l.worker_id
                WHERE l.unit_id = u.id AND l.released_at IS NULL
                  AND (w.client_id = $1 OR l.worker_id = $2)
-           )
-         -- A chat request first: someone is waiting for it (spec 0027).
-         ORDER BY j.template = 'chat' DESC, u.created_at, u.job_id, u.seq
+           )"
+    };
+}
+
+const PENDING_UNIT: &str = concat!(
+    "SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM units u
+     JOIN jobs j ON j.id = u.job_id
+     WHERE u.network_id = $3 AND u.status = 'pending'",
+    device_fits!(),
+    "
+     -- A chat request first: someone is waiting for it (spec 0027).
+     ORDER BY j.template = 'chat' DESC, u.created_at, u.job_id, u.seq
+     LIMIT 1
+     FOR UPDATE OF u SKIP LOCKED"
+);
+
+/// A unit out on a device far slower than its job's pace, in a job with nothing pending
+/// (spec 0029). `$6`: the least time out, in seconds.
+const STRAGGLING_UNIT: &str = concat!(
+    "WITH out AS MATERIALIZED (
+             SELECT l.unit_id, min(l.issued_at) AS since FROM leases l
+             WHERE l.completed_at IS NULL AND l.released_at IS NULL AND NOT l.honeypot
+             GROUP BY l.unit_id
+             HAVING min(l.issued_at) < now() - make_interval(secs => $6)
+         )
+         SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM out
+         JOIN units u ON u.id = out.unit_id
+         JOIN jobs j ON j.id = u.job_id
+         -- The job's pace: the median of some of its timed units.
+         CROSS JOIN LATERAL (
+             SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY t.elapsed_ms) AS median_ms,
+                    count(*) AS timed
+             FROM (SELECT l.elapsed_ms FROM units tu JOIN leases l ON l.unit_id = tu.id
+                   WHERE tu.job_id = j.id AND l.elapsed_ms IS NOT NULL AND NOT l.honeypot
+                   ORDER BY tu.seq LIMIT 64) t
+         ) pace
+         WHERE u.network_id = $3 AND u.status = 'leased' AND j.status = 'running'
+           AND pace.timed >= 3
+           AND out.since < now() - make_interval(secs => 3 * pace.median_ms / 1000.0)
+           -- The job's tail: nothing of it is waiting for a device.
+           AND NOT EXISTS (SELECT 1 FROM units p WHERE p.job_id = j.id AND p.status = 'pending')
+           -- No backup out yet: no more copies than the unit needs.
+           AND (SELECT count(*) FROM leases l
+                WHERE l.unit_id = u.id AND NOT l.honeypot AND l.released_at IS NULL
+                  AND (l.completed_at IS NULL OR l.verdict IS NULL)) <= u.target",
+    device_fits!(),
+    "
+         ORDER BY out.since
          LIMIT 1
-         FOR UPDATE OF u SKIP LOCKED",
-    )
-    .bind(client_id)
-    .bind(worker_id)
-    .bind(network_id)
-    .bind(programs)
-    .bind(protocol::templates::code::SLOTS)
-    .fetch_optional(&mut **tx)
-    .await
+         FOR UPDATE OF u SKIP LOCKED"
+);
+
+/// The next pending unit of `network_id` this client may take, locked; program and
+/// Python-test units only with `programs`.
+async fn pending_unit(
+    tx: &mut Transaction<'_, Postgres>,
+    client_id: Uuid,
+    worker_id: Uuid,
+    network_id: Uuid,
+    programs: bool,
+) -> sqlx::Result<Option<PendingUnit>> {
+    sqlx::query_as(PENDING_UNIT)
+        .bind(client_id)
+        .bind(worker_id)
+        .bind(network_id)
+        .bind(programs)
+        .bind(protocol::templates::code::SLOTS)
+        .fetch_optional(&mut **tx)
+        .await
+}
+
+/// A unit of `network_id` held up on a slow device that this one may back up, locked
+/// (spec 0029).
+async fn straggling_unit(
+    tx: &mut Transaction<'_, Postgres>,
+    client_id: Uuid,
+    worker_id: Uuid,
+    network_id: Uuid,
+    programs: bool,
+    cfg: &Config,
+) -> sqlx::Result<Option<PendingUnit>> {
+    sqlx::query_as(STRAGGLING_UNIT)
+        .bind(client_id)
+        .bind(worker_id)
+        .bind(network_id)
+        .bind(programs)
+        .bind(protocol::templates::code::SLOTS)
+        .bind(cfg.straggler_after.as_secs_f64())
+        .fetch_optional(&mut **tx)
+        .await
 }
 
 /// A copy of a unit verified in a finished job of this network or the public one, as
@@ -1054,6 +1130,9 @@ pub async fn complete_lease(
         let verdict = match (honeypot, agreed) {
             (true, true) => "honeypot_ok",
             (true, false) => "honeypot_bad",
+            // Where nothing is compared (a model's code, a chat), a late result is
+            // neither right nor wrong: another device was simply first (spec 0029).
+            (false, _) if template.template.fixed_quorum() == Some(1) => "superseded",
             (false, true) => "agreed",
             (false, false) => "disagreed",
         };
@@ -1065,7 +1144,10 @@ pub async fn complete_lease(
                 bans,
             }
         } else {
-            Completion::Late { agreed, bans }
+            Completion::Late {
+                agreed: agreed || verdict == "superseded",
+                bans,
+            }
         });
     }
     if status == "failed" {
