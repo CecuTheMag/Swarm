@@ -623,7 +623,7 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
     ["420+", "теста на Rust, много срещу истинска база"],
     ["166", "модулни теста на интерфейса (Vitest)"],
     ["3", "браузърни двигателя в тестовете от край до край"],
-    ["25", "спецификации с критерии за приемане"],
+    ["28", "спецификации с критерии за приемане"],
   ];
   stats.forEach(([n, l], i) => {
     const cx = 7.35 + (i % 2) * 2.75, cy = 2.5 + Math.floor(i / 2) * 1.75;
@@ -689,6 +689,7 @@ const RESERVE = [
   "Какво следва?",
   "Какво още не е готово? Разхищение ли е?",
   "Как задачата става части и отговор?",
+  "Издържа ли 12 часа без прекъсване?",
 ];
 
 // 14 — Reserve index
@@ -697,11 +698,12 @@ const RESERVE = [
   x.eyebrow("РЕЗЕРВ", C.muted);
   x.title("Въпроси");
   RESERVE.forEach((q, i) => {
-    const cx = 0.75 + (i % 2) * 6.05, cy = 2.25 + Math.floor(i / 2) * 0.72;
-    x.shape(`r${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 0.6, rectRadius: 0.1, fill: { color: C.card }, line: { color: C.line, width: 1 } });
-    x.text(`r${i}`, String(MAIN + 2 + i), { x: cx + 0.22, y: cy, w: 0.7, h: 0.6, size: 20, font: F.l, color: C.amber, valign: "middle" });
-    x.text(`r${i}`, q, { x: cx + 0.9, y: cy, w: 4.75, h: 0.6, size: 15, valign: "middle" });
+    const cx = 0.75 + (i % 2) * 6.05, cy = 2.1 + Math.floor(i / 2) * 0.62;
+    x.shape(`r${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 0.52, rectRadius: 0.1, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+    x.text(`r${i}`, String(MAIN + 2 + i), { x: cx + 0.22, y: cy, w: 0.7, h: 0.52, size: 20, font: F.l, color: C.amber, valign: "middle" });
+    x.text(`r${i}`, q, { x: cx + 0.9, y: cy, w: 4.75, h: 0.52, size: 15, valign: "middle" });
   });
+  if (2.1 + Math.floor((RESERVE.length - 1) / 2) * 0.62 + 0.52 > 6.5) fail("reserve index overflows");
   x.text("hint", "Въведете номера на слайда и натиснете Enter.", { x: 0.75, y: 6.6, w: 8, h: 0.3, size: 12, color: C.faint });
   x.notes();
 }
@@ -964,7 +966,7 @@ const RESERVE = [
   x.shape("done", pres.ShapeType.line, { x: 0.89, y: 3.0, w: 6.1, h: 0, line: { color: C.amber, width: 2.5 } });
   const steps = [
     ["Окт – ное 2026", "Първи етап", "Координатор, проверка, мрежи, разписания, невронни мрежи, собствени програми, езиков модел, изпитване в кабинет."],
-    ["Дек 2026", "Втори етап", "Приложение за Windows, macOS и Linux; TLS 1.3 навсякъде; търсене в ДНК и белтъци; код с ИИ, проверен с тестове."],
+    ["Дек 2026", "Втори етап", "Приложение за Windows, macOS и Linux; TLS 1.3 навсякъде; търсене в ДНК и белтъци; код с ИИ, проверен с тестове; вход за ИИ агенти."],
     ["Яну 2027", "Кабинетът", "Реалното свободно време на компютрите; голям модел, разделен между тях, срещу записан праг."],
     ["Фев – апр 2027", "Наука и мащаб", "Молекулно докинг, пакетни инженерни пресмятания, няколко училища."],
   ];
@@ -1027,14 +1029,47 @@ const RESERVE = [
   }
   x.shape("tpl", pres.ShapeType.roundRect, { x: 0.75, y: 5.9, w: 11.85, h: 0.8, rectRadius: 0.12, fill: { color: "18140D" }, line: { color: C.amber, width: 1 } });
   x.text("tpl", [
-    { text: "Шест шаблона: ", options: { bold: true, color: C.text } },
-    { text: "π, картина, невронна мрежа, разписание, езиков модел, собствена програма. Наемите и проверката са общи; шаблонът дава само функциите по-горе.", options: { color: C.muted } },
+    { text: "Десет шаблона: ", options: { bold: true, color: C.text } },
+    { text: "π, картина, невронна мрежа, разписание, езиков модел, ДНК и белтъци, тестове на Python, код с ИИ, заявки на ИИ агенти, собствена програма. Наемите и проверката са общи.", options: { color: C.muted } },
   ], { x: 1.05, y: 5.9, w: 11.25, h: 0.8, size: 14.5, valign: "middle", lineSpacingMultiple: 1.05 });
   x.anim("auto", [
     ...[0, 1, 2, 3].map((i) => ({ g: `st${i}`, fx: "float", dur: 800, delay: 300 + i * 300 })),
     ...[0, 1, 2].map((i) => ({ g: `ar${i}`, fx: "wipe", dur: 500, delay: 700 + i * 300 })),
     { g: "tpl", fx: "float", dur: 800, delay: 1700 },
   ]);
+  x.notes();
+}
+
+// 27 — Twelve hours without a break (spec 0026)
+{
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("12 часа без прекъсване");
+  const facts = [
+    ["200 405", "части на 5 компютъра: King, MacBook, ThinkPad, сървърът и офис компютър с Windows 11 от 2014 г."],
+    ["359 / 360", "задачи завършени: π, картини, невронни мрежи, ДНК, тестове на Python, код с ИИ, разписания"],
+    ["8 / 8", "измамници блокирани до 12 s; нито едно честно устройство"],
+  ];
+  facts.forEach(([n, l], i) => {
+    const y = 2.25 + i * 1.3;
+    x.text(`f${i}`, n, { x: 0.75, y, w: 3.2, h: 0.7, size: 36, font: F.l, color: i === 0 ? C.amber : C.text });
+    x.text(`f${i}`, l, { x: 4.0, y: y + 0.05, w: 3.6, h: 0.8, size: 13.5, color: C.muted, valign: "middle", lineSpacingMultiple: 1.04 });
+  });
+  x.shape("story", pres.ShapeType.roundRect, { x: 7.95, y: 2.25, w: 4.65, h: 2.6, rectRadius: 0.12, fill: { color: "1F1A10" }, line: { color: "5A4419", width: 1 } });
+  await x.icon("story", "alert", { x: 8.25, y: 2.5, size: 0.38 });
+  x.text("story", [
+    { text: "Пропадналата задача. ", options: { bold: true, color: C.text } },
+    { text: "Игра на King зае видеопаметта и моделът не се зареди. Поправено по време на теста: такова устройство вече не получава частите на задачата и те отиват при другите. След това — нито една грешка.", options: { color: C.muted } },
+  ], { x: 8.25, y: 3.0, w: 4.1, h: 1.8, size: 13.5, valign: "top", lineSpacingMultiple: 1.05 });
+  x.shape("open", pres.ShapeType.roundRect, { x: 7.95, y: 5.05, w: 4.65, h: 1.0, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+  x.text("open", [
+    { text: "Отворено: ", options: { bold: true, color: C.text } },
+    { text: "паметта на координатора расте с около 5 MB на час; предстои проверка.", options: { color: C.muted } },
+  ], { x: 8.2, y: 5.05, w: 4.25, h: 1.0, size: 13.5, valign: "middle", lineSpacingMultiple: 1.05 });
+  x.text("strag", [
+    { text: "Бавен компютър в края на задача: ", options: { bold: true, color: C.text } },
+    { text: "копие на частта му отива на свободен компютър — 11,5 s вместо 60,1 s.", options: { color: C.muted } },
+  ], { x: 0.75, y: 6.2, w: 11.85, h: 0.45, size: 14, valign: "middle" });
   x.notes();
 }
 
