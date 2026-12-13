@@ -1048,3 +1048,29 @@ write against the MacBook's 5.6 s in MBPP) holds a unit before two fast devices 
 
 The backup comes once the unit has been out `straggler_after` (10 s) and three times the
 job's median unit time; the fast device that takes it decides the unit.
+
+### Two harnesses on two computers at once (13 December 2026)
+
+King (RTX 4060, experts on the CPU) and the ThinkPad (Ryzen 7 7730U; the model wholly on
+its integrated Radeon, whose memory is the laptop's RAM) in one private network, both
+with `--context 65536`; the coordinator on the MacBook. On the ThinkPad, llama.cpp's own
+benchmark (2,048-token prompt, 64 tokens generated) chose the setup:
+
+| ThinkPad setup | prompt, tokens/s | generation, tokens/s |
+|---|---|---|
+| all on the integrated GPU | 107.8 | 11.6 |
+| CPU only | 92.9 | 8.7 |
+| integrated GPU, experts on the CPU | 104.3 | 7.1 |
+
+Two Hermes Agent sessions started at the same second with different tasks (primes;
+word frequencies with ties). Рояк sent them to **two computers**, and **every turn stayed
+on its conversation's computer** (spec 0027, "Which device answers"):
+
+| Session | Computer | Requests | Turn times | Total | Tests (run again independently) |
+|---|---|---|---|---|---|
+| primes | King | 5 | 48.7, 3.2, 17.5, 5.9, 9.7 s | 92 s | 9 pass |
+| word frequencies | ThinkPad | 3 | 247.0, 12.5, 28.7 s | 294 s | 6 pass |
+
+The first turn reads Hermes's 12,400-token instructions (the ThinkPad: 149 s at 84
+tokens/s); the later turns, on the computer that already holds them, take seconds. Had a
+later turn gone to the other computer, it would have read them all again.
