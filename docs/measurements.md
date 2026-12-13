@@ -1016,6 +1016,25 @@ overhead, not a model).
 
   A harness takes many turns per task, so the wait was paid on every one of them.
 
+**With the real model** (later the same day): King's agent (RTX 4060, Qwen4 35B-A3B
+IQ2_XXS, `--context 65536`, experts on the CPU, 6.3 GB of GPU memory) in the private
+network, the coordinator on the MacBook. A plain question: 64 tokens in 1.7 s
+(42 tokens/s). **Hermes Agent** (`--reasoning low`) was asked to write `primes.py` with
+`is_prime` and `primes_below`, unittest tests including the edge cases, run them and fix
+until they pass. It finished in **68 s** with 17 tests passing (run again independently:
+OK), in three requests:
+
+| Turn | Messages | Time | Prompt tokens | Output tokens |
+|---|---|---|---|---|
+| write both files | 2 | 52.1 s | 12,414 | 1,143 |
+| run the tests | 5 | 4.9 s | 13,799 | 77 |
+| final report | 7 | 7.8 s | 14,212 | 268 |
+
+The first turn reads Hermes's 12k-token instructions and tools once; later turns reuse
+llama-server's cache. Found on the way and fixed: Hermes's default `reasoning_effort`
+"medium" is refused by Qwen4's template, which Рояк used to treat as a device failure
+(eight retries, then a failed job) — the refusal now goes back to the harness at once.
+
 ## Stragglers (spec 0029), 13 December 2026
 
 Local coordinator on the MacBook (debug build), a fresh database per run, π job of 24

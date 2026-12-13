@@ -352,6 +352,27 @@ impl State {
         }
     }
 
+    /// Connected workers of `network_id` that offer `capability` (spec 0027).
+    pub fn connected_with(&self, network_id: Uuid, capability: &str) -> Vec<Uuid> {
+        let in_network: HashSet<Uuid> = self
+            .links
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, l)| l.network_id == network_id)
+            .map(|(id, _)| *id)
+            .collect();
+        self.workers
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|w| {
+                in_network.contains(&w.id) && w.device.capabilities.iter().any(|c| c == capability)
+            })
+            .map(|w| w.id)
+            .collect()
+    }
+
     pub fn network_of(&self, worker_id: Uuid) -> Option<Uuid> {
         self.links
             .lock()

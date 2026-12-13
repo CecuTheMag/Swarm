@@ -58,7 +58,12 @@ each request; prompts stay in the network's database.
 3. The public network, a missing key and a wrong key are refused.
 4. A chat unit is claimed before units of other jobs of the network.
 5. A real harness (Hermes Agent or aider) completes a coding task against Рояк, with the
-   answers coming from more than one computer.
+   answers coming from more than one computer. *(13 December: Hermes Agent completed a
+   coding task on the real model from one computer, King; several computers at once is
+   still to be shown.)*
+6. A request the model refuses returns its refusal (4xx) at once; with no connected
+   device able to run the model, a request ends with 503 within about ten seconds; a
+   request whose harness hangs up is cancelled.
 
 ## How it is verified
 

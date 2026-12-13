@@ -471,6 +471,56 @@ async fn sync_control(socket: &mut WebSocket, session: &mut Session, force: bool
     send(socket, &session.message()).await
 }
 
+/// Whether a job started (true) or the parked requests' time ran out (false).
+async fn parked_wake(
+    news: &mut tokio::sync::watch::Receiver<u64>,
+    until: Option<tokio::time::Instant>,
+) -> bool {
+    let Some(until) = until else {
+        return false;
+    };
+    tokio::select! {
+        changed = news.changed() => changed.is_ok(),
+        () = tokio::time::sleep_until(until) => false,
+    }
+}
+
+fn no_work(cfg: &crate::Config) -> CoordinatorMessage {
+    CoordinatorMessage::NoWork {
+        retry_after_ms: cfg.no_work_retry.as_millis() as u32,
+    }
+}
+
+/// A unit for this device, if it may take one now and one is to be had: its assignment.
+async fn try_claim(
+    state: &AppState,
+    session: &Session,
+    active: &mut HashSet<Uuid>,
+) -> Result<Option<CoordinatorMessage>, sqlx::Error> {
+    if session.control != DeviceControl::Running || active.len() >= session.max_leases {
+        return Ok(None);
+    }
+    let (worker_id, cfg) = (session.worker_id, &state.config);
+    let (network, lend) = (session.rules.id, session.rules.lend_idle);
+    let Some(claim) =
+        db::retrying(|| db::claim_unit(&state.db, worker_id, network, lend, cfg)).await?
+    else {
+        return Ok(None);
+    };
+    active.insert(claim.lease_id);
+    if let Some(job) = claim.job_started {
+        state.publish(job.network_id, DashboardEvent::JobUpdated { job });
+    }
+    tracing::debug!(%worker_id, lease_id = %claim.lease_id, job_id = %claim.job_id, "unit assigned");
+    Ok(Some(CoordinatorMessage::Assign {
+        lease_id: claim.lease_id,
+        unit_id: claim.unit_id,
+        template: claim.template,
+        params: claim.params,
+        lease_expires_at: db::unix_ms(claim.expires_at),
+    }))
+}
+
 /// The next command from the chaos panel or the console; never, once none can come.
 async fn next_command(
     commands: &mut Option<&mut mpsc::UnboundedReceiver<SessionCommand>>,
@@ -495,13 +545,41 @@ async fn worker_loop(
     let mut active: HashSet<Uuid> = HashSet::new();
     let mut commands = Some(commands);
     let mut max_power = session.rules.max_power;
+    // Work requests that found nothing and wait for a job to start, until `park_until`.
+    let mut news = state.work_added.subscribe();
+    let mut parked: u32 = 0;
+    let mut park_until: Option<tokio::time::Instant> = None;
     if !sync_control(socket, session, true).await {
         return Ok(());
     }
 
     loop {
         let incoming = tokio::select! {
-            incoming = recv(socket, cfg.idle_timeout) => incoming,
+            // A device whose request is parked waits for us, not the other way round.
+            incoming = recv(socket, cfg.idle_timeout + if parked > 0 { cfg.no_work_retry } else { Duration::ZERO }) => incoming,
+            news_came = parked_wake(&mut news, park_until), if parked > 0 => {
+                // New work: the parked requests try for it; at the deadline, or once
+                // nothing is to be had, they get their answer.
+                while parked > 0 {
+                    let reply = if news_came {
+                        news.borrow_and_update();
+                        match try_claim(state, session, &mut active).await? {
+                            Some(assign) => assign,
+                            None => break,
+                        }
+                    } else {
+                        no_work(cfg)
+                    };
+                    parked -= 1;
+                    if !send(socket, &reply).await {
+                        return Ok(());
+                    }
+                }
+                if parked == 0 {
+                    park_until = None;
+                }
+                continue;
+            }
             command = next_command(&mut commands) => {
                 match command {
                     SessionCommand::Disrupt(disruption) => {
@@ -566,48 +644,22 @@ async fn worker_loop(
                     reject(socket, "lease limit reached").await;
                     return Ok(());
                 }
-                let mut claim = None;
-                if session.control == DeviceControl::Running {
-                    let (network, lend) = (session.rules.id, session.rules.lend_idle);
-                    // Seen before claiming, so a job started meanwhile is not missed.
-                    let mut news = state.work_added.subscribe();
-                    claim =
-                        db::retrying(|| db::claim_unit(&state.db, worker_id, network, lend, cfg))
-                            .await?;
-                    // A device with nothing leased waits for new work as long as it would
-                    // have waited to ask again, and takes it as soon as a job starts: a
-                    // person or an agent may be waiting for it (spec 0027).
-                    let until = tokio::time::Instant::now() + cfg.no_work_retry;
-                    while claim.is_none() && active.is_empty() {
-                        match tokio::time::timeout_at(until, news.changed()).await {
-                            Ok(Ok(())) => {
-                                claim = db::retrying(|| {
-                                    db::claim_unit(&state.db, worker_id, network, lend, cfg)
-                                })
-                                .await?;
-                            }
-                            _ => break,
-                        }
+                // Seen before claiming, so a job started meanwhile is not missed.
+                news.borrow_and_update();
+                match try_claim(state, session, &mut active).await? {
+                    Some(assign) => assign,
+                    // Nothing now: the request waits, beside this loop, for a job to
+                    // start or for as long as the device would have waited to ask again
+                    // (spec 0027: a person or an agent may be waiting for that job).
+                    None if session.control == DeviceControl::Running
+                        && (parked as usize) < session.max_leases =>
+                    {
+                        parked += 1;
+                        park_until
+                            .get_or_insert_with(|| tokio::time::Instant::now() + cfg.no_work_retry);
+                        continue;
                     }
-                }
-                match claim {
-                    Some(claim) => {
-                        active.insert(claim.lease_id);
-                        if let Some(job) = claim.job_started {
-                            state.publish(job.network_id, DashboardEvent::JobUpdated { job });
-                        }
-                        tracing::debug!(%worker_id, lease_id = %claim.lease_id, job_id = %claim.job_id, "unit assigned");
-                        CoordinatorMessage::Assign {
-                            lease_id: claim.lease_id,
-                            unit_id: claim.unit_id,
-                            template: claim.template,
-                            params: claim.params,
-                            lease_expires_at: db::unix_ms(claim.expires_at),
-                        }
-                    }
-                    None => CoordinatorMessage::NoWork {
-                        retry_after_ms: cfg.no_work_retry.as_millis() as u32,
-                    },
+                    None => no_work(cfg),
                 }
             }
 

@@ -26,8 +26,15 @@ model:
 ```
 
 ```bash
-OPENAI_API_KEY=swk_... hermes
+OPENAI_API_KEY=swk_... hermes --reasoning low
 ```
+
+Hermes asks for `reasoning_effort: "medium"` by default, which Qwen4's chat template does
+not have (it has low, high and xhigh): give it `--reasoning low` or `high`. Without it
+every request comes back as the model's refusal, a 400 with that message.
+
+On a GPU with 8 GB, keep the model's experts on the CPU so the 64k context fits:
+`swarm-agent run … --context 65536 --llama-arg=--n-cpu-moe --llama-arg=99`.
 
 ## aider
 
@@ -53,3 +60,6 @@ enough to check that a harness talks to Рояк, not to do work.
 - Requests go ahead of the network's other work. Several harnesses at once spread over
   the devices that hold the model, two requests per device.
 - `stream: true` is answered with the whole message in one event, then `[DONE]`.
+- A request the model refuses comes back at once as its refusal (400). If no connected
+  device can run the model, the request ends with 503 within about ten seconds; if the
+  harness hangs up, its request is cancelled.

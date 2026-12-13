@@ -1473,5 +1473,114 @@ async fn harnesses_chat_through_a_private_networks_devices(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(sideways.status(), StatusCode::BAD_REQUEST);
+
+    // A setting the model refuses comes back as its refusal, at once.
+    let refused = http
+        .post(url("/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "reasoning_effort": "medium",
+                      "messages": [{"role": "user", "content": "x"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let body: Value = refused.json().await.unwrap();
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("reasoning_effort"),
+        "{body}"
+    );
+
+    // The device leaves: no model is listed, and a request is told so soon.
+    running.abort();
+    for _ in 0..100 {
+        if models(http.clone(), key.key.clone()).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(models(http.clone(), key.key.clone()).await.is_empty());
+    let started = std::time::Instant::now();
+    let nobody = http
+        .post(url("/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "messages": [{"role": "user", "content": "x"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+/// A harness that hangs up before its answer leaves no job behind (spec 0027).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_chat_whose_harness_hangs_up_is_cancelled(db: PgPool) {
+    use protocol::templates::code;
+    let addr = serve(db, config()).await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 4").await;
+    let key: CreatedApiKey = admin
+        .post(
+            &format!("/api/networks/{}/keys", network.id),
+            json!({ "label": "harness" }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+    // A slow device: five seconds an answer.
+    let mut device = sim(&addr, Some(&network.join_code));
+    device.exit_when_idle = false;
+    device.delay = Duration::from_secs(5);
+    device.writer = Some((
+        model.clone(),
+        sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        })),
+    ));
+    let running = tokio::spawn(sim_worker::run(device));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let gave_up = Client::builder()
+        .timeout(Duration::from_millis(800))
+        .build()
+        .unwrap()
+        .post(format!("http://{addr}/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "messages": [{"role": "user", "content": "x"}]}))
+        .send()
+        .await;
+    assert!(gave_up.is_err(), "the harness was to give up first");
+    let mut status = None;
+    for _ in 0..50 {
+        let jobs: Vec<JobSummary> = admin
+            .get(&format!("/api/networks/{}/jobs", network.id))
+            .await
+            .json()
+            .await
+            .unwrap();
+        status = jobs.first().map(|j| (j.status, j.error.clone()));
+        if status
+            .as_ref()
+            .is_some_and(|(s, _)| *s == protocol::JobStatus::Failed)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (status, error) = status.expect("the chat job");
+    assert_eq!(status, protocol::JobStatus::Failed);
+    assert_eq!(error.as_deref(), Some(coordinator::db::CANCELLED));
     running.abort();
 }

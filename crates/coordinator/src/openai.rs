@@ -79,24 +79,12 @@ pub async fn models(State(state): State<AppState>, headers: HeaderMap) -> Respon
         Ok(n) => n,
         Err(e) => return e,
     };
-    let held: Vec<String> = match sqlx::query_scalar(
-        "SELECT DISTINCT unnest(capabilities) FROM workers
-         WHERE network_id = $1 AND disconnected_at IS NULL",
-    )
-    .bind(network)
-    .fetch_all(&state.db)
-    .await
-    {
-        Ok(h) => h,
-        Err(_) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "the devices could not be read",
-            );
-        }
-    };
     let data: Vec<Value> = templates::chat::models()
-        .filter(|id| held.contains(&protocol::templates::code::needs(id)))
+        .filter(|id| {
+            !state
+                .connected_with(network, &protocol::templates::code::needs(id))
+                .is_empty()
+        })
         .map(|id| json!({ "id": id, "object": "model", "created": 0, "owned_by": "swarm" }))
         .collect();
     Json(json!({ "object": "list", "data": data })).into_response()
@@ -149,7 +137,18 @@ pub async fn chat_completions(
     };
     state.publish(network, DashboardEvent::JobUpdated { job: job.clone() });
 
+    // Cancelled if the harness hangs up before the answer, so no device answers nobody.
+    let mut pending = Pending {
+        state: state.clone(),
+        job_id: job.id,
+        armed: true,
+    };
+    let needs = protocol::templates::code::needs(
+        templates::chat::model_of(&request).expect("checked by split"),
+    );
     let started = Instant::now();
+    let mut nobody_since: Option<Instant> = None;
+    let mut checked = Instant::now() - FIT_CHECK;
     let answer = loop {
         match db::get_job(&state.db, job.id).await {
             Ok(Some(j)) if j.status == JobStatus::Done => match j.result {
@@ -171,14 +170,43 @@ pub async fn chat_completions(
             }
         }
         if started.elapsed() > Duration::from_secs(chat::WAIT_SECONDS) {
-            let _ = db::cancel_job(&state.db, job.id).await;
             return error(
                 StatusCode::GATEWAY_TIMEOUT,
-                "no device of the network answered in time: is one holding the model connected?",
+                "no device of the network answered in time",
             );
+        }
+        // Nobody connected can answer (no device holds the model, or those that do
+        // cannot load it): say so soon rather than after the whole wait.
+        if checked.elapsed() >= FIT_CHECK {
+            checked = Instant::now();
+            match fit_devices(&state, network, &needs, job.id).await {
+                Ok(0) => {
+                    let since = *nobody_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= NOBODY_FOR {
+                        return error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "no connected device of the network can run this model now",
+                        );
+                    }
+                }
+                Ok(_) => nobody_since = None,
+                Err(_) => {}
+            }
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
+    pending.armed = false;
+    // The model refused the request (an unsupported setting, too long a prompt): its
+    // answer goes back to the harness as it is.
+    if let Some(refusal) = answer.get("error") {
+        let status = answer
+            .get("status")
+            .and_then(Value::as_u64)
+            .and_then(|s| StatusCode::from_u16(s as u16).ok())
+            .filter(StatusCode::is_client_error)
+            .unwrap_or(StatusCode::BAD_REQUEST);
+        return (status, Json(json!({ "error": refusal }))).into_response();
+    }
     if stream {
         (
             [
@@ -190,6 +218,51 @@ pub async fn chat_completions(
             .into_response()
     } else {
         Json(answer).into_response()
+    }
+}
+
+/// How often the endpoint checks that a device can still answer, and how long none may.
+const FIT_CHECK: Duration = Duration::from_secs(2);
+const NOBODY_FOR: Duration = Duration::from_secs(10);
+
+/// Connected devices of the network that hold the model and are not unfit for the job.
+async fn fit_devices(
+    state: &AppState,
+    network: Uuid,
+    needs: &str,
+    job_id: Uuid,
+) -> sqlx::Result<i64> {
+    let connected = state.connected_with(network, needs);
+    if connected.is_empty() {
+        return Ok(0);
+    }
+    sqlx::query_scalar(
+        "SELECT count(*) FROM workers WHERE id = ANY($1) AND NOT ($2 = ANY(unfit_jobs))",
+    )
+    .bind(&connected)
+    .bind(job_id)
+    .fetch_one(&state.db)
+    .await
+}
+
+/// A chat job still waiting for its answer; cancelled when dropped armed (the harness
+/// hung up, or the wait ended without one).
+struct Pending {
+    state: AppState,
+    job_id: Uuid,
+    armed: bool,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if self.armed {
+            let (state, job_id) = (self.state.clone(), self.job_id);
+            tokio::spawn(async move {
+                if let Ok(Some(job)) = db::cancel_job(&state.db, job_id).await {
+                    state.publish(job.network_id, DashboardEvent::JobUpdated { job });
+                }
+            });
+        }
     }
 }
 

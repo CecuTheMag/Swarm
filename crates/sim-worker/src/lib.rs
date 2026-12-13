@@ -276,6 +276,13 @@ pub fn load_python(dir: &std::path::Path) -> anyhow::Result<sandbox::Python> {
 /// model, so it echoes the last message; given tools, it first calls the first of them
 /// once, as a model that wants to look before it answers. In llama-server's shape.
 pub fn chat_answer(request: &serde_json::Value) -> serde_json::Value {
+    // As llama-server refuses a setting the model's chat template does not have.
+    if let Some(effort) = request["reasoning_effort"].as_str()
+        && !["low", "high", "xhigh"].contains(&effort)
+    {
+        return json!({"status": 400, "error": {"code": 400, "type": "invalid_request_error",
+            "message": format!("reasoning_effort \"{effort}\" is not supported by the chat template, supported levels: low, high, xhigh")}});
+    }
     let messages = request["messages"].as_array();
     let last = messages
         .and_then(|m| m.last())

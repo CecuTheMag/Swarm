@@ -119,6 +119,20 @@ impl Writer {
                 .await?;
             let status = res.status();
             let bytes = res.bytes().await?;
+            // The request itself is wrong for this model (an unsupported setting, a prompt
+            // longer than the context): an answer for the harness, not a failure here.
+            if status.is_client_error() {
+                let mut refusal: Value = serde_json::from_slice(&bytes)
+                    .ok()
+                    .filter(|v: &Value| v.get("error").is_some_and(Value::is_object))
+                    .unwrap_or_else(|| {
+                        serde_json::json!({"error": {
+                            "message": String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>(),
+                            "type": "invalid_request_error"}})
+                    });
+                refusal["status"] = status.as_u16().into();
+                return Ok(refusal);
+            }
             anyhow::ensure!(
                 status.is_success(),
                 "llama-server answered {status}: {}",

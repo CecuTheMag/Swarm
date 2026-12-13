@@ -85,8 +85,16 @@ impl Template for Chat {
                 "the answer is {size} bytes; at most {MAX_RESPONSE_BYTES}"
             ));
         }
+        // The model's refusal of the request is an answer too: it goes back to the
+        // harness, and another device would refuse it the same way.
+        let refused = output.get("error").is_some_and(Value::is_object)
+            && output
+                .get("status")
+                .and_then(Value::as_u64)
+                .is_some_and(|s| (400..500).contains(&s));
         match output.get("choices").and_then(Value::as_array) {
             Some(choices) if !choices.is_empty() => Ok(()),
+            _ if refused => Ok(()),
             _ => Err("the answer has no choices".into()),
         }
     }
