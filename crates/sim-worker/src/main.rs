@@ -80,6 +80,10 @@ struct Args {
     /// was wrong.
     #[arg(long)]
     ai_unfit: bool,
+    /// Hold this catalog model (spec 0025, 0027): write units get an empty solution and
+    /// chat requests an echo, a stand-in for the model, to try harnesses without a GPU.
+    #[arg(long)]
+    model: Option<String>,
     /// Trust only the CA certificates in this PEM file, for a coordinator with a
     /// certificate from `coordinator tls-init` (spec 0023).
     #[arg(long)]
@@ -135,11 +139,23 @@ async fn main() -> anyhow::Result<()> {
         fuel: args.fuel,
         gpu_buffer: args.gpu_buffer,
         ai_unfit: args.ai_unfit,
+        writer: args.model.map(|id| {
+            (
+                id,
+                sim_worker::Writer(std::sync::Arc::new(|_| {
+                    protocol::templates::code::UnitOutput {
+                        solution: String::new(),
+                        rounds: 1,
+                        visible: vec![],
+                        tokens: 0,
+                    }
+                })),
+            )
+        }),
         ca_pem: args
             .ca
             .map(|path| std::fs::read(&path).with_context(|| format!("reading {}", path.display())))
             .transpose()?,
-        writer: None,
         #[cfg(feature = "sandbox")]
         python: args
             .python_wasi

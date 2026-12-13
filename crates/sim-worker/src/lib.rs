@@ -273,15 +273,17 @@ pub fn load_python(dir: &std::path::Path) -> anyhow::Result<sandbox::Python> {
 }
 
 /// What a simulated device with a model answers a chat request (spec 0027): it runs no
-/// model, so it echoes the last message, and calls the first tool if it was given tools,
-/// in llama-server's shape.
+/// model, so it echoes the last message; given tools, it first calls the first of them
+/// once, as a model that wants to look before it answers. In llama-server's shape.
 pub fn chat_answer(request: &serde_json::Value) -> serde_json::Value {
-    let last = request["messages"]
-        .as_array()
+    let messages = request["messages"].as_array();
+    let last = messages
         .and_then(|m| m.last())
         .and_then(|m| m["content"].as_str())
         .unwrap_or("");
-    let message = match request["tools"].as_array().and_then(|t| t.first()) {
+    let looked = messages.is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
+    let tool = request["tools"].as_array().and_then(|t| t.first());
+    let message = match tool.filter(|_| !looked) {
         Some(tool) => json!({"role": "assistant", "content": null, "tool_calls": [{
             "id": "call_sim", "type": "function",
             "function": {"name": tool["function"]["name"], "arguments": "{}"}}]}),
