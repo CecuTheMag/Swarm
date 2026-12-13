@@ -95,6 +95,10 @@ Every number comes from [docs/measurements.md](docs/measurements.md), with its m
 | 10 *B. subtilis* proteins against all 4,403 of *E. coli* | Each finds its counterpart; 51 ms a unit on a MacBook's GPU (690 ms on its CPU); an RTX 4060 computes up to 20.7 billion cells per second |
 | Python in the sandbox on macOS and two Linux PCs | Byte-identical results (after finding and fixing a difference in file order) |
 | Code by AI: MBPP's 500 tasks on 4 PCs (2 writing with Qwen4 35B, 4 checking) | 385 solved (77 %), checked with the hidden tests too; 767 tasks an hour; all 500 checked in 9 s, no disagreement |
+| The same with 3 writing PCs (one the ThinkPad's integrated GPU) | 398 solved (79.6 %), 654 checks without a disagreement; slower, because the job waited for the slowest writer |
+| 12 hours without a break on 5 computers (one a 2014 office PC with Windows 11) | 200,405 units and 359 of 360 jobs; all 8 cheaters blocked within 12 s, no honest device; the one failed job's cause was fixed during the run. Open: the coordinator's memory grows by about 5 MB an hour |
+| A slow device at the end of a job (60 s a unit against milliseconds) | The job ends in 11.5 s instead of 60.1 s: a copy of the slow unit goes to an idle computer |
+| Hermes Agent using Рояк as its model | A full round with tools through the OpenAI-compatible endpoint; Рояк adds about 0.14 s a request |
 
 Not yet measured: the speed-up curve on the lab's PCs, an iPhone, and a real school's data.
 The labs' "about 75 % idle" is an estimate from timetables, not a measurement.

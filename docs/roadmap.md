@@ -101,9 +101,12 @@ from it, in build order; each item has its spec first:
    sandboxed engine with a known-answer check. One spec each. Sequence alignment started
    10 December ([spec 0024](specs/0024-sequence-alignment.md)): the Smith-Waterman kernel
    matches 73 known answers from Biopython.
-6. **Agent runtime** (spec 0027, next): Рояк as the model and the hands of agent
-   harnesses (Hermes Agent, OpenHands, aider and the like). First an OpenAI-compatible
-   endpoint on the coordinator, each request served by a device holding the model; then
+6. **Agent runtime** ([spec 0027](specs/0027-agent-runtime.md)): Рояк as the model and
+   the hands of agent harnesses (Hermes Agent, OpenHands, aider and the like). First an
+   OpenAI-compatible endpoint on the coordinator, each request served by a device holding
+   the model — **done 13 December** for private networks ([guide](harnesses.md); Hermes
+   Agent ran a full round with tools through it; a run on the real model waits for the
+   writing PCs); then
    the harness's tool calls (running code and tests, searching) as verified units in the
    sandbox; then one agent made of many computers: an orchestrator splitting a task into
    sub-agents on several machines, their work checked and merged, with the split model
@@ -144,7 +147,8 @@ first time.
 Scheduling:
 - Device benchmark on join; unit size targeted at a fixed expected runtime and at
   the device's link (slow uploads get bigger units; spec 0009 phase 2).
-- Straggler mitigation: duplicate slow units when a job is nearly done.
+- ~~Straggler mitigation: duplicate slow units when a job is nearly done.~~ Done 13
+  December ([spec 0029](specs/0029-stragglers.md)); telling the slow device to stop is not.
 - Weighted fair queuing across submitters.
 
 Trust:
