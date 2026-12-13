@@ -16,6 +16,7 @@ use axum::{
 };
 use protocol::{DashboardEvent, JobStatus, templates::chat};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -121,12 +122,18 @@ pub async fn chat_completions(
         Ok(u) => u,
         Err(e) => return error(StatusCode::BAD_REQUEST, e),
     };
-    let job = match db::create_job(
-        &state.db,
-        db::NewJob::new(network, template, &units[0], units.clone(), 1),
-    )
-    .await
-    {
+    let model = templates::chat::model_of(&request).expect("checked by split");
+    let needs = protocol::templates::code::needs(model);
+    let chain = conversation_chain(model, &request);
+    let placing = state.chat_placement.lock().await;
+    // Without a preference any device may answer, as before: no reason to refuse.
+    let preferred = preferred_device(&state, network, &needs, &chain)
+        .await
+        .unwrap_or_default();
+    let mut new = db::NewJob::new(network, template, &units[0], units.clone(), 1);
+    new.conversation = chain.last().cloned();
+    new.prefer = preferred.map(|device| (device, PREFER_FOR.as_secs_f64()));
+    let job = match db::create_job(&state.db, new).await {
         Ok(j) => j,
         Err(_) => {
             return error(
@@ -135,6 +142,7 @@ pub async fn chat_completions(
             );
         }
     };
+    drop(placing);
     state.publish(network, DashboardEvent::JobUpdated { job: job.clone() });
 
     // Cancelled if the harness hangs up before the answer, so no device answers nobody.
@@ -143,9 +151,6 @@ pub async fn chat_completions(
         job_id: job.id,
         armed: true,
     };
-    let needs = protocol::templates::code::needs(
-        templates::chat::model_of(&request).expect("checked by split"),
-    );
     let started = Instant::now();
     let mut nobody_since: Option<Instant> = None;
     let mut checked = Instant::now() - FIT_CHECK;
@@ -221,6 +226,142 @@ pub async fn chat_completions(
     }
 }
 
+/// How long only the preferred device may take a chat request (spec 0027).
+const PREFER_FOR: Duration = Duration::from_secs(10);
+
+/// Chain hashes of a request's messages: `[h1, …, hn]`, hᵢ covering the model and the
+/// first i messages. A later turn of the same conversation begins with the same ones.
+fn conversation_chain(model: &str, request: &Value) -> Vec<String> {
+    let mut h: [u8; 32] = Sha256::digest(model.as_bytes()).into();
+    let messages = request
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    messages
+        .iter()
+        .map(|m| {
+            let mut next = Sha256::new();
+            next.update(h);
+            next.update(serde_json::to_vec(m).unwrap_or_default());
+            h = next.finalize().into();
+            hex::encode(h)
+        })
+        .collect()
+}
+
+/// A device's standing for a new conversation: fewer model units out first, then the
+/// faster (unmeasured last), then the device's id, for a stable order.
+#[derive(Debug, Clone, Copy)]
+struct Candidate {
+    device: Uuid,
+    busy: i64,
+    speed: Option<f64>,
+}
+
+fn least_busy(candidates: &[Candidate]) -> Option<Uuid> {
+    candidates
+        .iter()
+        .min_by(|a, b| {
+            a.busy
+                .cmp(&b.busy)
+                .then_with(|| match (a.speed, b.speed) {
+                    (Some(x), Some(y)) => y.total_cmp(&x),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| a.device.cmp(&b.device))
+        })
+        .map(|c| c.device)
+}
+
+/// The device that should answer: the one that answered this conversation's latest
+/// turn, if it is still connected; else the least busy of those connected.
+async fn preferred_device(
+    state: &AppState,
+    network: Uuid,
+    needs: &str,
+    chain: &[String],
+) -> sqlx::Result<Option<Uuid>> {
+    let mut connected = state.connected_devices_with(network, needs);
+    // Paused devices answer nothing.
+    let paused: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM devices WHERE id = ANY($1) AND paused")
+            .bind(connected.iter().map(|(_, d)| *d).collect::<Vec<_>>())
+            .fetch_all(&state.db)
+            .await?;
+    connected.retain(|(_, d)| !paused.contains(d));
+    if connected.is_empty() {
+        return Ok(None);
+    }
+    let devices: Vec<Uuid> = connected.iter().map(|(_, d)| *d).collect();
+    // Earlier turns: requests whose messages this one begins with.
+    if chain.len() > 1 {
+        let earlier: Vec<(String, Uuid)> = sqlx::query_as(
+            "SELECT j.conversation, w.device_id FROM jobs j
+             JOIN units u ON u.job_id = j.id
+             JOIN leases l ON l.unit_id = u.id AND l.completed_at IS NOT NULL
+             JOIN workers w ON w.id = l.worker_id
+             WHERE j.network_id = $1 AND j.template = 'chat' AND j.status = 'done'
+               AND j.conversation = ANY($2) AND j.created_at > now() - interval '1 hour'
+               AND w.device_id IS NOT NULL
+             ORDER BY j.created_at DESC",
+        )
+        .bind(network)
+        .bind(&chain[..chain.len() - 1])
+        .fetch_all(&state.db)
+        .await?;
+        let longest = earlier
+            .iter()
+            .filter(|(_, device)| devices.contains(device))
+            .max_by_key(|(hash, _)| chain.iter().position(|h| h == hash));
+        if let Some((_, device)) = longest {
+            return Ok(Some(*device));
+        }
+    }
+    // A new conversation: the least busy device, then the fastest.
+    let workers: Vec<Uuid> = connected.iter().map(|(w, _)| *w).collect();
+    let busy: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT l.worker_id, count(*) FROM leases l
+         JOIN units u ON u.id = l.unit_id JOIN jobs j ON j.id = u.job_id
+         WHERE l.worker_id = ANY($1) AND l.completed_at IS NULL AND l.released_at IS NULL
+           AND j.needs LIKE 'model:%'
+         GROUP BY l.worker_id",
+    )
+    .bind(&workers)
+    .fetch_all(&state.db)
+    .await?;
+    // Requests already promised to a device and not yet taken count as its work too, so
+    // two conversations arriving together go to two devices.
+    let promised: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT prefer_device, count(*) FROM jobs
+         WHERE network_id = $1 AND template = 'chat' AND status = 'queued'
+           AND prefer_device = ANY($2) AND prefer_until > now()
+         GROUP BY prefer_device",
+    )
+    .bind(network)
+    .bind(&devices)
+    .fetch_all(&state.db)
+    .await?;
+    let candidates: Vec<Candidate> = connected
+        .iter()
+        .map(|(worker, device)| Candidate {
+            device: *device,
+            busy: busy
+                .iter()
+                .find(|(w, _)| w == worker)
+                .map_or(0, |(_, n)| *n)
+                + promised
+                    .iter()
+                    .find(|(d, _)| d == device)
+                    .map_or(0, |(_, n)| *n),
+            speed: state.chat_speed(*device),
+        })
+        .collect();
+    Ok(least_busy(&candidates))
+}
+
 /// How often the endpoint checks that a device can still answer, and how long none may.
 const FIT_CHECK: Duration = Duration::from_secs(2);
 const NOBODY_FOR: Duration = Duration::from_secs(10);
@@ -237,7 +378,8 @@ async fn fit_devices(
         return Ok(0);
     }
     sqlx::query_scalar(
-        "SELECT count(*) FROM workers WHERE id = ANY($1) AND NOT ($2 = ANY(unfit_jobs))",
+        "SELECT count(*) FROM workers w JOIN devices d ON d.id = w.device_id
+         WHERE w.id = ANY($1) AND NOT ($2 = ANY(w.unfit_jobs)) AND NOT d.paused",
     )
     .bind(&connected)
     .bind(job_id)
@@ -322,6 +464,51 @@ fn as_events(answer: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_turn_begins_with_the_earlier_turns_chain() {
+        let first = json!({"messages": [{"role": "system", "content": "s"},
+                                         {"role": "user", "content": "u"}]});
+        let later = json!({"messages": [{"role": "system", "content": "s"},
+                                         {"role": "user", "content": "u"},
+                                         {"role": "assistant", "content": "a"},
+                                         {"role": "tool", "content": "t"}]});
+        let (a, b) = (
+            conversation_chain("m", &first),
+            conversation_chain("m", &later),
+        );
+        assert_eq!(b.len(), 4);
+        assert_eq!(&b[..2], &a[..]);
+        assert_ne!(
+            conversation_chain("other", &first),
+            a,
+            "another model, another chain"
+        );
+        let edited = json!({"messages": [{"role": "system", "content": "S"},
+                                          {"role": "user", "content": "u"}]});
+        assert_ne!(conversation_chain("m", &edited)[1], a[1]);
+    }
+
+    #[test]
+    fn a_new_conversation_goes_to_the_least_busy_then_the_fastest() {
+        let d = |n: u128| Uuid::from_u128(n);
+        let c = |device, busy, speed| Candidate {
+            device: d(device),
+            busy,
+            speed,
+        };
+        assert_eq!(
+            least_busy(&[c(1, 1, Some(40.0)), c(2, 0, Some(5.0))]),
+            Some(d(2))
+        );
+        assert_eq!(
+            least_busy(&[c(1, 0, Some(5.0)), c(2, 0, Some(40.0))]),
+            Some(d(2))
+        );
+        assert_eq!(least_busy(&[c(1, 0, None), c(2, 0, Some(5.0))]), Some(d(2)));
+        assert_eq!(least_busy(&[c(2, 0, None), c(1, 0, None)]), Some(d(1)));
+        assert_eq!(least_busy(&[]), None);
+    }
 
     #[test]
     fn a_whole_answer_streams_as_one_chunk_and_done() {

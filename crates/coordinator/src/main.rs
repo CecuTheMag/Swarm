@@ -70,6 +70,13 @@ async fn main() -> anyhow::Result<()> {
         println!("{email} can sign in with the password: {password}");
         return Ok(());
     }
+    let stale = coordinator::db::mark_all_disconnected(&db).await?;
+    if stale > 0 {
+        tracing::info!(
+            stale,
+            "devices a previous run left connected are marked gone"
+        );
+    }
     // Development and tests: SWARM_BOOTSTRAP_ADMIN=email:password.
     if let Ok(spec) = std::env::var("SWARM_BOOTSTRAP_ADMIN")
         && let Some((email, password)) = spec.split_once(':')

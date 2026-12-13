@@ -677,6 +677,14 @@ async fn worker_loop(
                 output,
                 elapsed_ms,
             } => {
+                // A chat answer tells how fast this device is (spec 0027).
+                if output.get("object").and_then(|o| o.as_str()) == Some("chat.completion")
+                    && let Some(speed) = output
+                        .pointer("/timings/predicted_per_second")
+                        .and_then(|s| s.as_f64())
+                {
+                    state.record_chat_speed(session.device.id, speed);
+                }
                 let (accepted, banned) = if active.remove(&lease_id) {
                     handle_completion(state, worker_id, lease_id, &output, elapsed_ms).await?
                 } else {

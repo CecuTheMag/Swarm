@@ -1584,3 +1584,159 @@ async fn a_chat_whose_harness_hangs_up_is_cancelled(db: PgPool) {
     assert_eq!(error.as_deref(), Some(coordinator::db::CANCELLED));
     running.abort();
 }
+
+/// Which device answers (spec 0027): two conversations at once go to two devices, each
+/// conversation's next turn to the device that holds it, and a conversation whose device
+/// is switched off is answered by another at once.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn conversations_stay_on_their_device_and_spread_over_devices(db: PgPool) {
+    use protocol::templates::code;
+    let addr = serve(db.clone(), config()).await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 5").await;
+    let key: CreatedApiKey = admin
+        .post(
+            &format!("/api/networks/{}/keys", network.id),
+            json!({ "label": "harnesses" }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+    let holder = || {
+        let mut device = sim(&addr, Some(&network.join_code));
+        device.exit_when_idle = false;
+        device.delay = Duration::from_millis(700);
+        device.writer = Some((
+            model.clone(),
+            sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+                solution: String::new(),
+                rounds: 1,
+                visible: vec![],
+                tokens: 0,
+            })),
+        ));
+        tokio::spawn(sim_worker::run(device))
+    };
+    let devices = [holder(), holder()];
+    for _ in 0..100 {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM workers WHERE network_id = $1 AND disconnected_at IS NULL",
+        )
+        .bind(network.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        if n == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let http = Client::new();
+    let ask = |messages: Value| {
+        let (http, key, model) = (http.clone(), key.key.clone(), model.clone());
+        let url = format!("http://{addr}/v1/chat/completions");
+        async move {
+            let res = http
+                .post(url)
+                .bearer_auth(key)
+                .json(&json!({"model": model, "messages": messages}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+    };
+    // The device that answered a conversation's turn of `n` messages.
+    let answered = |system: &'static str, n: i32| {
+        let db = db.clone();
+        async move {
+            let device: Uuid = sqlx::query_scalar(
+                "SELECT w.device_id FROM jobs j
+                 JOIN units u ON u.job_id = j.id
+                 JOIN leases l ON l.unit_id = u.id AND l.completed_at IS NOT NULL
+                 JOIN workers w ON w.id = l.worker_id
+                 WHERE j.template = 'chat' AND u.params->'messages'->0->>'content' = $1
+                   AND jsonb_array_length(u.params->'messages') = $2",
+            )
+            .bind(system)
+            .bind(n)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            device
+        }
+    };
+    let turn = |system: &str, n: usize| -> Value {
+        let mut m = vec![json!({"role": "system", "content": system})];
+        for i in 1..n {
+            m.push(if i % 2 == 1 {
+                json!({"role": "user", "content": format!("q{i}")})
+            } else {
+                json!({"role": "assistant", "content": format!("echo: q{}", i - 1)})
+            });
+        }
+        Value::Array(m)
+    };
+
+    // Two conversations at once: two devices.
+    tokio::join!(ask(turn("A", 2)), ask(turn("B", 2)));
+    let a = answered("A", 2).await;
+    let b = answered("B", 2).await;
+    assert_ne!(a, b, "both conversations on one device");
+
+    // Their next turns stay where they are.
+    tokio::join!(ask(turn("A", 4)), ask(turn("B", 4)));
+    assert_eq!(answered("A", 4).await, a);
+    assert_eq!(answered("B", 4).await, b);
+    ask(turn("A", 6)).await;
+    assert_eq!(answered("A", 6).await, a);
+
+    // A's device is paused in the console: A moves to B's device without waiting, and
+    // stays there.
+    let device_url = |device: Uuid| format!("/api/networks/{}/devices/{device}", network.id);
+    assert_eq!(
+        admin
+            .patch(&device_url(a), json!({ "paused": true }))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let started = std::time::Instant::now();
+    ask(turn("A", 8)).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "waited {:?} for a paused device",
+        started.elapsed()
+    );
+    assert_eq!(answered("A", 8).await, b);
+    ask(turn("A", 10)).await;
+    assert_eq!(answered("A", 10).await, b);
+
+    // B's device is removed: nobody can answer, and the harness is told so.
+    assert!(
+        admin
+            .send(reqwest::Method::DELETE, &device_url(b), json!({}))
+            .await
+            .status()
+            .is_success()
+    );
+    let nobody = http
+        .post(format!("http://{addr}/v1/chat/completions"))
+        .bearer_auth(&key.key)
+        .json(&json!({"model": model, "messages": turn("B", 6)}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::SERVICE_UNAVAILABLE);
+    for d in devices {
+        d.abort();
+    }
+}

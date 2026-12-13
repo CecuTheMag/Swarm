@@ -101,6 +101,10 @@ pub struct NewJob<'a> {
     pub program_id: Option<Uuid>,
     /// The network that submitted a job running on the public network.
     pub owner_network_id: Option<Uuid>,
+    /// A chat request's conversation hash (spec 0027).
+    pub conversation: Option<String>,
+    /// The device that should answer it, and for how many seconds only it may.
+    pub prefer: Option<(Uuid, f64)>,
 }
 
 impl<'a> NewJob<'a> {
@@ -121,6 +125,8 @@ impl<'a> NewJob<'a> {
             kernel_sha256: template.sha256.clone(),
             program_id: None,
             owner_network_id: None,
+            conversation: None,
+            prefer: None,
         }
     }
 }
@@ -150,6 +156,8 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
         kernel_sha256,
         program_id,
         owner_network_id,
+        conversation,
+        prefer,
     } = new;
     let follow_up_quorum = quorum.max(1) as i32;
     let quorum = template.template.fixed_quorum().unwrap_or(quorum).max(1) as i32;
@@ -157,8 +165,10 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
     let job: JobRow = sqlx::query_as(concat!(
         "INSERT INTO jobs (id, template, template_version, template_sha256, params, status,
                            units_total, network_id, quorum, program_id, owner_network_id,
-                           min_gpu_buffer, needs, follow_up_quorum)
-         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13)
+                           min_gpu_buffer, needs, follow_up_quorum, conversation,
+                           prefer_device, prefer_until)
+         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                 $15, now() + make_interval(secs => $16))
          RETURNING ",
         job_columns!(),
         ""
@@ -181,6 +191,9 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
     )
     .bind(template.template.needs(params))
     .bind(follow_up_quorum)
+    .bind(conversation)
+    .bind(prefer.map(|(device, _)| device))
+    .bind(prefer.map_or(0.0, |(_, secs)| secs))
     .fetch_one(&mut **tx)
     .await?;
 
@@ -482,6 +495,15 @@ pub async fn worker_banned(db: &PgPool, worker_id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
+/// At start-up no device is connected to this coordinator, whatever rows a previous run
+/// left (a crash, a kill): their rows say so.
+pub async fn mark_all_disconnected(db: &PgPool) -> sqlx::Result<u64> {
+    sqlx::query("UPDATE workers SET disconnected_at = now() WHERE disconnected_at IS NULL")
+        .execute(db)
+        .await
+        .map(|r| r.rows_affected())
+}
+
 pub async fn mark_worker_disconnected(db: &PgPool, id: Uuid) -> sqlx::Result<()> {
     sqlx::query("UPDATE workers SET disconnected_at = now(), last_seen_at = now() WHERE id = $1")
         .bind(id)
@@ -675,6 +697,14 @@ macro_rules! device_fits {
                 JOIN units lu ON lu.id = l.unit_id JOIN jobs lj ON lj.id = lu.job_id
                 WHERE l.worker_id = $2 AND l.completed_at IS NULL AND l.released_at IS NULL
                   AND lj.needs LIKE 'model:%'))
+           -- A chat request another device should answer (spec 0027): only after its
+           -- time, or once that device is gone or paused.
+           AND (j.prefer_device IS NULL OR j.prefer_until < now()
+                OR j.prefer_device = (SELECT w.device_id FROM workers w WHERE w.id = $2)
+                OR NOT EXISTS (SELECT 1 FROM workers pw
+                               JOIN devices pd ON pd.id = pw.device_id
+                               WHERE pw.device_id = j.prefer_device
+                                 AND pw.disconnected_at IS NULL AND NOT pd.paused))
            -- Nor for one that computes the job's model wrongly.
            AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.id = $2 AND j.id = ANY(w.unfit_jobs))
            AND NOT EXISTS (

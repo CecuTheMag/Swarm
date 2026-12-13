@@ -230,6 +230,12 @@ pub struct State {
     pub logins: crate::auth::LoginLimiter,
     /// Password checks running now, at most [`crate::auth::SIGN_IN_CHECKS`] (spec 0016).
     pub sign_ins: Arc<tokio::sync::Semaphore>,
+    /// Each device's recent speed answering chat requests, in tokens per second (spec
+    /// 0027): a new conversation goes to the fastest of the free devices.
+    chat_speed: Mutex<HashMap<Uuid, f64>>,
+    /// Held from choosing a chat request's device until its job exists, so requests
+    /// arriving together see each other's choice.
+    pub chat_placement: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -305,6 +311,8 @@ impl State {
             chaos_cheaters: AtomicUsize::new(0),
             logins: crate::auth::LoginLimiter::default(),
             sign_ins: Arc::new(tokio::sync::Semaphore::new(crate::auth::SIGN_IN_CHECKS)),
+            chat_speed: Mutex::default(),
+            chat_placement: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -354,23 +362,43 @@ impl State {
 
     /// Connected workers of `network_id` that offer `capability` (spec 0027).
     pub fn connected_with(&self, network_id: Uuid, capability: &str) -> Vec<Uuid> {
-        let in_network: HashSet<Uuid> = self
+        self.connected_devices_with(network_id, capability)
+            .into_iter()
+            .map(|(worker, _)| worker)
+            .collect()
+    }
+
+    /// The same, with each worker's device.
+    pub fn connected_devices_with(&self, network_id: Uuid, capability: &str) -> Vec<(Uuid, Uuid)> {
+        let devices: HashMap<Uuid, Uuid> = self
             .links
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, l)| l.network_id == network_id)
-            .map(|(id, _)| *id)
+            .map(|(id, l)| (*id, l.device_id))
             .collect();
         self.workers
             .lock()
             .unwrap()
             .values()
-            .filter(|w| {
-                in_network.contains(&w.id) && w.device.capabilities.iter().any(|c| c == capability)
-            })
-            .map(|w| w.id)
+            .filter(|w| w.device.capabilities.iter().any(|c| c == capability))
+            .filter_map(|w| devices.get(&w.id).map(|d| (w.id, *d)))
             .collect()
+    }
+
+    /// Notes a device's speed from one chat answer: a moving average, the latest
+    /// answer weighing a third.
+    pub fn record_chat_speed(&self, device_id: Uuid, tokens_per_second: f64) {
+        if tokens_per_second.is_finite() && tokens_per_second > 0.0 {
+            let mut speeds = self.chat_speed.lock().unwrap();
+            let speed = speeds.entry(device_id).or_insert(tokens_per_second);
+            *speed += (tokens_per_second - *speed) / 3.0;
+        }
+    }
+
+    pub fn chat_speed(&self, device_id: Uuid) -> Option<f64> {
+        self.chat_speed.lock().unwrap().get(&device_id).copied()
     }
 
     pub fn network_of(&self, worker_id: Uuid) -> Option<Uuid> {

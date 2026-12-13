@@ -49,6 +49,25 @@ each request; prompts stay in the network's database.
 **Context.** The agent's `--context TOKENS` sets each llama-server slot's context (default
 8,192, as for writing); 65,536 for Hermes.
 
+## Which device answers (13 December, after the first real run)
+
+A harness sends the whole conversation with every turn: Hermes's instructions and tools
+alone are 12,000 tokens. The device that answered the previous turn holds that prefix in
+llama-server's cache and reads only what is new (Hermes on King: 52 s for the first
+turn, 5–8 s for the next); any other device reads it all again. So:
+
+- **A conversation stays on its device.** Each chat job keeps a chain hash of its
+  messages: h₀ from the model, hᵢ = SHA-256(hᵢ₋₁ ‖ message i). A request whose messages
+  begin with an earlier request's (the longest such, within an hour) is a turn of the
+  same conversation, and the device that answered that one is preferred.
+- **A new conversation goes to the least busy device**: of the network's connected
+  devices that hold the model and are not unfit for it, the one with the fewest model
+  units out; on a tie the fastest (median tokens per second of its recent answers;
+  unmeasured devices last). Two harnesses at once land on two computers.
+- **Preferred, not bound.** Other devices may take the request after 10 s, or at once if
+  the preferred device is gone; a preference never makes a request wait for a device
+  that is not connected.
+
 ## Acceptance criteria
 
 1. `GET /v1/models` lists the models the network's connected devices hold; nothing for a
@@ -64,6 +83,9 @@ each request; prompts stay in the network's database.
 6. A request the model refuses returns its refusal (4xx) at once; with no connected
    device able to run the model, a request ends with 503 within about ten seconds; a
    request whose harness hangs up is cancelled.
+7. Turns of one conversation go to the device that answered the previous turn; two
+   conversations at once go to two devices when two are free; a preferred device that
+   leaves does not hold a request up.
 
 ## How it is verified
 
