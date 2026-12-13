@@ -98,7 +98,7 @@ Every number comes from [docs/measurements.md](docs/measurements.md), with its m
 | The same with 3 writing PCs (one the ThinkPad's integrated GPU) | 398 solved (79.6 %), 654 checks without a disagreement; slower, because the job waited for the slowest writer |
 | 12 hours without a break on 5 computers (one a 2014 office PC with Windows 11) | 200,405 units and 359 of 360 jobs; all 8 cheaters blocked within 12 s, no honest device; the one failed job's cause was fixed during the run. Open: the coordinator's memory grows by about 5 MB an hour |
 | A slow device at the end of a job (60 s a unit against milliseconds) | The job ends in 11.5 s instead of 60.1 s: a copy of the slow unit goes to an idle computer |
-| Hermes Agent using Рояк as its model | A full round with tools through the OpenAI-compatible endpoint; Рояк adds about 0.14 s a request |
+| Hermes Agent using Рояк as its model (Qwen4 35B on King) | Wrote a module and 17 tests, ran them, all pass — 68 s in 3 requests; Рояк adds about 0.14 s a request |
 
 Not yet measured: the speed-up curve on the lab's PCs, an iPhone, and a real school's data.
 The labs' "about 75 % idle" is an estimate from timetables, not a measurement.
