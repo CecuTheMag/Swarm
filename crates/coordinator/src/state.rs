@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex, atomic::AtomicUsize},
     time::{Duration, Instant},
 };
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -195,6 +195,9 @@ pub struct State {
     pub config: Config,
     /// Fan-out of live events to dashboards, tagged with their network.
     pub events: broadcast::Sender<(Uuid, DashboardEvent)>,
+    /// Counts the jobs started here: a device with nothing to do waits on it instead of
+    /// asking again a while later, so a chat request (spec 0027) is picked up at once.
+    pub work_added: watch::Sender<u64>,
     /// Workers connected to this instance. Moves to Redis with multiple instances.
     pub workers: Mutex<HashMap<Uuid, WorkerSummary>>,
     /// Who each connected worker is: its client, network and device.
@@ -284,6 +287,7 @@ impl State {
             db,
             config,
             events,
+            work_added: watch::Sender::new(0),
             workers: Mutex::new(HashMap::new()),
             links: Mutex::new(HashMap::new()),
             banned: Mutex::new(HashSet::new()),
@@ -380,6 +384,11 @@ impl State {
     /// (spec 0012).
     pub fn publish(&self, network_id: Uuid, event: DashboardEvent) {
         self.flush_progress();
+        if let DashboardEvent::JobUpdated { job } = &event
+            && job.status == protocol::JobStatus::Queued
+        {
+            self.work_added.send_modify(|n| *n = n.wrapping_add(1));
+        }
         if let DashboardEvent::JobUpdated { job } = &event
             && let Some(owner) = job.owner_network_id
             && owner != network_id

@@ -566,13 +566,30 @@ async fn worker_loop(
                     reject(socket, "lease limit reached").await;
                     return Ok(());
                 }
-                let claim = if session.control == DeviceControl::Running {
+                let mut claim = None;
+                if session.control == DeviceControl::Running {
                     let (network, lend) = (session.rules.id, session.rules.lend_idle);
-                    db::retrying(|| db::claim_unit(&state.db, worker_id, network, lend, cfg))
-                        .await?
-                } else {
-                    None
-                };
+                    // Seen before claiming, so a job started meanwhile is not missed.
+                    let mut news = state.work_added.subscribe();
+                    claim =
+                        db::retrying(|| db::claim_unit(&state.db, worker_id, network, lend, cfg))
+                            .await?;
+                    // A device with nothing leased waits for new work as long as it would
+                    // have waited to ask again, and takes it as soon as a job starts: a
+                    // person or an agent may be waiting for it (spec 0027).
+                    let until = tokio::time::Instant::now() + cfg.no_work_retry;
+                    while claim.is_none() && active.is_empty() {
+                        match tokio::time::timeout_at(until, news.changed()).await {
+                            Ok(Ok(())) => {
+                                claim = db::retrying(|| {
+                                    db::claim_unit(&state.db, worker_id, network, lend, cfg)
+                                })
+                                .await?;
+                            }
+                            _ => break,
+                        }
+                    }
+                }
                 match claim {
                     Some(claim) => {
                         active.insert(claim.lease_id);

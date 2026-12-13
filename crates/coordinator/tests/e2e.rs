@@ -897,8 +897,13 @@ async fn python_tests_are_checked_by_two_sandboxes(db: PgPool) {
         sim_worker::Cheat::Honest,
     ]
     .map(|c| tokio::spawn(sim_worker::run(with_python(c))));
-    for w in workers {
-        w.await.unwrap().unwrap();
+    for (i, w) in workers.into_iter().enumerate() {
+        match w.await.unwrap() {
+            Ok(_) => {}
+            // The cheater may still be connected when it is outvoted.
+            Err(e) if i == 1 && e.to_string().contains("blocked") => {}
+            Err(e) => panic!("worker {i}: {e:#}"),
+        }
     }
     // A disagreement asks one more device; a simulated one leaves as soon as it finds
     // nothing to do, possibly before the tie-break exists, so honest ones keep coming.

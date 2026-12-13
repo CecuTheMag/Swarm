@@ -997,3 +997,21 @@ minute against the others' six or seven seconds, and the job waited for its last
 stragglers, which the roadmap's "duplicate slow units when a job is nearly done" is for;
 measured here. The solved share differs from 10 December's by the model's own variation
 between GPUs (each writes slightly different code), not by a change of method.
+
+## Agent harnesses through Рояк (spec 0027), 13 December 2026
+
+Local coordinator on the MacBook (debug build), one private network, one simulated device
+holding the model (`sim-worker --model`, an echo stand-in, so this measures Рояк's own
+overhead, not a model).
+
+- **Hermes Agent v0.23.1** ran a full round through `/v1`: it listed the model, sent its
+  request with 20 tools, received a tool call, ran the tool, sent the result and printed
+  the final answer (exit 0). Two chat jobs, 2 and 4 messages.
+- **Overhead per request**, 20 requests each, the same device:
+
+  | | median | p90 | max |
+  |---|---|---|---|
+  | idle devices ask again every 2 s | 1.585 s | 2.042 s | 2.053 s |
+  | idle devices wait for new work | 0.136 s | 0.151 s | 1.632 s |
+
+  A harness takes many turns per task, so the wait was paid on every one of them.
