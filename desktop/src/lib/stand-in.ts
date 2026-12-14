@@ -112,10 +112,9 @@ const jobs: Record<string, unknown>[] = [
 let projects = ['/Users/demo/projects/primes'];
 const conversations: Record<string, unknown> = {};
 let chatStep = 0;
-const say = (content: string) => ({ choices: [{ message: { content } }], timings: { predicted_per_second: 11.6 } });
+const say = (content: string) => ({ choices: [{ message: { content } }] });
 const use = (name: string, args: unknown) => ({
-	choices: [{ message: { content: null, tool_calls: [{ id: `c${Date.now()}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }],
-	timings: { predicted_per_second: 11.6 }
+	choices: [{ message: { content: null, tool_calls: [{ id: `c${Date.now()}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }]
 });
 const SCRIPT = [
 	() => use('list_files', {}),

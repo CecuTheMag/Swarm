@@ -137,6 +137,14 @@ describe('the rest', () => {
 		expect(needsApproval('run_command', 'auto')).toBe(false);
 	});
 
+	it('shows a new file as added lines only', () => {
+		expect(diff('', 'a\n\nb\n')).toEqual([
+			{ kind: '+', text: 'a' },
+			{ kind: '+', text: '' },
+			{ kind: '+', text: 'b' }
+		]);
+	});
+
 	it('compares lines', () => {
 		expect(diff('a\nb\nc', 'a\nB\nc')).toEqual([
 			{ kind: ' ', text: 'a' },

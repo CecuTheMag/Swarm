@@ -211,7 +211,7 @@
 											onundo={() => coder.undoCall(c.id)}
 										/>
 									{/each}
-									{#if conv.turns[i]}
+									{#if conv.turns[i] && m.content}
 										<span class="turn small tnum">
 											{conv.model} · {duration(conv.turns[i].millis)}{#if conv.turns[i].tokensPerSecond}
 												· {num(conv.turns[i].tokensPerSecond!, 1)} токена/с{/if}

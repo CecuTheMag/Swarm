@@ -333,8 +333,10 @@ export async function turn(
 
 /** A line-by-line comparison of two texts, for a write's card: removed, added, kept. */
 export function diff(before: string, after: string): { kind: '-' | '+' | ' '; text: string }[] {
-	const a = before.split('\n');
-	const b = after.split('\n');
+	// A new or emptied file has no lines, and the newline that ends a file starts none.
+	const lines = (t: string) => (t === '' ? [] : t.replace(/\n$/, '').split('\n'));
+	const a = lines(before);
+	const b = lines(after);
 	// Longest common subsequence over lines; files the agent writes are small.
 	if (a.length * b.length > 4_000_000)
 		return [...a.map((t) => ({ kind: '-' as const, text: t })), ...b.map((t) => ({ kind: '+' as const, text: t }))];
