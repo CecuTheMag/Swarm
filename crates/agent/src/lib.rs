@@ -3,6 +3,7 @@
 //! build order: headless, every core, π, the path tracer and the neural sweep on the
 //! GPU; the service, the status page, idle telemetry and packaging follow.
 
+pub mod activity;
 pub mod gpu;
 pub mod model;
 pub mod probe;

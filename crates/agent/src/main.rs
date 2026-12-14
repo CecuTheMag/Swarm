@@ -1,6 +1,7 @@
 //! `swarm-agent`: Swarm's native agent (spec 0022).
 
 use agent::{
+    activity::Activity,
     Agent, Identity, PUBLIC_URL, check_url,
     gpu::Gpu,
     probe,
@@ -500,6 +501,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .clamp(1, protocol::MAX_LEASES_CEILING);
     let rules = args.rules();
     let progress = Arc::new(Progress::default());
+    let activity = Arc::new(Activity::open(&state));
     let status = Arc::new(Status::new(
         Setup {
             version: env!("CARGO_PKG_VERSION"),
@@ -510,6 +512,14 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             gpu: gpu_name,
             gpu_templates,
             telemetry: args.telemetry,
+            args: args.argv()?,
+            started_at: unix_now(),
+            machine: status::Machine::probe(cores()),
+            model: args
+                .model
+                .as_ref()
+                .and_then(|m| m.file_name())
+                .map(|n| n.to_string_lossy().into_owned()),
             when: match rules.when {
                 When::Always => "винаги".into(),
                 When::Idle(d) => format!("след {} мин. без работа на компютъра", d.as_secs() / 60),
@@ -517,7 +527,9 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         },
         progress.clone(),
         &state,
-    ));
+    )
+    .with_activity(activity.clone()));
+    tokio::spawn(keep_activity(activity, progress.clone()));
     if args.status_port != 0 {
         let (status, port) = (status.clone(), args.status_port);
         tokio::spawn(async move {
@@ -774,6 +786,23 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
         hold_tx.send_if_modified(|held| std::mem::replace(held, hold.is_some()) != hold.is_some());
         tokio::time::sleep(RULES_EVERY).await;
     }
+}
+
+/// Adds what the worker finished to the activity ledger every few seconds.
+async fn keep_activity(activity: Arc<Activity>, progress: Arc<Progress>) {
+    let mut every = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        every.tick().await;
+        if let Err(e) = activity.absorb(&progress, unix_now()) {
+            tracing::warn!("keeping the activity: {e}");
+        }
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Notes the computer's minute every `every` (a minute) for the idle telemetry.

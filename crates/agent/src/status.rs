@@ -23,7 +23,8 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
-use worker_core::Progress;
+use crate::activity::Activity;
+use worker_core::{Finished, Progress};
 
 /// The status page's default port (`--status-port`; 0 turns the page off).
 pub const DEFAULT_PORT: u16 = 7710;
@@ -42,6 +43,47 @@ pub struct Setup {
     pub when: String,
     /// Hourly idle telemetry goes to the network (spec 0022).
     pub telemetry: bool,
+    /// The options the agent runs with, as `run` takes them: what the app's settings
+    /// start from (spec 0030).
+    pub args: Vec<String>,
+    /// When this process started, Unix seconds.
+    pub started_at: i64,
+    pub machine: Machine,
+    /// The language model's file name, when one is set (`--model`).
+    pub model: Option<String>,
+}
+
+/// The computer, as the app shows it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Machine {
+    pub cpu: Option<String>,
+    pub cores: u32,
+    pub memory_bytes: u64,
+    /// The system's name and version, e.g. "macOS 15.2".
+    pub os: Option<String>,
+    pub arch: &'static str,
+}
+
+impl Machine {
+    pub fn probe(cores: u32) -> Self {
+        let mut m = Machine {
+            cores,
+            arch: std::env::consts::ARCH,
+            os: sysinfo::System::long_os_version().ok(),
+            ..Machine::default()
+        };
+        if let Ok(mut system) = sysinfo::System::new() {
+            system.refresh_memory();
+            m.memory_bytes = system.total_memory();
+            system.refresh_cpu_all();
+            m.cpu = system
+                .cpus()
+                .first()
+                .map(|c| c.brand().trim().to_string())
+                .filter(|b| !b.is_empty());
+        }
+        m
+    }
 }
 
 /// Shared between the agent's loop, its rules and the page.
@@ -60,6 +102,8 @@ pub struct Status {
     /// A newer version the coordinator offers that this installation does not take
     /// itself (installed by a package): for its package manager.
     pub update: Mutex<Option<String>>,
+    /// What this computer did, hour by hour.
+    pub activity: Option<Arc<Activity>>,
 }
 
 impl Status {
@@ -80,7 +124,13 @@ impl Status {
             power: Arc::new(AtomicU32::new(power)),
             power_file,
             update: Mutex::new(None),
+            activity: None,
         }
+    }
+
+    pub fn with_activity(mut self, activity: Arc<Activity>) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     /// Changes the share of time to compute, from the next unit on; kept across restarts.
@@ -127,6 +177,11 @@ impl Status {
             paused_here: self.paused_here(),
             power: self.power.load(Ordering::Relaxed),
             update: self.update.lock().ok().and_then(|u| u.clone()),
+            recent: p
+                .recent
+                .lock()
+                .map(|r| r.iter().rev().cloned().collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -146,6 +201,8 @@ struct Snapshot {
     power: u32,
     /// A newer version waiting for the package manager.
     update: Option<String>,
+    /// The last units the coordinator acknowledged, newest first.
+    recent: Vec<Finished>,
 }
 
 #[derive(Clone)]
@@ -165,6 +222,7 @@ pub fn router(status: Arc<Status>, port: u16) -> Router {
         .route("/", get(page))
         .route("/app.js", get(script))
         .route("/status", get(snapshot))
+        .route("/activity", get(activity))
         .route("/pause", post(pause))
         .route("/resume", post(resume))
         .route("/power", post(set_power))
@@ -228,6 +286,13 @@ async fn script() -> impl IntoResponse {
 
 async fn snapshot(State(app): State<App>) -> impl IntoResponse {
     Json(app.status.snapshot())
+}
+
+async fn activity(State(app): State<App>) -> Response {
+    match &app.status.activity {
+        Some(a) => Json(a.report()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -305,6 +370,10 @@ mod tests {
                 gpu_templates: vec![],
                 when: "idle 5 min".into(),
                 telemetry: false,
+                args: vec!["--power".into(), "75".into()],
+                started_at: 0,
+                machine: Machine::default(),
+                model: None,
             },
             Arc::default(),
             dir,
@@ -320,6 +389,46 @@ mod tests {
             b = b.header("x-swarm-agent", "1");
         }
         b.body(Body::empty()).unwrap()
+    }
+
+    async fn json(app: &Router, path: &str) -> serde_json::Value {
+        let res = app
+            .clone()
+            .oneshot(req("GET", path, "127.0.0.1:7710", false))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200, "{path}");
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn shows_recent_units_and_the_activity_ledger() {
+        let dir = std::env::temp_dir().join(format!("swarm-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let progress: Arc<Progress> = Arc::default();
+        let activity = Arc::new(Activity::open(&dir));
+        let s = Arc::new(
+            Status::new(status(&dir).setup.clone(), progress.clone(), &dir)
+                .with_activity(activity.clone()),
+        );
+        for (t, accepted) in [("pi", true), ("code", false)] {
+            progress.finished(Finished {
+                template: t.into(),
+                at_ms: 1,
+                compute_ms: 20,
+                accepted,
+            });
+        }
+        activity.absorb(&progress, 1_765_000_000).unwrap();
+        let app = router(s, 7710);
+        let st = json(&app, "/status").await;
+        assert_eq!(st["recent"][0]["template"], "code", "newest first");
+        assert_eq!(st["recent"][1]["accepted"], true);
+        assert_eq!(st["setup"]["args"][0], "--power");
+        let a = json(&app, "/activity").await;
+        assert_eq!(a["total"]["units"], 2);
+        assert_eq!(a["hours"][0]["accepted"], 1);
     }
 
     #[tokio::test]

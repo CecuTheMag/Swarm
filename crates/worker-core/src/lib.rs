@@ -93,6 +93,48 @@ pub struct Progress {
     pub network_power: AtomicU32,
     /// What the network's owner decided about this device (spec 0010).
     pub control: Mutex<Option<DeviceControl>>,
+    /// Milliseconds spent computing units the coordinator acknowledged, since the
+    /// process started: with `completed`, what an activity ledger adds up.
+    pub compute_ms: AtomicU64,
+    /// The last [`RECENT_UNITS`] acknowledged units, oldest first.
+    pub recent: Mutex<VecDeque<Finished>>,
+}
+
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// How many acknowledged units [`Progress::recent`] keeps.
+pub const RECENT_UNITS: usize = 50;
+
+/// A unit the coordinator acknowledged, for a status page.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Finished {
+    /// The template's id (`pi`, `code`, …).
+    pub template: String,
+    /// When the coordinator acknowledged it, Unix milliseconds.
+    pub at_ms: i64,
+    /// How long it computed here.
+    pub compute_ms: u64,
+    pub accepted: bool,
+}
+
+impl Progress {
+    /// Counts an acknowledged unit and keeps it among the recent ones.
+    pub fn finished(&self, unit: Finished) {
+        self.completed.fetch_add(1, Ordering::Relaxed);
+        self.accepted
+            .fetch_add(u64::from(unit.accepted), Ordering::Relaxed);
+        self.compute_ms.fetch_add(unit.compute_ms, Ordering::Relaxed);
+        if let Ok(mut recent) = self.recent.lock() {
+            if recent.len() == RECENT_UNITS {
+                recent.pop_front();
+            }
+            recent.push_back(unit);
+        }
+    }
 }
 
 /// What an [`Engine`] answers for a unit.
@@ -822,6 +864,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     let mut sent: HashMap<Uuid, Instant> = HashMap::new();
     // Units assigned and not yet computed: kept alive by heartbeats as well.
     let mut computing: HashSet<Uuid> = HashSet::new();
+    // Each unit's template and, once computed, how long it took: for `progress.recent`.
+    let mut about: HashMap<Uuid, (String, u64)> = HashMap::new();
     let mut queue: VecDeque<(Uuid, Unit)> = VecDeque::new();
     let mut slots: JoinSet<Computed> = JoinSet::new();
     let mut resting: JoinSet<()> = JoinSet::new();
@@ -913,6 +957,9 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 elapsed,
             }) => {
                 computing.remove(&lease_id);
+                if let Some(a) = about.get_mut(&lease_id) {
+                    a.1 = elapsed.as_millis() as u64;
+                }
                 let msg = match outcome {
                     Outcome::Done(output) => WorkerMessage::Result {
                         lease_id,
@@ -979,6 +1026,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 owed -= 1;
                 idle_answers = 0;
                 computing.insert(lease_id);
+                about.insert(lease_id, (template.id.clone(), 0));
                 let input = match needs_input(&template, &params) {
                     None => None,
                     Some((dir, sha256, ext)) => match downloads.get(dir, sha256, ext).await {
@@ -1010,10 +1058,13 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
                 stats.completed += 1;
                 stats.accepted += u32::from(accepted);
-                progress.completed.fetch_add(1, Ordering::Relaxed);
-                progress
-                    .accepted
-                    .fetch_add(u64::from(accepted), Ordering::Relaxed);
+                let (template, compute_ms) = about.remove(&lease_id).unwrap_or_default();
+                progress.finished(Finished {
+                    template,
+                    at_ms: unix_ms(),
+                    compute_ms,
+                    accepted,
+                });
                 if opts.max_units.is_some_and(|max| stats.completed >= max) {
                     draining = true;
                 }
@@ -1078,6 +1129,27 @@ mod tests {
         assert_eq!(percentile(&[7], 0.5), 7);
         assert_eq!(percentile(&[], 0.5), 0);
         assert_eq!(percentile(&[1, 2, 3], 0.5), 2);
+    }
+
+    #[test]
+    fn progress_counts_units_and_keeps_the_last_ones() {
+        let p = Progress::default();
+        for i in 0..(RECENT_UNITS as u64 + 5) {
+            p.finished(Finished {
+                template: format!("t{i}"),
+                at_ms: i as i64,
+                compute_ms: 10,
+                accepted: i % 2 == 0,
+            });
+        }
+        let n = RECENT_UNITS as u64 + 5;
+        assert_eq!(p.completed.load(Ordering::Relaxed), n);
+        assert_eq!(p.accepted.load(Ordering::Relaxed), n.div_ceil(2));
+        assert_eq!(p.compute_ms.load(Ordering::Relaxed), n * 10);
+        let recent = p.recent.lock().unwrap();
+        assert_eq!(recent.len(), RECENT_UNITS);
+        assert_eq!(recent.front().unwrap().template, "t5");
+        assert_eq!(recent.back().unwrap().template, format!("t{}", n - 1));
     }
 
     #[test]
