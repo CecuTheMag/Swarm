@@ -598,7 +598,41 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
   x.notes();
 }
 
-// 12 — Safety and engineering quality
+// 12 — The app: lend the computer, start the school's jobs, an agent that writes code
+{
+  const x = newSlide(L("bottomLeft"), { transition: { type: "morph", dur: 1200 } });
+  x.eyebrow("ПРИЛОЖЕНИЕ · ВТОРИ ЕТАП");
+  x.title("Приложение за компютъра.\nИ агент, който пише код.");
+  const rows = [
+    ["laptop", "Включва компютъра с едно натискане", "Без команди: мрежа по код, кога и колко. Показва какво е изчислил, час по час."],
+    ["school", "Задачите на училището от прозореца", "Същият профил като в сайта: π, картини, невронни мрежи, въпроси към ИИ."],
+    ["code", "Агент, който пише код", "Моделът работи на компютрите в кабинета, а файловете остават тук. Пита преди всяка промяна; всяка се връща."],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const y = 2.45 + i * 1.08;
+    const [icon, head, body] = rows[i];
+    x.shape(`ap${i}`, pres.ShapeType.ellipse, { x: 0.75, y, w: 0.52, h: 0.52, fill: { color: C.amber, transparency: 84 }, line: { type: "none" } });
+    await x.icon(`ap${i}`, icon, { x: 0.86, y: y + 0.11, size: 0.3 });
+    x.text(`ap${i}`, head, { x: 1.5, y: y - 0.02, w: 4.9, h: 0.36, size: 17, bold: true });
+    x.text(`ap${i}`, body, { x: 1.5, y: y + 0.36, w: 4.9, h: 0.62, size: 13.5, color: C.muted, lineSpacingMultiple: 1.04 });
+  }
+  x.text("door", [
+    { text: "Само в частна мрежа: ", options: { bold: true, color: C.text } },
+    { text: "кодът и въпросите не стигат до чужди компютри. През същия вход Hermes Agent написа модул и 17 теста за 68 s.", options: { color: C.muted } },
+  ], { x: 0.75, y: 5.75, w: 5.65, h: 0.8, size: 13.5, lineSpacingMultiple: 1.05 });
+  const aw = 5.55, ah = aw * (SIZES.appAgent[1] / SIZES.appAgent[0]);
+  x.shape("app", pres.ShapeType.roundRect, { x: 7.05, y: 2.4, w: aw, h: ah, rectRadius: 0.12, fill: { color: "0B0906" }, line: { color: C.line, width: 1 }, shadow: { type: "outer", color: "000000", opacity: 0.55, blur: 24, offset: 6, angle: 90 } });
+  x.image("app", { path: A.appAgent, x: 7.05, y: 2.4, w: aw, h: ah, rounding: false, altText: "Приложението Рояк: агентът създава primes.py и тест, пуска тестовете и обобщава" });
+  if (2.4 + ah > 6.75) fail(`app shot too tall: ${2.4 + ah}`);
+  x.anim("auto", [
+    { g: "app", fx: "float", dur: 1000, delay: 200 },
+    ...[0, 1, 2].map((i) => ({ g: `ap${i}`, fx: "left", dur: 700, delay: 500 + i * 220 })),
+    { g: "door", fx: "fade", dur: 800, delay: 1300 },
+  ]);
+  x.notes();
+}
+
+// 13 — Safety and engineering quality
 {
   const x = newSlide(L("topRight"), { transition: { type: "morph", dur: 1200 } });
   x.eyebrow("СИГУРНОСТ И КАЧЕСТВО");
@@ -623,7 +657,7 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
     ["420+", "теста на Rust, много срещу истинска база"],
     ["166", "модулни теста на интерфейса (Vitest)"],
     ["3", "браузърни двигателя в тестовете от край до край"],
-    ["28", "спецификации с критерии за приемане"],
+    ["31", "спецификации с критерии за приемане"],
   ];
   stats.forEach(([n, l], i) => {
     const cx = 7.35 + (i % 2) * 2.75, cy = 2.5 + Math.floor(i / 2) * 1.75;
@@ -651,7 +685,7 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
 // ================================================================= SECTION: Край
 setSection("Край");
 
-// 13 — Closing: the swarm lights up
+// 14 — Closing: the swarm lights up
 {
   const x = newSlide("Hero", { transition: { type: "fade", dur: 1200 } });
   x.image("glow", { path: A["glow-amber"], x: 6.25, y: 0.25, w: 7, h: 7, transparency: 15 });
@@ -690,9 +724,10 @@ const RESERVE = [
   "Какво още не е готово? Разхищение ли е?",
   "Как задачата става части и отговор?",
   "Издържа ли 12 часа без прекъсване?",
+  "Безопасен ли е агентът в приложението?",
 ];
 
-// 14 — Reserve index
+// 15 — Reserve index
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.eyebrow("РЕЗЕРВ", C.muted);
@@ -708,7 +743,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 15 — Why not BOINC
+// 16 — Why not BOINC
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -740,7 +775,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 16 — Determinism
+// 17 — Determinism
 {
   const x = newSlide(L("blue"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -786,7 +821,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 17 — Timetable: more searches, better timetables
+// 18 — Timetable: more searches, better timetables
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -808,7 +843,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 18 — Coordinator capacity
+// 19 — Coordinator capacity
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -833,7 +868,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 19 — The school lab
+// 20 — The school lab
 {
   const x = newSlide(L("bottomLeft"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -857,7 +892,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 20 — Scale: the 13 cells sink into a field of a thousand
+// 21 — Scale: the 13 cells sink into a field of a thousand
 {
   const x = newSlide(L("blue"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -888,7 +923,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 21 — Contributor power, measured on a phone
+// 22 — Contributor power, measured on a phone
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -913,7 +948,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 22 — Comparing language-model answers
+// 23 — Comparing language-model answers
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -936,7 +971,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 23 — The REST API
+// 24 — The REST API
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -957,7 +992,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 24 — Roadmap
+// 25 — Roadmap
 {
   const x = newSlide(L("bottomLeft"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -985,7 +1020,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 25 — Honest limits and energy
+// 26 — Honest limits and energy
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -1007,7 +1042,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 26 — From a job to an answer: the template
+// 27 — From a job to an answer: the template
 {
   const x = newSlide(L("topRight"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -1040,7 +1075,7 @@ const RESERVE = [
   x.notes();
 }
 
-// 27 — Twelve hours without a break (spec 0026)
+// 28 — Twelve hours without a break (spec 0026)
 {
   const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
   x.reserveEyebrow();
@@ -1070,6 +1105,32 @@ const RESERVE = [
     { text: "Бавен компютър в края на задача: ", options: { bold: true, color: C.text } },
     { text: "копие на частта му отива на свободен компютър — 11,5 s вместо 60,1 s.", options: { color: C.muted } },
   ], { x: 0.75, y: 6.2, w: 11.85, h: 0.45, size: 14, valign: "middle" });
+  x.notes();
+}
+
+// 29 — The app's coding agent: what keeps it safe (specs 0031, 0032)
+{
+  const x = newSlide(L("plain"), { transition: { type: "fade", dur: 700 }, hidden: true });
+  x.reserveEyebrow();
+  x.title("Агентът в приложението");
+  const rows = [
+    ["lock", "Само в папката на проекта", "Път извън нея, „..“ и връзка, която води навън, се отказват. Командите тръгват в папката, с ограничение от 120 s."],
+    ["check", "Пита, преди да промени", "Три режима: „Питай“ за всяка промяна и команда, „Редакции“ само за команди, „Авто“. „Спри“ прекъсва веднага."],
+    ["stop", "Всяка промяна се връща", "Пази стария текст на всеки файл: „Върни промяната“ за една, „Върни всичко“ за целия разговор."],
+    ["users", "Само за администратори", "Само в частна мрежа: моделът е на компютрите на училището или екипа. Входът е с профила от сайта, сесията е в ключодържателя."],
+  ];
+  rows.forEach(([icon, head, body], i) => {
+    const cx = 0.75 + (i % 2) * 6.05, cy = 2.2 + Math.floor(i / 2) * 2.0;
+    x.shape(`ag${i}`, pres.ShapeType.roundRect, { x: cx, y: cy, w: 5.8, h: 1.75, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
+    x.shape(`ag${i}`, pres.ShapeType.ellipse, { x: cx + 0.3, y: cy + 0.3, w: 0.52, h: 0.52, fill: { color: C.amber, transparency: 84 }, line: { type: "none" } });
+    x.text(`ag${i}`, head, { x: cx + 1.0, y: cy + 0.3, w: 4.6, h: 0.4, size: 17, bold: true });
+    x.text(`ag${i}`, body, { x: cx + 1.0, y: cy + 0.75, w: 4.6, h: 0.9, size: 13.5, color: C.muted, lineSpacingMultiple: 1.04 });
+  });
+  for (let i = 0; i < 4; i++) {
+    const cx = 0.75 + (i % 2) * 6.05, cy = 2.2 + Math.floor(i / 2) * 2.0;
+    await x.icon(`ag${i}`, rows[i][0], { x: cx + 0.41, y: cy + 0.41, size: 0.3 });
+  }
+  x.text("tests", "Проверено с тестове: пътища навън, връщане, ограничения на командите, отказ и спиране на агента.", { x: 0.75, y: 6.25, w: 11.85, h: 0.4, size: 13, color: C.faint });
   x.notes();
 }
 

@@ -225,6 +225,8 @@ export async function buildAssets() {
 
   files.phone = path.join(OUT, "phone.png");
   await sharp(path.join(SHOTS, "phone.png")).png().toFile(files.phone);
+  files.appAgent = path.join(OUT, "app-agent.jpg");
+  await sharp(path.join(SHOTS, "app-agent.png")).jpeg({ quality: 90 }).toFile(files.appAgent);
   files.timetable = path.join(OUT, "timetable.png");
   await sharp(path.join(SHOTS, "timetable.png")).extract({ left: 0, top: 0, width: 1654, height: 1572 }).png().toFile(files.timetable);
 
@@ -251,4 +253,5 @@ export const SIZES = {
   phone: [1170, 1540],
   timetable: [1654, 1572],
   hexfield: [1140, 533],
+  appAgent: [2360, 1680],
 };
