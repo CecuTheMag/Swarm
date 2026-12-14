@@ -120,7 +120,8 @@ from it, in build order; each item has its spec first:
    ([spec 0031](specs/0031-app-accounts-and-jobs.md)), and a coding agent whose model runs
    on the network's computers, working in a project folder with approvals and undo
    ([spec 0032](specs/0032-app-coding-agent.md)). Left: a run of the agent on the real
-   model, packages with the app for Windows and Linux in CI, signing **(owner)**.
+   model, signing **(owner)**. The installers for Windows (per user), Linux (.deb, .rpm,
+   AppImage) and macOS (universal .dmg) are built, installed and started in CI.
 7. **AI images across devices** (spec 0028, after 0027): many images, one per device —
    prompts in, whole images out — not one image split (diffusion is global). Phones run a
    small model in the browser through WebGPU, agents larger ones; the render's live view

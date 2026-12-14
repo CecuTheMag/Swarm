@@ -39,6 +39,23 @@ For the agent on this computer: only through its local API on `127.0.0.1:7710` (
 CORS to any page; and by running the `swarm-agent` it ships with (`install`,
 `uninstall`), with only the options `run` knows. See `src-tauri/src/main.rs`.
 
+## Install
+
+The installers are built by `.github/workflows/desktop-packages.yml` on each system, then
+installed and started there before they are kept; a tag `desktop-v<version>` publishes
+them as a release. Each carries its own `swarm-agent` and tray icon.
+
+| System | File | Then |
+|---|---|---|
+| Windows 10/11 | `Рояк_<version>_x64-setup.exe` | Double-click. It installs for your user only, without administrator rights. |
+| macOS 12+ (Apple silicon and Intel) | `Рояк_<version>_universal.dmg` | Open it and drag Рояк to Applications. |
+| Debian, Ubuntu | `swarm-desktop_<version>_amd64.deb` | `sudo apt install ./swarm-desktop_*.deb` (it takes the place of the `swarm-agent` package) |
+| Fedora, RHEL, openSUSE | `swarm-desktop-<version>-1.x86_64.rpm` | `sudo dnf install ./swarm-desktop-*.rpm` |
+| Any Linux | `swarm-desktop_<version>_amd64.AppImage` | `chmod +x` it and run it. |
+
+Not signed yet: Windows SmartScreen asks once (**More info → Run anyway**), macOS asks
+once (right-click → **Open**).
+
 ## Build
 
 ```
@@ -46,6 +63,10 @@ pnpm install
 ./scripts/binaries.sh          # swarm-agent and swarm-tray for this computer, bundled with the app
 pnpm tauri build --bundles app # src-tauri/target/release/bundle/macos/Рояк.app
 ```
+
+For a Mac with both architectures: `TARGET=universal-apple-darwin ./scripts/binaries.sh`, then
+`pnpm tauri build --target universal-apple-darwin --bundles app,dmg`. On Linux the package
+is `swarm-desktop` (`src-tauri/tauri.linux.conf.json`) and its menu entry says Рояк.
 
 `pnpm dev` opens the interface in a browser with a stand-in agent (`?state=welcome`,
 `computing`, `waiting`, `paused`, `offline`), for design work. Checks: `pnpm check`,

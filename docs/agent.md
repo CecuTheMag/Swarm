@@ -27,7 +27,8 @@ is from an unidentified developer": right-click it, **Open**, then **Open** agai
 The desktop app „Рояк“ ([desktop/](../desktop/README.md), spec 0030) does the same from
 a window: it joins the public network or a network by its code or link, installs the
 service, and shows what the computer computes, per hour and per day, with the pause,
-the power and the settings. It ships its own `swarm-agent`.
+the power and the settings. It ships its own `swarm-agent`; its installers for Windows,
+macOS and Linux are in [desktop/README.md](../desktop/README.md#install).
 
 ## Join a network
 
