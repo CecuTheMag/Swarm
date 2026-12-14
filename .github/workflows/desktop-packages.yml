@@ -199,6 +199,8 @@ jobs:
           # One folder: the artifacts keep their bundle folders (deb/, rpm/, …).
           find dist -mindepth 2 -type f -exec mv {} dist/ \;
           find dist -mindepth 1 -type d -empty -delete
+          # GitHub drops non-Latin letters from asset names: Рояк_… would be _….
+          for f in dist/Рояк_*; do [ -e "$f" ] && mv "$f" "dist/Rojak_${f#dist/Рояк_}"; done
           cd dist && sha256sum * | tee SHA256SUMS
       - name: Release
         env:

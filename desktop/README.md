@@ -47,8 +47,8 @@ them as a release. Each carries its own `swarm-agent` and tray icon.
 
 | System | File | Then |
 |---|---|---|
-| Windows 10/11 | `Рояк_<version>_x64-setup.exe` | Double-click. It installs for your user only, without administrator rights. |
-| macOS 12+ (Apple silicon and Intel) | `Рояк_<version>_universal.dmg` | Open it and drag Рояк to Applications. |
+| Windows 10/11 | `Rojak_<version>_x64-setup.exe` | Double-click. It installs for your user only, without administrator rights. |
+| macOS 12+ (Apple silicon and Intel) | `Rojak_<version>_universal.dmg` | Open it and drag Рояк to Applications. |
 | Debian, Ubuntu | `swarm-desktop_<version>_amd64.deb` | `sudo apt install ./swarm-desktop_*.deb` (it takes the place of the `swarm-agent` package) |
 | Fedora, RHEL, openSUSE | `swarm-desktop-<version>-1.x86_64.rpm` | `sudo dnf install ./swarm-desktop-*.rpm` |
 | Any Linux | `swarm-desktop_<version>_amd64.AppImage` | `chmod +x` it and run it. |
