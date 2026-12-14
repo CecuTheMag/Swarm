@@ -131,6 +131,7 @@ just sim 4                # четири симулирани устройств
 crates/       Rust: coordinator, kernels (+ WebAssembly), protocol, programs, timetable, sim-worker,
               agent и tray (приложението), worker-core, sandbox (Python в WebAssembly)
 web/          SvelteKit: страница за доброволеца, конзола, изглед на живо, Web Workers
+desktop/      приложението „Рояк“ за компютър (Tauri 2 + Svelte): лицето и настройките на агента
 templates/    ядра на WGSL, тестови вектори, каталог на моделите
 sdk/ examples/  Rust SDK и пример за собствена програма (WebAssembly)
 deploy/       Docker, Caddy, Prometheus, Tailscale

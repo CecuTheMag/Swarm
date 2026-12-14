@@ -111,6 +111,12 @@ from it, in build order; each item has its spec first:
    sandbox; then one agent made of many computers: an orchestrator splitting a task into
    sub-agents on several machines, their work checked and merged, with the split model
    (spec 0017) as the brain for models too large for one machine.
+8. **The desktop app „Рояк“** ([spec 0030](specs/0030-desktop-app.md)): a window over
+   the agent for people without a terminal: joining a network by code or link, live
+   state with pause and power, activity per hour and per day, the computer, settings that
+   reinstall the service, removal. Built 14 December with Tauri 2 and the site's design
+   system; on this Mac it applied settings to the running service. Left: packages with
+   the app for Windows and Linux in CI, signing **(owner)**.
 7. **AI images across devices** (spec 0028, after 0027): many images, one per device —
    prompts in, whole images out — not one image split (diffusion is global). Phones run a
    small model in the browser through WebGPU, agents larger ones; the render's live view

@@ -1,0 +1,29 @@
+{
+	"name": "swarm-desktop",
+	"private": true,
+	"version": "0.1.1",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"check": "svelte-check --tsconfig ./tsconfig.json",
+		"test:unit": "vitest",
+		"tauri": "tauri"
+	},
+	"devDependencies": {
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@tauri-apps/cli": "^2",
+		"@tsconfig/svelte": "^5",
+		"@types/node": "^24.19.5",
+		"svelte": "^5.60.2",
+		"svelte-check": "^4.7.9",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.1",
+		"vitest": "^4.1.8"
+	},
+	"dependencies": {
+		"@fontsource-variable/geologica": "5.3.1",
+		"@fontsource-variable/jetbrains-mono": "5.3.1",
+		"@tauri-apps/api": "^2"
+	}
+}

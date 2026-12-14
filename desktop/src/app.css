@@ -1,0 +1,175 @@
+/*
+ * The desktop app on top of the site's design system ($web/app.css): the same tokens,
+ * buttons and fields, with a window's rules. A fixed type scale (a window is not a page
+ * that reflows from a phone), a sidebar on a second neutral layer, and native manners:
+ * the arrow cursor on controls, no text selection on chrome, no rubber-band scroll of
+ * the whole window.
+ */
+
+:root {
+	--sidebar: 236px;
+	--chrome: light-dark(#efe7d6, #120e09);
+	--chrome-line: light-dark(rgb(70 45 10 / 0.1), rgb(255 222 170 / 0.07));
+	--content-max: 880px;
+	--ui-h1: 1.75rem;
+	--ui-h2: 1.1875rem;
+	--ui-body: 0.9375rem;
+	--ui-small: 0.8125rem;
+}
+
+html,
+body {
+	height: 100%;
+	overflow: hidden;
+	overscroll-behavior: none;
+	scroll-behavior: auto;
+}
+
+body {
+	min-height: 0;
+	font-size: var(--ui-body);
+	line-height: 1.5;
+	cursor: default;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* Text people may want to copy stays selectable. */
+.selectable,
+input,
+textarea,
+td,
+dd,
+code {
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+h1 {
+	font-size: var(--ui-h1);
+	letter-spacing: -0.03em;
+	margin: 0;
+}
+
+h2 {
+	font-size: var(--ui-h2);
+	letter-spacing: -0.02em;
+	margin: 0;
+}
+
+p {
+	margin: 0;
+}
+
+button,
+.button,
+a {
+	cursor: default;
+}
+
+/* The site's buttons are sized for fingers; a window's are a little smaller. */
+.button,
+button:not(.plain) {
+	min-height: 36px;
+	padding: 7px 16px;
+}
+
+button.lg,
+.button.lg {
+	min-height: 44px;
+	padding: 11px 24px;
+	font-size: var(--ui-body);
+}
+
+.segmented button {
+	min-height: 30px;
+	padding: 4px 14px;
+	font-size: var(--ui-small);
+}
+
+button.plain {
+	appearance: none;
+	background: none;
+	border: 0;
+	padding: 0;
+	margin: 0;
+	font: inherit;
+	color: inherit;
+	box-shadow: none;
+	min-height: 0;
+}
+
+button.plain::after {
+	display: none;
+}
+
+input[type='text'],
+select {
+	font: inherit;
+	font-size: var(--ui-body);
+	color: var(--text);
+	background: var(--bg-elevated);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	padding: 8px 12px;
+	min-height: 36px;
+	transition:
+		border-color var(--fast) var(--ease),
+		box-shadow var(--fast) var(--ease);
+}
+
+input[type='text']:focus,
+select:focus {
+	outline: none;
+	border-color: color-mix(in srgb, var(--brand) 70%, var(--border-strong));
+	box-shadow: 0 0 0 4px var(--brand-soft);
+}
+
+input[type='text']::placeholder {
+	color: var(--faint);
+}
+
+select {
+	appearance: none;
+	padding-right: 32px;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23998a72' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 12px center;
+}
+
+/* Scrollbars in the palette, thin, as a window's are. */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--fill-strong) transparent;
+}
+
+::selection {
+	background: var(--brand-soft);
+	color: inherit;
+}
+
+input {
+	caret-color: var(--brand-ink);
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.small {
+	font-size: var(--ui-small);
+}
+
+.tnum {
+	font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}

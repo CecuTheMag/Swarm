@@ -22,6 +22,13 @@ The installers are not signed yet. Windows SmartScreen says "Windows protected y
 choose **More info → Run anyway**. macOS says the package "cannot be opened because it
 is from an unidentified developer": right-click it, **Open**, then **Open** again.
 
+## Or with the app
+
+The desktop app „Рояк“ ([desktop/](../desktop/README.md), spec 0030) does the same from
+a window: it joins the public network or a network by its code or link, installs the
+service, and shows what the computer computes, per hour and per day, with the pause,
+the power and the settings. It ships its own `swarm-agent`.
+
 ## Join a network
 
 With the join code from the network's page in the console (the part after `/join/` in its
@@ -70,12 +77,13 @@ Amphetamine) counts too, so the agent would never compute: `--ignore-screen` is 
 A hexagon in the menu bar (macOS) or the notification area (Windows, Linux desktops)
 shows the agent: filled while it computes, an outline while it waits, faint if the agent
 is not running. Its menu says what the agent does and has **Пауза / Продължи**,
-**Мощност** (25-100 %), a link to the status page, and **Затвори иконата** (the agent
+**Мощност** (25-100 %), **Отвори Рояк**, and **Затвори иконата** (the agent
 keeps running; the icon comes back at the next log-in). It is `swarm-tray`, installed
 with the agent and started at log-in by `swarm-agent install`. On GNOME, the icon needs
 the "AppIndicator and KStatusNotifierItem Support" extension (Ubuntu has it already).
 
-`http://127.0.0.1:7710/` on the computer itself shows the same and more, with the same
+On macOS the menu's **Отвори Рояк** opens the app when it is installed, the status page
+otherwise. `http://127.0.0.1:7710/` on the computer itself shows the same and more, with the same
 buttons. The pause lasts until **Resume**, across restarts; the power stays as set.
 `swarm-agent info` shows the cores, the memory, the graphics card and which kernels pass
 their checks there.
