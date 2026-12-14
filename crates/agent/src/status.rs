@@ -6,6 +6,7 @@
 //! - Pause and resume need the `x-swarm-agent` header, which a page of another site
 //!   cannot send without a CORS preflight this server never grants.
 
+use crate::activity::Activity;
 use crate::rules::Hold;
 use axum::{
     Json, Router,
@@ -23,7 +24,6 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
-use crate::activity::Activity;
 use worker_core::{Finished, Progress};
 
 /// The status page's default port (`--status-port`; 0 turns the page off).
@@ -398,7 +398,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), 200, "{path}");
-        let body = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
         serde_json::from_slice(&body).unwrap()
     }
 

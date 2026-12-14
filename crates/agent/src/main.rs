@@ -1,8 +1,9 @@
 //! `swarm-agent`: Swarm's native agent (spec 0022).
 
 use agent::{
+    Agent, Identity, PUBLIC_URL,
     activity::Activity,
-    Agent, Identity, PUBLIC_URL, check_url,
+    check_url,
     gpu::Gpu,
     probe,
     rules::{self, Readings, Rules, When},
@@ -502,34 +503,38 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let rules = args.rules();
     let progress = Arc::new(Progress::default());
     let activity = Arc::new(Activity::open(&state));
-    let status = Arc::new(Status::new(
-        Setup {
-            version: env!("CARGO_PKG_VERSION"),
-            url: args.url.clone(),
-            network: args.join.clone(),
-            power: args.power,
-            threads: parallel,
-            gpu: gpu_name,
-            gpu_templates,
-            telemetry: args.telemetry,
-            // A model file gone missing must not stop the agent: then the app sees none.
-            args: args.argv().unwrap_or_default(),
-            started_at: unix_now(),
-            machine: status::Machine::probe(cores()),
-            model: args
-                .model
-                .as_ref()
-                .and_then(|m| m.file_name())
-                .map(|n| n.to_string_lossy().into_owned()),
-            when: match rules.when {
-                When::Always => "винаги".into(),
-                When::Idle(d) => format!("след {} мин. без работа на компютъра", d.as_secs() / 60),
+    let status = Arc::new(
+        Status::new(
+            Setup {
+                version: env!("CARGO_PKG_VERSION"),
+                url: args.url.clone(),
+                network: args.join.clone(),
+                power: args.power,
+                threads: parallel,
+                gpu: gpu_name,
+                gpu_templates,
+                telemetry: args.telemetry,
+                // A model file gone missing must not stop the agent: then the app sees none.
+                args: args.argv().unwrap_or_default(),
+                started_at: unix_now(),
+                machine: status::Machine::probe(cores()),
+                model: args
+                    .model
+                    .as_ref()
+                    .and_then(|m| m.file_name())
+                    .map(|n| n.to_string_lossy().into_owned()),
+                when: match rules.when {
+                    When::Always => "винаги".into(),
+                    When::Idle(d) => {
+                        format!("след {} мин. без работа на компютъра", d.as_secs() / 60)
+                    }
+                },
             },
-        },
-        progress.clone(),
-        &state,
-    )
-    .with_activity(activity.clone()));
+            progress.clone(),
+            &state,
+        )
+        .with_activity(activity.clone()),
+    );
     tokio::spawn(keep_activity(activity, progress.clone()));
     if args.status_port != 0 {
         let (status, port) = (status.clone(), args.status_port);

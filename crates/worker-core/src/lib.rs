@@ -127,7 +127,8 @@ impl Progress {
         self.completed.fetch_add(1, Ordering::Relaxed);
         self.accepted
             .fetch_add(u64::from(unit.accepted), Ordering::Relaxed);
-        self.compute_ms.fetch_add(unit.compute_ms, Ordering::Relaxed);
+        self.compute_ms
+            .fetch_add(unit.compute_ms, Ordering::Relaxed);
         if let Ok(mut recent) = self.recent.lock() {
             if recent.len() == RECENT_UNITS {
                 recent.pop_front();
