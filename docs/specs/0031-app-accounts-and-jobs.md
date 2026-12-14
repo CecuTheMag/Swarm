@@ -1,6 +1,6 @@
 # 0031 — Accounts and jobs in the app
 
-Status: spec (14 December 2026)
+Status: built (14 December 2026)
 
 ## Problem
 

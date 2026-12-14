@@ -6,6 +6,8 @@
 	import { agent } from '../lib/agent.svelte';
 	import { DEFAULTS, PUBLIC_URL, toArgs } from '../lib/view';
 
+	let { onskip }: { onskip: () => void } = $props();
+
 	let join = $state<string | null>(null);
 	let ready = $state(true);
 	let when = $state<'idle' | 'always'>('idle');
@@ -87,6 +89,9 @@
 				лентата горе.
 			</p>
 		{/if}
+		<button class="ghost skip" onclick={onskip} disabled={!!agent.busy}>
+			Само вход в профила — без да включвам компютъра
+		</button>
 	</section>
 </div>
 
@@ -176,6 +181,12 @@
 	.go {
 		width: 100%;
 		margin-top: 4px;
+	}
+
+	.skip {
+		justify-self: center;
+		font-size: var(--ui-small);
+		color: var(--muted);
 	}
 
 	.fine {

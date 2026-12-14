@@ -68,5 +68,70 @@ export const api = {
 	installed: () => call<boolean>('installed'),
 	install: (args: string[]) => call<string>('install', { args }),
 	uninstall: () => call<string>('uninstall'),
-	openPage: (url: string) => call<void>('open_page', { url })
+	openPage: (url: string) => call<void>('open_page', { url }),
+
+	// The account (spec 0031): the site's sessions, kept by the app's Rust side.
+	signIn: (server: string, email: string, password: string) =>
+		call<Session>('sign_in', { server, email, password }),
+	session: () => call<Session | null>('session'),
+	signOut: () => call<void>('sign_out'),
+	get: <T>(path: string) => call<T>('api', { method: 'GET', path }),
+	send: <T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
+		call<T>('api', { method, path, body: body ?? {} }),
+	image: (path: string) => call<string>('api_image', { path }),
+	chat: (id: string, network: string, body: unknown) =>
+		call<unknown>('chat', { id, network, body }),
+	chatCancel: (id: string) => call<void>('chat_cancel', { id }),
+	models: (network: string) =>
+		call<{ data: { id: string }[] }>('models', { network }).then((r) => r.data.map((m) => m.id)),
+
+	// The coding agent's projects, tools and conversations (spec 0032).
+	projects: () => call<string[]>('project_list'),
+	addProject: (path: string) => call<string>('project_add', { path }),
+	removeProject: (path: string) => call<void>('project_remove', { path }),
+	tool: (project: string, name: string, args: unknown, id: string) =>
+		call<Record<string, unknown>>('tool', { project, name, args, id }),
+	toolStop: (id: string) => call<void>('tool_stop', { id }),
+	undo: (project: string, changes: Before[]) => call<void>('undo', { project, changes }),
+	saveConversation: (id: string, value: unknown) =>
+		call<void>('conversation_save', { id, value }),
+	loadConversation: <T>(id: string) => call<T>('conversation_load', { id }),
+	deleteConversation: (id: string) => call<void>('conversation_delete', { id }),
+	conversations: () => call<ConversationInfo[]>('conversation_list')
 };
+
+export interface Me {
+	id: string;
+	email: string;
+	name: string;
+	is_admin: boolean;
+}
+
+export interface Session {
+	server: string;
+	me: Me;
+}
+
+/** A file as it was before the agent changed it; `text` null when it did not exist. */
+export interface Before {
+	path: string;
+	text: string | null;
+}
+
+export interface ConversationInfo {
+	id: string;
+	title: string;
+	project: string;
+	network: string;
+	updated: number;
+}
+
+/** The folder picker, in the app; a prompt for a path in a plain browser. */
+export async function pickFolder(): Promise<string | null> {
+	if (inApp) {
+		const { open } = await import('@tauri-apps/plugin-dialog');
+		const r = await open({ directory: true, multiple: false, title: 'Папка на проекта' });
+		return typeof r === 'string' ? r : null;
+	}
+	return '/Users/demo/projects/primes';
+}

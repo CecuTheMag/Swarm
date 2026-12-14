@@ -97,6 +97,18 @@ button.plain {
 	color: inherit;
 	box-shadow: none;
 	min-height: 0;
+	/* Not the site's pill: rows, cards and list items that only behave as buttons. */
+	border-radius: 0;
+	white-space: normal;
+	justify-content: flex-start;
+	text-align: left;
+	overflow: visible;
+	letter-spacing: normal;
+	font-weight: inherit;
+}
+
+button.plain:active {
+	transform: none;
 }
 
 button.plain::after {
@@ -172,4 +184,13 @@ input {
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
+}
+
+/* Code reads as typed: no ligatures turning -> or <= into arrows. */
+pre,
+code,
+.mono,
+textarea.mono {
+	font-variant-ligatures: none;
+	font-feature-settings: 'liga' 0, 'calt' 0;
 }

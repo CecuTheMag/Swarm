@@ -8,6 +8,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
+mod workspace;
+
 use serde_json::Value;
 use std::{path::PathBuf, process::Command, time::Duration};
 
@@ -245,8 +248,8 @@ fn run_agent(args: Vec<String>) -> Result<String, String> {
         .args(&args)
         .output()
         .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned()
-        + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     if out.status.success() {
         Ok(text)
     } else {
@@ -295,7 +298,26 @@ fn open_page(url: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            account::sign_in,
+            account::session,
+            account::sign_out,
+            account::api,
+            account::api_image,
+            account::chat,
+            account::models,
+            account::chat_cancel,
+            workspace::project_list,
+            workspace::project_add,
+            workspace::project_remove,
+            workspace::tool,
+            workspace::tool_stop,
+            workspace::undo,
+            workspace::conversation_save,
+            workspace::conversation_load,
+            workspace::conversation_delete,
+            workspace::conversation_list,
             status,
             activity,
             set_paused,
