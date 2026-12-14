@@ -252,9 +252,7 @@ fn run_agent(args: Vec<String>) -> Result<String, String> {
         // A window app's child would open a console window of its own.
         cmd.creation_flags(workspace::CREATE_NO_WINDOW);
     }
-    let out = cmd
-        .output()
-        .map_err(|e| e.to_string())?;
+    let out = cmd.output().map_err(|e| e.to_string())?;
     let text =
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     if out.status.success() {

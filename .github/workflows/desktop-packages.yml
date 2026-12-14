@@ -163,6 +163,8 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
+      # The repository's rust-toolchain.toml names its own targets: add both Macs to it.
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: TARGET=universal-apple-darwin bash desktop/scripts/binaries.sh
       - name: Build
         working-directory: desktop

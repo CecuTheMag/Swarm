@@ -418,6 +418,7 @@ pub async fn run(root: &Path, command: &str, id: &str, limit: Duration) -> Resul
         _ = tokio::time::sleep(limit) => (None, true, false),
         _ = &mut rx => (None, false, true),
     };
+    let millis = started.elapsed().as_millis() as u64;
     if timed_out || stopped {
         kill_group(pid);
         let _ = child.kill().await;
@@ -440,17 +441,19 @@ pub async fn run(root: &Path, command: &str, id: &str, limit: Duration) -> Resul
         shortened,
         timed_out,
         stopped,
-        millis: started.elapsed().as_millis() as u64,
+        millis,
     })
 }
 
 /// Ends the command and whatever it started.
 fn kill_group(pid: Option<u32>) {
+    // Unix: its process group (it leads one: `process_group(0)`).
     #[cfg(unix)]
-    if let Some(pid) = pid {
-        let _ = std::process::Command::new("kill")
-            .args(["-TERM", &format!("-{pid}")])
-            .status();
+    if let Some(pid) = pid.and_then(|p| libc::pid_t::try_from(p).ok()) {
+        // SAFETY: killpg only sends a signal; a group that is gone answers ESRCH.
+        unsafe {
+            libc::killpg(pid, libc::SIGKILL);
+        }
     }
     // Windows: the command and every process it started.
     #[cfg(windows)]
@@ -660,11 +663,18 @@ mod tests {
             .unwrap();
         assert_eq!(ok.code, Some(0));
         assert!(ok.output.contains("a.py") && ok.output.contains("err"));
+        let wall = std::time::Instant::now();
         let slow = run(&root, "sleep 5", "t2", Duration::from_millis(300))
             .await
             .unwrap();
         assert!(slow.timed_out);
         assert!(slow.millis < 3000);
+        // The command is gone, not waited for: the call returns at once.
+        assert!(
+            wall.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            wall.elapsed()
+        );
         let long = run(&root, "yes | head -c 200000", "t3", COMMAND_LIMIT)
             .await
             .unwrap();
