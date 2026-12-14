@@ -3,6 +3,7 @@
 //! the model. Private networks only: a prompt goes to the device that answers it.
 
 use crate::{
+    api::AppError,
     auth::{self, PUBLIC_NETWORK},
     db,
     state::AppState,
@@ -11,10 +12,10 @@ use crate::{
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use protocol::{DashboardEvent, JobStatus, templates::chat};
+use protocol::{DashboardEvent, JobStatus, api::Role, templates::chat};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
@@ -36,27 +37,63 @@ fn error(status: StatusCode, message: impl Into<String>) -> Response {
         .into_response()
 }
 
-/// The private network the request's API key belongs to.
-async fn network(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Response> {
-    let key = headers
+/// Names the network for a request signed in with a session instead of a key (spec 0031).
+pub const NETWORK_HEADER: &str = "x-swarm-network";
+
+/// The private network the request acts on: its API key's, or, for a session (the
+/// desktop app, spec 0031), the one named in `x-swarm-network`, of which the account is
+/// an admin or owner. Sessions are held to the same CSRF rule as the rest of the API.
+async fn network(state: &AppState, method: &Method, headers: &HeaderMap) -> Result<Uuid, Response> {
+    let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or_else(|| {
-            error(
-                StatusCode::UNAUTHORIZED,
-                "an API key of a network is needed",
-            )
-        })?;
-    let network = auth::key_network(state, key)
-        .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "the key could not be checked",
-            )
-        })?
-        .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "unknown API key"))?;
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let network = match bearer {
+        Some(key) => auth::key_network(state, key)
+            .await
+            .map_err(|_| {
+                error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the key could not be checked",
+                )
+            })?
+            .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "unknown API key"))?,
+        None => {
+            let Some(named) = headers.get(NETWORK_HEADER) else {
+                return Err(error(
+                    StatusCode::UNAUTHORIZED,
+                    "an API key of a network is needed, or a session and the x-swarm-network header",
+                ));
+            };
+            let id = named
+                .to_str()
+                .ok()
+                .and_then(|v| Uuid::parse_str(v.trim()).ok())
+                .ok_or_else(|| {
+                    error(
+                        StatusCode::BAD_REQUEST,
+                        "x-swarm-network is not a network id",
+                    )
+                })?;
+            auth::network_access(state, method, headers, id, Role::Admin)
+                .await
+                .map_err(|e| match e {
+                    AppError::Unauthorized => {
+                        error(StatusCode::UNAUTHORIZED, "sign in, or use an API key")
+                    }
+                    AppError::Forbidden => error(
+                        StatusCode::FORBIDDEN,
+                        "only the network's admins and owners chat through it, from its own pages or the app",
+                    ),
+                    AppError::NotFound => error(StatusCode::NOT_FOUND, "no such network"),
+                    _ => error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "the session could not be checked",
+                    ),
+                })?
+                .network_id
+        }
+    };
     if network == PUBLIC_NETWORK {
         return Err(error(
             StatusCode::FORBIDDEN,
@@ -75,8 +112,8 @@ async fn network(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Response
     responses((status = 200, description = "The models the network's connected devices hold, as OpenAI lists them"), (status = 401, description = "No key, or an unknown one"), (status = 403, description = "The public network's token: chat goes only through private networks")),
     security(("api_key" = []))
 )]
-pub async fn models(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let network = match network(&state, &headers).await {
+pub async fn models(State(state): State<AppState>, method: Method, headers: HeaderMap) -> Response {
+    let network = match network(&state, &method, &headers).await {
         Ok(n) => n,
         Err(e) => return e,
     };
@@ -104,10 +141,11 @@ pub async fn models(State(state): State<AppState>, headers: HeaderMap) -> Respon
 )]
 pub async fn chat_completions(
     State(state): State<AppState>,
+    method: Method,
     headers: HeaderMap,
     Json(request): Json<Value>,
 ) -> Response {
-    let network = match network(&state, &headers).await {
+    let network = match network(&state, &method, &headers).await {
         Ok(n) => n,
         Err(e) => return e,
     };

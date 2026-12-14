@@ -1740,3 +1740,118 @@ async fn conversations_stay_on_their_device_and_spread_over_devices(db: PgPool) 
         d.abort();
     }
 }
+
+/// The desktop app chats with its session and names the network (spec 0031): only an
+/// admin or owner of a private network, and only from the coordinator's own origin.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_session_chats_through_a_network_it_administers(db: PgPool) {
+    use protocol::templates::code;
+    let addr = serve(db, config()).await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 4").await;
+    let viewer = admin
+        .invite_member(network.id, "viewer", "viewer@swarm.test")
+        .await;
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+    let mut device = sim(&addr, Some(&network.join_code));
+    device.exit_when_idle = false;
+    device.writer = Some((
+        model.clone(),
+        sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        })),
+    ));
+    let running = tokio::spawn(sim_worker::run(device));
+
+    let chat = |b: &Browser, net: Option<String>, origin: Option<String>| {
+        let mut req = b
+            .http
+            .post(b.url("/v1/chat/completions"))
+            .json(&json!({"model": model, "messages": [{"role": "user", "content": "hello"}]}));
+        if let Some(n) = net {
+            req = req.header(coordinator::openai::NETWORK_HEADER, n);
+        }
+        if let Some(o) = origin {
+            req = req.header("origin", o);
+        }
+        req.send()
+    };
+    let mine = Some(network.id.to_string());
+    // The device needs a moment to say it holds the model.
+    let mut answer = None;
+    for _ in 0..100 {
+        let res = chat(&admin, mine.clone(), Some(admin.origin()))
+            .await
+            .unwrap();
+        if res.status() == StatusCode::OK {
+            answer = Some(res.json::<Value>().await.unwrap());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let answer = answer.expect("the admin's session is answered");
+    assert_eq!(answer["choices"][0]["message"]["content"], "echo: hello");
+    let listed = admin
+        .http
+        .get(admin.url("/v1/models"))
+        .header(coordinator::openai::NETWORK_HEADER, network.id.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+
+    for (who, net, origin, status) in [
+        (&admin, None, Some(admin.origin()), StatusCode::UNAUTHORIZED),
+        (
+            &admin,
+            Some("nonsense".to_string()),
+            Some(admin.origin()),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            &admin,
+            mine.clone(),
+            Some("https://evil.example".into()),
+            StatusCode::FORBIDDEN,
+        ),
+        (&admin, mine.clone(), None, StatusCode::FORBIDDEN),
+        (
+            &viewer,
+            mine.clone(),
+            Some(viewer.origin()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &admin,
+            Some(PUBLIC_NETWORK.to_string()),
+            Some(admin.origin()),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        assert_eq!(
+            chat(who, net.clone(), origin.clone())
+                .await
+                .unwrap()
+                .status(),
+            status,
+            "{net:?} from {origin:?}"
+        );
+    }
+    let stranger = Browser::new(&addr);
+    assert_eq!(
+        chat(&stranger, mine, Some(stranger.origin()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    running.abort();
+}
