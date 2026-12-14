@@ -1,6 +1,6 @@
 # 0032 — A coding agent in the app
 
-Status: spec (14 December 2026)
+Status: built (14 December 2026); the run on the real model waits for King or the ThinkPad
 
 ## Problem
 

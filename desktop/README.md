@@ -16,9 +16,25 @@ system in `web/src/app.css` and `web/src/lib/ui`.
   telemetry for a network, updates. Applying reinstalls the service with the new options.
 - **За Рояк**: version, links, removal of the agent.
 
+Signed in with the same account as the site ([spec 0031](../docs/specs/0031-app-accounts-and-jobs.md)):
+
+- **Профил**: sign-in (the session in the system's credential store), the networks and
+  roles, „Включи този компютър“ to join this computer's agent to one.
+- **Задачи**: the chosen network's jobs, live; π, a picture, a neural-network sweep,
+  questions for a language model, code written by a model, Python tests; results in the
+  app (the render's picture, the answers, the leaderboard, the scores); cancel.
+- **Агент** ([spec 0032](../docs/specs/0032-app-coding-agent.md)): a coding agent whose
+  model runs on the network's computers. A project folder on this computer; tools to
+  list, read, write and edit files, search and run commands, confined to the folder;
+  modes Питай / Редакции / Авто; each change undoable; conversations kept per project.
+
 ## How it reaches the agent
 
-Only through the agent's local API on `127.0.0.1:7710` (`/status`, `/activity`,
+For the account, through the coordinator's own API with the site's session, sent from
+the Rust side (`src-tauri/src/account.rs`) with the coordinator's `Origin`; chat turns
+with the `x-swarm-network` header. The agent's tools are in `src-tauri/src/workspace.rs`.
+
+For the agent on this computer: only through its local API on `127.0.0.1:7710` (`/status`, `/activity`,
 `/pause`, `/resume`, `/power`), from the app's Rust side, so the API still grants no
 CORS to any page; and by running the `swarm-agent` it ships with (`install`,
 `uninstall`), with only the options `run` knows. See `src-tauri/src/main.rs`.
@@ -33,7 +49,9 @@ pnpm tauri build --bundles app # src-tauri/target/release/bundle/macos/Рояк.
 
 `pnpm dev` opens the interface in a browser with a stand-in agent (`?state=welcome`,
 `computing`, `waiting`, `paused`, `offline`), for design work. Checks: `pnpm check`,
-`pnpm test:unit --run`, and `cargo test` in `src-tauri`.
+`pnpm test:unit --run`, and `cargo test` in `src-tauri`; with a coordinator running,
+`cargo test -- --ignored` signs in and chats through it (see the test for its variables).
+`?signed` in the browser starts the stand-in signed in.
 
 The Tauri crate is its own Cargo workspace: it needs a system web view (WebKitGTK on
 Linux), which the rest of the project's builds and CI do not.

@@ -115,8 +115,12 @@ from it, in build order; each item has its spec first:
    the agent for people without a terminal: joining a network by code or link, live
    state with pause and power, activity per hour and per day, the computer, settings that
    reinstall the service, removal. Built 14 December with Tauri 2 and the site's design
-   system; on this Mac it applied settings to the running service. Left: packages with
-   the app for Windows and Linux in CI, signing **(owner)**.
+   system; on this Mac it applied settings to the running service. The same day: sign-in
+   with the site's accounts, the network's jobs started and watched from the app
+   ([spec 0031](specs/0031-app-accounts-and-jobs.md)), and a coding agent whose model runs
+   on the network's computers, working in a project folder with approvals and undo
+   ([spec 0032](specs/0032-app-coding-agent.md)). Left: a run of the agent on the real
+   model, packages with the app for Windows and Linux in CI, signing **(owner)**.
 7. **AI images across devices** (spec 0028, after 0027): many images, one per device —
    prompts in, whole images out — not one image split (diffusion is global). Phones run a
    small model in the browser through WebGPU, agents larger ones; the render's live view
