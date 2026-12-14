@@ -618,11 +618,11 @@ const PC = (i) => `!!pc${String(i).padStart(2, "0")}`;
   }
   x.text("door", [
     { text: "Само в частна мрежа: ", options: { bold: true, color: C.text } },
-    { text: "кодът и въпросите не стигат до чужди компютри. През същия вход Hermes Agent написа модул и 17 теста за 68 s.", options: { color: C.muted } },
+    { text: "кодът и въпросите не стигат до чужди компютри. На модела в кабинета: модул и 8 теста, пуснати и минали, за 51 s.", options: { color: C.muted } },
   ], { x: 0.75, y: 5.75, w: 5.65, h: 0.8, size: 13.5, lineSpacingMultiple: 1.05 });
   const aw = 5.55, ah = aw * (SIZES.appAgent[1] / SIZES.appAgent[0]);
   x.shape("app", pres.ShapeType.roundRect, { x: 7.05, y: 2.4, w: aw, h: ah, rectRadius: 0.12, fill: { color: "0B0906" }, line: { color: C.line, width: 1 }, shadow: { type: "outer", color: "000000", opacity: 0.55, blur: 24, offset: 6, angle: 90 } });
-  x.image("app", { path: A.appAgent, x: 7.05, y: 2.4, w: aw, h: ah, rounding: false, altText: "Приложението Рояк: агентът създава primes.py и тест, пуска тестовете и обобщава" });
+  x.image("app", { path: A.appAgent, x: 7.05, y: 2.4, w: aw, h: ah, rounding: false, altText: "Приложението Рояк на истинския модел: 8 теста минаха, агентът обобщава на български" });
   if (2.4 + ah > 6.75) fail(`app shot too tall: ${2.4 + ah}`);
   x.anim("auto", [
     { g: "app", fx: "float", dur: 1000, delay: 200 },

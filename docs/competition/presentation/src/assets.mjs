@@ -253,5 +253,5 @@ export const SIZES = {
   phone: [1170, 1540],
   timetable: [1654, 1572],
   hexfield: [1140, 533],
-  appAgent: [2360, 1680],
+  appAgent: [2160, 1440],
 };

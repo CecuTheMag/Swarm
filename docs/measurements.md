@@ -1074,3 +1074,24 @@ on its conversation's computer** (spec 0027, "Which device answers"):
 The first turn reads Hermes's 12,400-token instructions (the ThinkPad: 149 s at 84
 tokens/s); the later turns, on the computer that already holds them, take seconds. Had a
 later turn gone to the other computer, it would have read them all again.
+
+## The coding agent in the app on the real model (spec 0032), 14 December 2026
+
+The desktop app (`Рояк.app` 0.1.1 on the MacBook), signed in to a private network whose
+devices were King and the ThinkPad, both holding Qwen4 35B A3B (UD-IQ2_XXS) with
+`--context 65536`; the coordinator on the MacBook. An empty project folder, mode
+„Редакции“ (files written without asking, commands only after „Разреши“). The request,
+in Bulgarian: a module `primes.py` with `is_prime(n)` and `primes_up_to(n)`, tests with
+`unittest` in `test_primes.py`, run them and fix what fails.
+
+| Turn | What the model did | Model time | Generation |
+|---|---|---|---|
+| 1 | listed the folder (empty) | 14.0 s | 31.3 tokens/s |
+| 2 | wrote `primes.py` and `test_primes.py` | 25.0 s | 32.2 tokens/s |
+| 3 | ran `python3 -m unittest -v` (after „Разреши“): 8 tests, all pass | 4.8 s | 32.1 tokens/s |
+| 4 | a summary in Bulgarian | 7.4 s | 31.3 tokens/s |
+
+**51.2 s of model time** for a working module and 8 passing tests; the four tools ran in
+0.4 s together. Every turn went to King (the conversation stays on its device). The tests,
+run again independently afterwards: 8 pass. The app's own system prompt is short, so the
+first turn took 14 s, not the 49 s of Hermes's 12,400-token instructions.

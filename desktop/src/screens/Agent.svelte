@@ -223,7 +223,7 @@
 						{#if coder.thinkingSince}
 							<div class="thinking" aria-live="polite">
 								<span class="hex" aria-hidden="true"></span>
-								Моделът мисли на компютрите на мрежата… <span class="tnum">{duration(now - coder.thinkingSince)}</span>
+								Моделът мисли на компютрите на мрежата… <span class="tnum">{duration(Math.max(0, now - coder.thinkingSince))}</span>
 								{#if now - coder.thinkingSince > 30_000 && conv.messages.length < 3}
 									<span class="muted small">Първият отговор зарежда разговора в паметта на устройството и отнема по-дълго.</span>
 								{/if}
