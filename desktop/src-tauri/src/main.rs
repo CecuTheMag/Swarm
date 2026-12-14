@@ -244,8 +244,15 @@ fn allowed(args: &[String]) -> Result<(), String> {
 
 fn run_agent(args: Vec<String>) -> Result<String, String> {
     let exe = bundled_agent()?;
-    let out = Command::new(exe)
-        .args(&args)
+    let mut cmd = Command::new(exe);
+    cmd.args(&args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A window app's child would open a console window of its own.
+        cmd.creation_flags(workspace::CREATE_NO_WINDOW);
+    }
+    let out = cmd
         .output()
         .map_err(|e| e.to_string())?;
     let text =

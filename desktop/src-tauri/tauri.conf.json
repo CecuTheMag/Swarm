@@ -20,7 +20,10 @@
 				"minHeight": 560,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true,
-				"trafficLightPosition": { "x": 18, "y": 22 }
+				"trafficLightPosition": {
+					"x": 18,
+					"y": 22
+				}
 			}
 		],
 		"security": {
@@ -29,10 +32,35 @@
 	},
 	"bundle": {
 		"active": true,
-		"targets": ["app", "dmg"],
+		"targets": [
+			"app",
+			"dmg"
+		],
 		"category": "Utility",
 		"shortDescription": "Lend this computer to a volunteer supercomputer",
-		"externalBin": ["binaries/swarm-agent", "binaries/swarm-tray"],
-		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+		"externalBin": [
+			"binaries/swarm-agent",
+			"binaries/swarm-tray"
+		],
+		"icon": [
+			"icons/32x32.png",
+			"icons/128x128.png",
+			"icons/128x128@2x.png",
+			"icons/icon.icns",
+			"icons/icon.ico"
+		],
+		"publisher": "Рояк",
+		"homepage": "https://swarmrelay.duckdns.org",
+		"license": "GPL-3.0-only",
+		"windows": {
+			"nsis": {
+				"installMode": "currentUser",
+				"languages": [
+					"Bulgarian",
+					"English"
+				],
+				"displayLanguageSelector": false
+			}
+		}
 	}
 }

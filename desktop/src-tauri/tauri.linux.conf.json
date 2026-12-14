@@ -1,0 +1,20 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "swarm-desktop",
+	"bundle": {
+		"linux": {
+			"deb": {
+				"desktopTemplate": "linux/desktop.hbs",
+				"provides": ["swarm-agent"],
+				"conflicts": ["swarm-agent"],
+				"replaces": ["swarm-agent"]
+			},
+			"rpm": {
+				"desktopTemplate": "linux/desktop.hbs",
+				"provides": ["swarm-agent"],
+				"conflicts": ["swarm-agent"],
+				"obsoletes": ["swarm-agent"]
+			}
+		}
+	}
+}

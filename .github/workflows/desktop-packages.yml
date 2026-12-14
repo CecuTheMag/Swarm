@@ -1,0 +1,207 @@
+# The desktop app's installers (specs 0030–0032): each built on its own system with the
+# swarm-agent and tray icon it ships, its checks run, installed and started there as a
+# smoke test, and kept as the run's artifacts. A tag `desktop-v<version>` also publishes
+# them as a release with their SHA-256 sums. Not signed yet: SmartScreen and Gatekeeper
+# ask once.
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop-packages.yml"]
+
+permissions:
+  contents: read
+
+env:
+  # The owner's update public key, as for the agent's packages (docs/agent-updates.md).
+  SWARM_UPDATE_KEY: ${{ vars.SWARM_UPDATE_KEY }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            desktop/src-tauri
+      - name: The web view and the libraries Tauri builds against
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
+            patchelf file xvfb
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: bash desktop/scripts/binaries.sh
+      - name: Checks
+        working-directory: desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test:unit --run
+          (cd src-tauri && cargo test --locked)
+      - name: Build
+        working-directory: desktop
+        run: pnpm tauri build --bundles deb,rpm,appimage
+      - name: The .deb installs, starts and is removed
+        run: |
+          deb=$(ls desktop/src-tauri/target/release/bundle/deb/*.deb)
+          dpkg-deb -f "$deb" Package Depends Conflicts
+          sudo apt-get install -y "./$deb"
+          test -x /usr/bin/swarm-desktop
+          swarm-agent --version
+          swarm-tray --version
+          grep -q '^Name=Рояк$' /usr/share/applications/*.desktop
+          # The window opens and stays up: it is still running when the time is up.
+          set +e
+          timeout 15 xvfb-run -a swarm-desktop
+          code=$?
+          set -e
+          test "$code" -eq 124
+          sudo apt-get remove -y swarm-desktop
+          test ! -e /usr/bin/swarm-desktop
+      - name: The .rpm installs
+        run: |
+          docker run --rm -v "$PWD/desktop/src-tauri/target/release/bundle/rpm:/rpm:ro" fedora:latest sh -c \
+            'dnf install -y /rpm/*.rpm && test -x /usr/bin/swarm-desktop && swarm-agent --version'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: |
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/rpm/*.rpm
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: bash desktop/scripts/binaries.sh
+        shell: bash
+      - name: Checks
+        working-directory: desktop
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test:unit --run
+          (cd src-tauri && cargo test --locked)
+      - name: Build
+        working-directory: desktop
+        run: pnpm tauri build --bundles nsis
+      - name: The installer installs for this user, starts, and its removal leaves nothing
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem desktop\src-tauri\target\release\bundle\nsis\*-setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "install: $($p.ExitCode)" }
+          $dir = (Get-ChildItem "$env:LOCALAPPDATA" -Directory | Where-Object { Test-Path "$($_.FullName)\swarm-desktop.exe" } | Select-Object -First 1).FullName
+          if (-not $dir) { throw 'swarm-desktop.exe not found under LOCALAPPDATA' }
+          Write-Host "installed in $dir"
+          if (-not (Test-Path "$dir\swarm-agent.exe")) { throw 'no swarm-agent.exe beside the app' }
+          if (-not (Test-Path "$dir\swarm-tray.exe")) { throw 'no swarm-tray.exe beside the app' }
+          & "$dir\swarm-agent.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'swarm-agent does not run' }
+          $app = Start-Process "$dir\swarm-desktop.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "the app exited: $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+          $p = Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "remove: $($p.ExitCode)" }
+          Start-Sleep 5
+          if (Test-Path "$dir\swarm-desktop.exe") { throw 'the app left behind' }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+
+  macos:
+    # Intel, as the agent's packages (capacity); both architectures are built either way.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: TARGET=universal-apple-darwin bash desktop/scripts/binaries.sh
+      - name: Build
+        working-directory: desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+      - name: Both architectures, and the agent inside
+        run: |
+          app=$(ls -d desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app)
+          lipo -archs "$app/Contents/MacOS/swarm-desktop" | grep -q "x86_64 arm64"
+          lipo -archs "$app/Contents/MacOS/swarm-agent" | grep -q "x86_64 arm64"
+          "$app/Contents/MacOS/swarm-agent" --version
+          hdiutil verify desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          # One folder: the artifacts keep their bundle folders (deb/, rpm/, …).
+          find dist -mindepth 2 -type f -exec mv {} dist/ \;
+          find dist -mindepth 1 -type d -empty -delete
+          cd dist && sha256sum * | tee SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Рояк ${GITHUB_REF_NAME#desktop-v}" \
+            --notes "The desktop app for Windows, macOS and Linux, with swarm-agent inside; see desktop/README.md. Not signed yet: SmartScreen and Gatekeeper ask once."

@@ -18,6 +18,9 @@ use tokio::io::AsyncReadExt;
 const MAX_READ: usize = 200_000;
 const MAX_OUTPUT: usize = 64 * 1024;
 const COMMAND_LIMIT: Duration = Duration::from_secs(120);
+/// Windows: start a console program without a console window (a window app has none).
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Folders nobody wants listed or searched.
 const SKIP: &[&str] = &[
     ".git",
@@ -388,6 +391,8 @@ pub async fn run(root: &Path, command: &str, id: &str, limit: Duration) -> Resul
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     stops()
@@ -447,7 +452,16 @@ fn kill_group(pid: Option<u32>) {
             .args(["-TERM", &format!("-{pid}")])
             .status();
     }
-    #[cfg(not(unix))]
+    // Windows: the command and every process it started.
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = pid;
 }
 
@@ -636,6 +650,8 @@ mod tests {
         );
     }
 
+    // The commands are a Unix shell's; on Windows the same run goes through cmd.
+    #[cfg(unix)]
     #[tokio::test]
     async fn commands_run_in_the_project_with_a_limit() {
         let root = project();
