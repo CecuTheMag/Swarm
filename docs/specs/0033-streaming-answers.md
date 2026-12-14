@@ -1,6 +1,6 @@
 # 0033 — Answers that stream
 
-Status: spec (14 December 2026)
+Status: built (14 December 2026, docs/measurements.md)
 
 ## Problem
 

@@ -7,6 +7,9 @@ it('renders code, lists and emphasis, and nothing the model writes as markup', (
 	);
 	expect(markdown('- `a.py`\n- **b**')).toBe('<ul><li><code>a.py</code></li><li><b>b</b></li></ul>');
 	expect(markdown('1. one\n2. two')).toBe('<ol><li>one</li><li>two</li></ol>');
+	expect(markdown('1. one\n```\nx\n```\n2. two')).toBe(
+		'<ol><li>one</li></ol><pre><code>x</code></pre><ol start="2"><li>two</li></ol>'
+	);
 	expect(markdown('<img src=x onerror=alert(1)>')).toBe(
 		'<p>&lt;img src=x onerror=alert(1)&gt;</p>'
 	);

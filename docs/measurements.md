@@ -1095,3 +1095,20 @@ in Bulgarian: a module `primes.py` with `is_prime(n)` and `primes_up_to(n)`, tes
 0.4 s together. Every turn went to King (the conversation stays on its device). The tests,
 run again independently afterwards: 8 pass. The app's own system prompt is short, so the
 first turn took 14 s, not the 49 s of Hermes's 12,400-token instructions.
+
+## Answers that stream (spec 0033), 14 December 2026
+
+King (the new agent, streaming from llama-server) in the private network, the coordinator
+on the MacBook; one request with `stream: true` and `reasoning_effort: low`: „Обясни в
+около 120 думи какво е доброволно разпределено изчисление.“
+
+| | Time from the request |
+|---|---|
+| first piece of the model's thinking | 2.3 s |
+| first word of the answer | 14.4 s |
+| the whole answer (115 words) | 22.2 s |
+
+397 pieces of thinking and 258 of the answer arrived as the model wrote them, at 33 tokens/s;
+before, the first thing a caller saw came at 22.2 s. The same request through a coordinator
+of the earlier version (no `partials` in `welcome`) came back whole at 22.6 s: old and new
+still work together. In the app, the agent's answer now appears word by word.

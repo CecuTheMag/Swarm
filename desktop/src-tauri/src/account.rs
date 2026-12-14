@@ -253,12 +253,48 @@ fn chats() -> &'static Mutex<HashMap<String, AbortHandle>> {
     C.get_or_init(Mutex::default)
 }
 
+/// A piece of a turn's answer for the window (spec 0033): `{ id, delta }`.
+#[derive(Clone, Serialize)]
+struct Piece {
+    id: String,
+    delta: Value,
+}
+
 /// One turn of a conversation through the network's devices (`/v1/chat/completions`
-/// with the session and `x-swarm-network`). `id` names it for [`chat_cancel`].
+/// with the session and `x-swarm-network`), streamed: each piece goes to the window as a
+/// `chat-piece` event while the device writes, and the whole answer comes back at the
+/// end, as without streaming. `id` names the turn for the events and [`chat_cancel`].
 #[tauri::command]
-pub async fn chat(id: String, network: String, body: Value) -> Result<Value, String> {
+pub async fn chat(
+    app: tauri::AppHandle,
+    id: String,
+    network: String,
+    body: Value,
+) -> Result<Value, String> {
+    use tauri::Emitter;
+    let turn = id.clone();
+    stream_chat(id, network, body, move |delta| {
+        let _ = app.emit(
+            "chat-piece",
+            Piece {
+                id: turn.clone(),
+                delta,
+            },
+        );
+    })
+    .await
+}
+
+/// [`chat`] without the window: each piece goes to `piece`.
+pub async fn stream_chat(
+    id: String,
+    network: String,
+    mut body: Value,
+    piece: impl Fn(Value) + Send + 'static,
+) -> Result<Value, String> {
     let s = current()?;
     uuid::Uuid::parse_str(&network).map_err(|_| "not a network id")?;
+    body["stream"] = Value::Bool(true);
     let req = signed(
         client(CHAT_TIMEOUT).post(format!("{}/v1/chat/completions", s.server)),
         &s,
@@ -266,8 +302,29 @@ pub async fn chat(id: String, network: String, body: Value) -> Result<Value, Str
     .header("x-swarm-network", network)
     .json(&body);
     let task = tokio::spawn(async move {
-        let res = req.send().await.map_err(|e| e.to_string())?;
-        answer(res).await
+        let mut res = req.send().await.map_err(|e| e.to_string())?;
+        let streamed = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.starts_with("text/event-stream"));
+        if !res.status().is_success() || !streamed {
+            return answer(res).await;
+        }
+        let mut lines = crate::stream::Lines::default();
+        let mut whole = crate::stream::Answer::default();
+        while let Some(bytes) = res.chunk().await.map_err(|e| e.to_string())? {
+            for data in lines.push(&bytes) {
+                if data == "[DONE]" {
+                    return Ok(whole.finish());
+                }
+                let chunk: Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+                for delta in whole.add(&chunk)? {
+                    piece(delta);
+                }
+            }
+        }
+        Ok(whole.finish())
     });
     chats()
         .lock()
@@ -355,13 +412,13 @@ mod tests {
             "messages": [{"role": "user", "content": "hello"}],
             "tools": [{"type": "function", "function": {"name": "list_files", "parameters": {}}}]
         });
-        let first = chat("t1".into(), net.clone(), body).await.unwrap();
+        let first = stream_chat("t1".into(), net.clone(), body, |_| {}).await.unwrap();
         assert_eq!(
             first["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
             "list_files"
         );
         assert!(
-            chat("t2".into(), "not-a-network".into(), Value::Null)
+            stream_chat("t2".into(), "not-a-network".into(), Value::Null, |_| {})
                 .await
                 .is_err()
         );

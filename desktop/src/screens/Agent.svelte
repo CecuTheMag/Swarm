@@ -47,6 +47,8 @@
 		void conv?.messages.length;
 		void Object.values(conv?.calls ?? {}).map((c) => c.state);
 		void coder.thinkingSince;
+		void coder.streaming.length;
+		void coder.thinking.length;
 		tick().then(() => {
 			if (log && stick) log.scrollTop = log.scrollHeight;
 		});
@@ -221,13 +223,24 @@
 							{/if}
 						{/each}
 						{#if coder.thinkingSince}
-							<div class="thinking" aria-live="polite">
-								<span class="hex" aria-hidden="true"></span>
-								Моделът мисли на компютрите на мрежата… <span class="tnum">{duration(Math.max(0, now - coder.thinkingSince))}</span>
-								{#if now - coder.thinkingSince > 30_000 && conv.messages.length < 3}
-									<span class="muted small">Първият отговор зарежда разговора в паметта на устройството и отнема по-дълго.</span>
+							{#if coder.streaming}
+								<!-- The answer as the device writes it (spec 0033). -->
+								<div class="assistant live" aria-live="polite">
+									<div class="md selectable">{@html markdown(coder.streaming)}<span class="caret" aria-hidden="true"></span></div>
+								</div>
+							{:else}
+								<div class="thinking" aria-live="polite">
+									<span class="hex" aria-hidden="true"></span>
+									{coder.thinking ? 'Моделът обмисля…' : 'Моделът мисли на компютрите на мрежата…'}
+									<span class="tnum">{duration(Math.max(0, now - coder.thinkingSince))}</span>
+									{#if !coder.thinking && now - coder.thinkingSince > 30_000 && conv.messages.length < 3}
+										<span class="muted small">Първият отговор зарежда разговора в паметта на устройството и отнема по-дълго.</span>
+									{/if}
+								</div>
+								{#if coder.thinking}
+									<p class="thought small">{coder.thinking.slice(-280)}</p>
 								{/if}
-							</div>
+							{/if}
 						{/if}
 					</div>
 				{/if}
@@ -530,6 +543,33 @@
 		gap: 10px;
 		color: var(--muted);
 		font-size: var(--ui-small);
+	}
+
+	.thought {
+		color: var(--faint);
+		font-style: italic;
+		line-height: 1.45;
+		max-width: 70ch;
+		overflow-wrap: anywhere;
+		margin-top: -8px;
+	}
+
+	/* The point where the next words will appear. */
+	.caret {
+		display: inline-block;
+		width: 0.5em;
+		height: 1.05em;
+		margin-left: 2px;
+		vertical-align: -0.15em;
+		border-radius: 2px;
+		background: var(--brand);
+		animation: blink 1s steps(2, start) infinite;
+	}
+
+	@keyframes blink {
+		to {
+			visibility: hidden;
+		}
 	}
 
 	.hex {

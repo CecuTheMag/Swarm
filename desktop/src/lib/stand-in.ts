@@ -189,9 +189,19 @@ export async function standIn<T>(cmd: string, a: Record<string, unknown>): Promi
 			return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><radialGradient id="g"><stop offset="0" stop-color="#ffc65a"/><stop offset="1" stop-color="#2a1a08"/></radialGradient></defs><rect width="640" height="360" fill="url(#g)"/></svg>') as T;
 		case 'models':
 			return { data: [{ id: 'qwen4-35b-a3b-ud-iq2_xxs' }] } as T;
-		case 'chat':
-			await wait(1800);
-			return SCRIPT[Math.min(chatStep++, SCRIPT.length - 1)]() as T;
+		case 'chat': {
+			await wait(900);
+			const answer = SCRIPT[Math.min(chatStep++, SCRIPT.length - 1)]();
+			// As the coordinator streams (spec 0033): the text in pieces, then the whole.
+			const text = (answer.choices[0].message as { content?: string | null }).content;
+			const onPiece = a.onPiece as ((d: { content?: string }) => void) | undefined;
+			if (text && onPiece)
+				for (const word of text.split(/(?<= )/)) {
+					onPiece({ content: word });
+					await wait(70);
+				}
+			return answer as T;
+		}
 		case 'chat_cancel':
 		case 'tool_stop':
 			return undefined as T;

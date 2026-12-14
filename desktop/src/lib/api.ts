@@ -79,8 +79,30 @@ export const api = {
 	send: <T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
 		call<T>('api', { method, path, body: body ?? {} }),
 	image: (path: string) => call<string>('api_image', { path }),
-	chat: (id: string, network: string, body: unknown) =>
-		call<unknown>('chat', { id, network, body }),
+	/**
+	 * One turn, streamed (spec 0033): `onPiece` gets each piece of the answer (`content`,
+	 * `reasoning_content`) while the device writes; the promise, the whole answer.
+	 */
+	chat: async (
+		id: string,
+		network: string,
+		body: unknown,
+		onPiece: (delta: { content?: string; reasoning_content?: string }) => void
+	) => {
+		if (!inApp) return call<unknown>('chat', { id, network, body, onPiece });
+		const { listen } = await import('@tauri-apps/api/event');
+		const stop = await listen<{ id: string; delta: { content?: string; reasoning_content?: string } }>(
+			'chat-piece',
+			(e) => {
+				if (e.payload.id === id) onPiece(e.payload.delta);
+			}
+		);
+		try {
+			return await call<unknown>('chat', { id, network, body });
+		} finally {
+			stop();
+		}
+	},
 	chatCancel: (id: string) => call<void>('chat_cancel', { id }),
 	models: (network: string) =>
 		call<{ data: { id: string }[] }>('models', { network }).then((r) => r.data.map((m) => m.id)),

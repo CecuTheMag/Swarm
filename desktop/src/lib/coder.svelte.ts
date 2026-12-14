@@ -31,6 +31,10 @@ class Coder {
 	busy = $state(false);
 	/** When the model was asked, while it thinks. */
 	thinkingSince = $state<number | null>(null);
+	/** The answer being written now, as it streams (spec 0033). */
+	streaming = $state('');
+	/** The model's thinking, as it streams. */
+	thinking = $state('');
 	error = $state<string | null>(null);
 	/** Calls waiting for „Разреши“, by id. */
 	waiting = $state<Record<string, (ok: boolean) => void>>({});
@@ -167,11 +171,18 @@ class Coder {
 					chat: async (body) => {
 						this.#chatId = crypto.randomUUID();
 						this.thinkingSince = Date.now();
+						this.streaming = '';
+						this.thinking = '';
 						try {
-							return await api.chat(this.#chatId, conv.network, body);
+							return await api.chat(this.#chatId, conv.network, body, (d) => {
+								if (d.content) this.streaming += d.content;
+								if (d.reasoning_content) this.thinking += d.reasoning_content;
+							});
 						} finally {
 							this.thinkingSince = null;
 							this.#chatId = null;
+							this.streaming = '';
+							this.thinking = '';
 						}
 					},
 					tool: async (name, args, id) => {
