@@ -64,7 +64,7 @@ impl Ui {
             .map(|p| p as &dyn tray_icon::menu::IsMenuItem)
             .collect();
         let power_menu = Submenu::with_items("Мощност", true, &refs).map_err(|e| e.to_string())?;
-        let open = MenuItem::new("Отвори страницата на агента", true, None);
+        let open = MenuItem::new("Отвори Рояк", true, None);
         let quit = MenuItem::new("Затвори иконата", true, None);
         let menu = Menu::with_items(&[
             &line,
@@ -171,8 +171,22 @@ fn icon_of(look: Look) -> Result<Icon, String> {
     Icon::from_rgba(icon::rgba(look, ICON_SIZE), ICON_SIZE, ICON_SIZE).map_err(|e| e.to_string())
 }
 
-/// Opens the agent's page in the default browser.
+/// The desktop app's bundle id (spec 0030): on macOS the menu opens the app when it is
+/// installed, and the status page otherwise.
+#[cfg(target_os = "macos")]
+const APP_ID: &str = "org.swarmrelay.desktop";
+
+/// Opens the desktop app, or the agent's page in the default browser.
 fn open_page(port: u16) {
+    #[cfg(target_os = "macos")]
+    if std::process::Command::new("open")
+        .args(["-b", APP_ID])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
     let url = format!("http://127.0.0.1:{port}/");
     let result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(&url).spawn()

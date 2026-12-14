@@ -512,7 +512,8 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             gpu: gpu_name,
             gpu_templates,
             telemetry: args.telemetry,
-            args: args.argv()?,
+            // A model file gone missing must not stop the agent: then the app sees none.
+            args: args.argv().unwrap_or_default(),
             started_at: unix_now(),
             machine: status::Machine::probe(cores()),
             model: args
