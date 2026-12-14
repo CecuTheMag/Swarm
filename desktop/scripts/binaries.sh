@@ -8,8 +8,12 @@ cd "$(dirname "$0")/../.."
 triple="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
 mkdir -p desktop/src-tauri/binaries
 if [[ "$triple" == universal-apple-darwin ]]; then
+	# Tauri builds each half on its own first (and looks for its own copy), then joins.
 	for t in aarch64-apple-darwin x86_64-apple-darwin; do
 		cargo build --release --locked -p agent -p tray --target "$t"
+		for bin in swarm-agent swarm-tray; do
+			cp "target/$t/release/$bin" "desktop/src-tauri/binaries/$bin-$t"
+		done
 	done
 	for bin in swarm-agent swarm-tray; do
 		lipo -create -output "desktop/src-tauri/binaries/$bin-$triple" \
