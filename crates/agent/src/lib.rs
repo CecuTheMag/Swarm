@@ -179,7 +179,7 @@ impl Engine for Agent {
                     unfit: true,
                 };
             }
-            return writer.answer(&unit.params).into();
+            return writer.answer(&unit.params, unit.partials.as_ref()).into();
         }
         if id == code::ID {
             let (Some(python), Some(writer)) = (self.python.get(), self.writer.get()) else {

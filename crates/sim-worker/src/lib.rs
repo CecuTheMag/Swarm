@@ -228,7 +228,20 @@ impl Engine for Simulated {
             if self.writer.is_none() {
                 return Outcome::failed("no model on this device");
             }
-            return Outcome::Done(chat_answer(&unit.params));
+            let answer = chat_answer(&unit.params);
+            // As a streaming model writes (spec 0033): the text in pieces, a moment apart,
+            // before the whole answer.
+            if let Some(partials) = &unit.partials
+                && let Some(text) = answer
+                    .pointer("/choices/0/message/content")
+                    .and_then(|c| c.as_str())
+            {
+                for word in text.split_inclusive(' ') {
+                    partials.send(serde_json::json!({ "content": word }));
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+            }
+            return Outcome::Done(answer);
         }
         if unit.template.id == code::ID {
             let Some(writer) = &self.writer else {

@@ -236,6 +236,8 @@ pub struct State {
     /// Held from choosing a chat request's device until its job exists, so requests
     /// arriving together see each other's choice.
     pub chat_placement: tokio::sync::Mutex<()>,
+    /// Streamed chat requests waiting for their unit's pieces (spec 0033), by job.
+    partials: Mutex<HashMap<Uuid, tokio::sync::mpsc::UnboundedSender<serde_json::Value>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -312,6 +314,7 @@ impl State {
             logins: crate::auth::LoginLimiter::default(),
             sign_ins: Arc::new(tokio::sync::Semaphore::new(crate::auth::SIGN_IN_CHECKS)),
             chat_speed: Mutex::default(),
+            partials: Mutex::default(),
             chat_placement: tokio::sync::Mutex::new(()),
         })
     }
@@ -394,6 +397,27 @@ impl State {
             let mut speeds = self.chat_speed.lock().unwrap();
             let speed = speeds.entry(device_id).or_insert(tokens_per_second);
             *speed += (tokens_per_second - *speed) / 3.0;
+        }
+    }
+
+    /// Listens for the pieces of a job's answer (spec 0033) until [`Self::stop_partials`].
+    pub fn listen_partials(
+        &self,
+        job_id: Uuid,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<serde_json::Value> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        self.partials.lock().unwrap().insert(job_id, tx);
+        rx
+    }
+
+    pub fn stop_partials(&self, job_id: Uuid) {
+        self.partials.lock().unwrap().remove(&job_id);
+    }
+
+    /// A piece of a job's answer from its device: to the request streaming it, if any.
+    pub fn partial(&self, job_id: Uuid, delta: serde_json::Value) {
+        if let Some(tx) = self.partials.lock().unwrap().get(&job_id) {
+            let _ = tx.send(delta);
         }
     }
 

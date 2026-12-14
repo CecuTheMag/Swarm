@@ -97,9 +97,15 @@ impl Writer {
         self
     }
 
-    /// One chat request of an agent harness (spec 0027), sent to llama-server as it came
-    /// (without streaming); its answer, as llama-server gives it.
-    pub fn answer(&self, request: &Value) -> anyhow::Result<Value> {
+    /// One chat request of an agent harness (spec 0027), sent to llama-server as it came;
+    /// its answer, as llama-server gives it without streaming. With `partials` (the
+    /// coordinator takes them, spec 0033) llama-server streams, each piece goes on as it
+    /// comes, and the answer is put together from the pieces in the same shape.
+    pub fn answer(
+        &self,
+        request: &Value,
+        partials: Option<&worker_core::Partials>,
+    ) -> anyhow::Result<Value> {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
         let port = self.port()?;
@@ -107,10 +113,13 @@ impl Writer {
         if let Some(object) = body.as_object_mut() {
             object.remove("stream");
             object.remove("stream_options");
+            if partials.is_some() {
+                object.insert("stream".into(), json!(true));
+            }
         }
         let handle = tokio::runtime::Handle::current();
         handle.block_on(async {
-            let res = reqwest::Client::new()
+            let mut res = reqwest::Client::new()
                 .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
                 .header("content-type", "application/json")
                 .body(serde_json::to_vec(&body)?)
@@ -118,10 +127,10 @@ impl Writer {
                 .send()
                 .await?;
             let status = res.status();
-            let bytes = res.bytes().await?;
             // The request itself is wrong for this model (an unsupported setting, a prompt
             // longer than the context): an answer for the harness, not a failure here.
             if status.is_client_error() {
+                let bytes = res.bytes().await?;
                 let mut refusal: Value = serde_json::from_slice(&bytes)
                     .ok()
                     .filter(|v: &Value| v.get("error").is_some_and(Value::is_object))
@@ -133,15 +142,37 @@ impl Writer {
                 refusal["status"] = status.as_u16().into();
                 return Ok(refusal);
             }
-            anyhow::ensure!(
-                status.is_success(),
-                "llama-server answered {status}: {}",
-                String::from_utf8_lossy(&bytes)
-                    .chars()
-                    .take(300)
-                    .collect::<String>()
-            );
-            Ok(serde_json::from_slice(&bytes)?)
+            if !status.is_success() {
+                let bytes = res.bytes().await?;
+                bail!(
+                    "llama-server answered {status}: {}",
+                    String::from_utf8_lossy(&bytes)
+                        .chars()
+                        .take(300)
+                        .collect::<String>()
+                );
+            }
+            let Some(partials) = partials else {
+                return Ok(serde_json::from_slice(&res.bytes().await?)?);
+            };
+            let mut lines = SseLines::default();
+            let mut answer = Assembler::default();
+            while let Some(bytes) = res.chunk().await? {
+                for data in lines.push(&bytes) {
+                    if data == "[DONE]" {
+                        return answer.finish();
+                    }
+                    let chunk: Value = serde_json::from_str(&data)
+                        .with_context(|| format!("llama-server sent {data}"))?;
+                    if let Some(error) = chunk.get("error") {
+                        bail!("llama-server: {error}");
+                    }
+                    for delta in answer.add(&chunk) {
+                        partials.send(delta);
+                    }
+                }
+            }
+            answer.finish()
         })
     }
 
@@ -405,9 +436,219 @@ pub fn solution_of(answer: &str) -> String {
         .unwrap_or_else(|| answer.to_owned())
 }
 
+/// The `data:` lines of server-sent events, from bytes as they arrive.
+#[derive(Debug, Default)]
+pub struct SseLines {
+    buffer: Vec<u8>,
+}
+
+impl SseLines {
+    /// The complete `data:` payloads in what came so far.
+    pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        self.buffer.extend_from_slice(bytes);
+        let mut out = vec![];
+        while let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.buffer.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim_end_matches(['\n', '\r']);
+            if let Some(data) = line.strip_prefix("data:") {
+                out.push(data.trim_start().to_owned());
+            }
+        }
+        out
+    }
+}
+
+/// A streamed chat answer put back together: the message llama-server would have given
+/// without streaming (spec 0033).
+#[derive(Debug, Default)]
+pub struct Assembler {
+    id: Option<Value>,
+    created: Option<Value>,
+    model: Option<Value>,
+    content: String,
+    reasoning: String,
+    /// By index: id, name, arguments.
+    calls: Vec<(String, String, String)>,
+    finish: Option<Value>,
+    usage: Option<Value>,
+    timings: Option<Value>,
+}
+
+impl Assembler {
+    /// Takes one chunk; answers its text pieces (`content`, `reasoning_content`), for the
+    /// coordinator.
+    pub fn add(&mut self, chunk: &Value) -> Vec<Value> {
+        for (key, slot) in [
+            ("id", &mut self.id),
+            ("created", &mut self.created),
+            ("model", &mut self.model),
+        ] {
+            if slot.is_none() {
+                *slot = chunk.get(key).cloned();
+            }
+        }
+        if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
+            self.usage = Some(u.clone());
+        }
+        if let Some(t) = chunk.get("timings") {
+            self.timings = Some(t.clone());
+        }
+        let mut pieces = vec![];
+        let Some(choice) = chunk.pointer("/choices/0") else {
+            return pieces;
+        };
+        if let Some(f) = choice.get("finish_reason").filter(|f| !f.is_null()) {
+            self.finish = Some(f.clone());
+        }
+        let Some(delta) = choice.get("delta") else {
+            return pieces;
+        };
+        for (key, text) in [
+            ("content", &mut self.content),
+            ("reasoning_content", &mut self.reasoning),
+        ] {
+            if let Some(t) = delta
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
+                text.push_str(t);
+                pieces.push(json!({ key: t }));
+            }
+        }
+        for call in delta
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let index = call.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            while self.calls.len() <= index {
+                self.calls.push(Default::default());
+            }
+            let slot = &mut self.calls[index];
+            if let Some(id) = call.get("id").and_then(Value::as_str) {
+                slot.0 = id.to_owned();
+            }
+            if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
+                slot.1.push_str(name);
+            }
+            if let Some(args) = call.pointer("/function/arguments").and_then(Value::as_str) {
+                slot.2.push_str(args);
+            }
+        }
+        pieces
+    }
+
+    /// The whole answer, as a non-streamed `chat.completion`.
+    pub fn finish(self) -> anyhow::Result<Value> {
+        let mut message = json!({ "role": "assistant" });
+        message["content"] = if self.content.is_empty() && !self.calls.is_empty() {
+            Value::Null
+        } else {
+            json!(self.content)
+        };
+        if !self.reasoning.is_empty() {
+            message["reasoning_content"] = json!(self.reasoning);
+        }
+        if !self.calls.is_empty() {
+            message["tool_calls"] = self
+                .calls
+                .into_iter()
+                .map(|(id, name, arguments)| {
+                    json!({"id": id, "type": "function",
+                           "function": {"name": name, "arguments": arguments}})
+                })
+                .collect();
+        }
+        let mut answer = json!({
+            "id": self.id.unwrap_or(json!("chatcmpl-swarm")),
+            "object": "chat.completion",
+            "created": self.created.unwrap_or(json!(0)),
+            "model": self.model.unwrap_or(json!("")),
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": self.finish.unwrap_or(json!("stop"))}],
+        });
+        if let Some(u) = self.usage {
+            answer["usage"] = u;
+        }
+        if let Some(t) = self.timings {
+            answer["timings"] = t;
+        }
+        Ok(answer)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What llama-server streams for a turn that thinks, says a little and calls a tool.
+    const STREAM: &str = concat!(
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":7,\"id\":\"chatcmpl-1\",\"model\":\"q\",\"object\":\"chat.completion.chunk\"}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"reasoning_content\":\"Look \"}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"reasoning_content\":\"first.\"}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"Let me \"}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"look.\"}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a.py\\\"}\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"delta\":{}}],\"usage\":{\"completion_tokens\":9},\"timings\":{\"predicted_per_second\":31.5}}\n\n",
+        "data: [DONE]\n\n",
+    );
+
+    #[test]
+    fn a_stream_comes_back_as_the_whole_answer_and_its_pieces() {
+        let mut lines = SseLines::default();
+        let mut answer = Assembler::default();
+        let mut pieces = vec![];
+        let mut done = false;
+        // As the network might cut it: 7 bytes at a time.
+        for part in STREAM.as_bytes().chunks(7) {
+            for data in lines.push(part) {
+                if data == "[DONE]" {
+                    done = true;
+                    continue;
+                }
+                pieces.extend(answer.add(&serde_json::from_str(&data).unwrap()));
+            }
+        }
+        assert!(done);
+        assert_eq!(
+            pieces,
+            vec![
+                json!({"reasoning_content": "Look "}),
+                json!({"reasoning_content": "first."}),
+                json!({"content": "Let me "}),
+                json!({"content": "look."}),
+            ]
+        );
+        let whole = answer.finish().unwrap();
+        assert_eq!(whole["object"], "chat.completion");
+        assert_eq!(whole["id"], "chatcmpl-1");
+        let message = &whole["choices"][0]["message"];
+        assert_eq!(message["content"], "Let me look.");
+        assert_eq!(message["reasoning_content"], "Look first.");
+        assert_eq!(message["tool_calls"][0]["id"], "call_a");
+        assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
+        assert_eq!(
+            message["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"a.py\"}"
+        );
+        assert_eq!(whole["choices"][0]["finish_reason"], "tool_calls");
+        assert_eq!(whole["timings"]["predicted_per_second"], 31.5);
+        assert_eq!(whole["usage"]["completion_tokens"], 9);
+    }
+
+    #[test]
+    fn only_tool_calls_have_no_text() {
+        let mut a = Assembler::default();
+        a.add(&json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c", "function": {"name": "list_files", "arguments": "{}"}}]}}]}));
+        let whole = a.finish().unwrap();
+        assert!(whole["choices"][0]["message"]["content"].is_null());
+        assert_eq!(whole["choices"][0]["finish_reason"], "stop");
+    }
 
     /// A llama-server that ends while loading (its GPU memory taken, say) makes `start`
     /// fail at once, which the agent reports as unfit for the job.

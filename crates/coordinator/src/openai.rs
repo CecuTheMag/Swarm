@@ -184,59 +184,23 @@ pub async fn chat_completions(
     state.publish(network, DashboardEvent::JobUpdated { job: job.clone() });
 
     // Cancelled if the harness hangs up before the answer, so no device answers nobody.
-    let mut pending = Pending {
+    let pending = Pending {
         state: state.clone(),
         job_id: job.id,
         armed: true,
     };
-    let started = Instant::now();
-    let mut nobody_since: Option<Instant> = None;
-    let mut checked = Instant::now() - FIT_CHECK;
+    let waiter = Waiter::new(state.clone(), network, needs, job.id);
+    if stream {
+        return streamed(state, job.id, waiter, pending);
+    }
+    let mut pending = pending;
+    let mut waiter = waiter;
     let answer = loop {
-        match db::get_job(&state.db, job.id).await {
-            Ok(Some(j)) if j.status == JobStatus::Done => match j.result {
-                Some(result) => break result,
-                None => return error(StatusCode::BAD_GATEWAY, "the device returned nothing"),
-            },
-            Ok(Some(j)) if j.status == JobStatus::Failed => {
-                return error(
-                    StatusCode::BAD_GATEWAY,
-                    j.error.unwrap_or_else(|| "no device could answer".into()),
-                );
-            }
-            Ok(_) => {}
-            Err(_) => {
-                return error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "the job could not be read",
-                );
-            }
+        match waiter.poll().await {
+            Some(Ok(answer)) => break answer,
+            Some(Err((status, message))) => return error(status, message),
+            None => tokio::time::sleep(POLL).await,
         }
-        if started.elapsed() > Duration::from_secs(chat::WAIT_SECONDS) {
-            return error(
-                StatusCode::GATEWAY_TIMEOUT,
-                "no device of the network answered in time",
-            );
-        }
-        // Nobody connected can answer (no device holds the model, or those that do
-        // cannot load it): say so soon rather than after the whole wait.
-        if checked.elapsed() >= FIT_CHECK {
-            checked = Instant::now();
-            match fit_devices(&state, network, &needs, job.id).await {
-                Ok(0) => {
-                    let since = *nobody_since.get_or_insert_with(Instant::now);
-                    if since.elapsed() >= NOBODY_FOR {
-                        return error(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "no connected device of the network can run this model now",
-                        );
-                    }
-                }
-                Ok(_) => nobody_since = None,
-                Err(_) => {}
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
     };
     pending.armed = false;
     // The model refused the request (an unsupported setting, too long a prompt): its
@@ -250,17 +214,218 @@ pub async fn chat_completions(
             .unwrap_or(StatusCode::BAD_REQUEST);
         return (status, Json(json!({ "error": refusal }))).into_response();
     }
-    if stream {
-        (
-            [
-                (header::CONTENT_TYPE, "text/event-stream"),
-                (header::CACHE_CONTROL, "no-cache"),
-            ],
-            as_events(&answer),
-        )
-            .into_response()
+    Json(answer).into_response()
+}
+
+/// How often a waiting request looks at its job.
+const POLL: Duration = Duration::from_millis(100);
+/// A comment line this often while a stream waits: proxies keep the connection, and a
+/// caller who left is noticed (spec 0033).
+const KEEPALIVE: Duration = Duration::from_secs(10);
+
+/// Waits for a chat job's answer: its result, its failure, no device to give it, or the
+/// time running out.
+struct Waiter {
+    state: AppState,
+    network: Uuid,
+    needs: String,
+    job_id: Uuid,
+    started: Instant,
+    nobody_since: Option<Instant>,
+    checked: Instant,
+}
+
+impl Waiter {
+    fn new(state: AppState, network: Uuid, needs: String, job_id: Uuid) -> Self {
+        Self {
+            state,
+            network,
+            needs,
+            job_id,
+            started: Instant::now(),
+            nobody_since: None,
+            checked: Instant::now() - FIT_CHECK,
+        }
+    }
+
+    /// The answer, an error to give, or None while there is neither yet.
+    async fn poll(&mut self) -> Option<Result<Value, (StatusCode, String)>> {
+        let state = &self.state;
+        match db::get_job(&state.db, self.job_id).await {
+            Ok(Some(j)) if j.status == JobStatus::Done => {
+                return Some(j.result.ok_or((
+                    StatusCode::BAD_GATEWAY,
+                    "the device returned nothing".into(),
+                )));
+            }
+            Ok(Some(j)) if j.status == JobStatus::Failed => {
+                return Some(Err((
+                    StatusCode::BAD_GATEWAY,
+                    j.error.unwrap_or_else(|| "no device could answer".into()),
+                )));
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return Some(Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the job could not be read".into(),
+                )));
+            }
+        }
+        if self.started.elapsed() > Duration::from_secs(chat::WAIT_SECONDS) {
+            return Some(Err((
+                StatusCode::GATEWAY_TIMEOUT,
+                "no device of the network answered in time".into(),
+            )));
+        }
+        // Nobody connected can answer (no device holds the model, or those that do
+        // cannot load it): say so soon rather than after the whole wait.
+        if self.checked.elapsed() >= FIT_CHECK {
+            self.checked = Instant::now();
+            match fit_devices(state, self.network, &self.needs, self.job_id).await {
+                Ok(0) => {
+                    let since = *self.nobody_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= NOBODY_FOR {
+                        return Some(Err((
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "no connected device of the network can run this model now".into(),
+                        )));
+                    }
+                }
+                Ok(_) => self.nobody_since = None,
+                Err(_) => {}
+            }
+        }
+        None
+    }
+}
+
+/// Stops listening for a job's pieces when its stream ends, however it ends.
+struct Listening(AppState, Uuid);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.stop_partials(self.1);
+    }
+}
+
+/// The answer as server-sent events (spec 0033): the pieces as the device writes them,
+/// then what they did not carry, then `[DONE]`.
+fn streamed(state: AppState, job_id: Uuid, mut waiter: Waiter, pending: Pending) -> Response {
+    let mut pieces = state.listen_partials(job_id);
+    let listening = Listening(state, job_id);
+    let (tx, rx) = tokio::sync::mpsc::channel::<String>(256);
+    tokio::spawn(async move {
+        // The whole guard moves here (not just its flag): it cancels the job when this
+        // task ends early because the caller left.
+        let mut pending = pending;
+        let _listening = listening;
+        let id = format!("chatcmpl-{}", job_id.simple());
+        let created = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let chunk = |delta: Value, finish: Value| {
+            let c = json!({"id": id, "object": "chat.completion.chunk", "created": created,
+                "model": "", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]});
+            format!("data: {c}\n\n")
+        };
+        // The caller sees at once that the request is taken.
+        if tx
+            .send(chunk(
+                json!({"role": "assistant", "content": ""}),
+                Value::Null,
+            ))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        let mut sent = Streamed::default();
+        let mut poll = tokio::time::interval(POLL);
+        let mut alive =
+            tokio::time::interval_at(tokio::time::Instant::now() + KEEPALIVE, KEEPALIVE);
+        let end = loop {
+            tokio::select! {
+                Some(delta) = pieces.recv() => {
+                    sent.add(&delta);
+                    if tx.send(chunk(delta, Value::Null)).await.is_err() {
+                        return; // the caller left: `pending` cancels the job
+                    }
+                }
+                _ = alive.tick() => {
+                    if tx.send(": waiting for the device\n\n".into()).await.is_err() {
+                        return;
+                    }
+                }
+                _ = poll.tick() => {
+                    if let Some(end) = waiter.poll().await {
+                        break end;
+                    }
+                }
+            }
+        };
+        pending.armed = false;
+        // Pieces that came in with the result.
+        while let Ok(delta) = pieces.try_recv() {
+            sent.add(&delta);
+            let _ = tx.send(chunk(delta, Value::Null)).await;
+        }
+        let last = match end {
+            Ok(answer) if answer.get("error").is_some() => {
+                format!(
+                    "data: {}\n\ndata: [DONE]\n\n",
+                    json!({ "error": answer["error"] })
+                )
+            }
+            Ok(answer) => as_events(&answer, &sent),
+            Err((_, message)) => format!(
+                "data: {}\n\ndata: [DONE]\n\n",
+                json!({"error": {"message": message, "type": "server_error"}})
+            ),
+        };
+        let _ = tx.send(last).await;
+    });
+    let body = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv()
+            .await
+            .map(|s| (Ok::<_, std::convert::Infallible>(s), rx))
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "text/event-stream"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        axum::body::Body::from_stream(body),
+    )
+        .into_response()
+}
+
+/// What the pieces of a stream have carried so far.
+#[derive(Debug, Default)]
+struct Streamed {
+    content: String,
+    reasoning: String,
+}
+
+impl Streamed {
+    fn add(&mut self, delta: &Value) {
+        if let Some(t) = delta.get("content").and_then(Value::as_str) {
+            self.content.push_str(t);
+        }
+        if let Some(t) = delta.get("reasoning_content").and_then(Value::as_str) {
+            self.reasoning.push_str(t);
+        }
+    }
+}
+
+/// The part of `whole` the stream has not shown yet: the rest after what it showed, or
+/// nothing when it showed something else (a stream is a preview; the result is the
+/// answer).
+fn rest<'a>(whole: &'a str, shown: &str) -> Option<&'a str> {
+    if shown.is_empty() {
+        Some(whole)
     } else {
-        Json(answer).into_response()
+        whole.strip_prefix(shown).filter(|r| !r.is_empty())
     }
 }
 
@@ -447,7 +612,7 @@ impl Drop for Pending {
 }
 
 /// A whole answer as server-sent events: one chunk with the full message, then `[DONE]`.
-fn as_events(answer: &Value) -> String {
+fn as_events(answer: &Value, sent: &Streamed) -> String {
     let choices: Vec<Value> = answer
         .get("choices")
         .and_then(Value::as_array)
@@ -458,11 +623,19 @@ fn as_events(answer: &Value) -> String {
                 .map(|(i, c)| {
                     let message = c.get("message").cloned().unwrap_or(json!({}));
                     let mut delta = json!({ "role": "assistant" });
-                    if let Some(content) = message.get("content") {
-                        delta["content"] = content.clone();
+                    // The first choice's text, less what the pieces already showed.
+                    let shown = |key: &str, so_far: &str| {
+                        let whole = message.get(key)?;
+                        match (whole.as_str(), i) {
+                            (Some(text), 0) => rest(text, so_far).map(|r| json!(r)),
+                            _ => Some(whole.clone()),
+                        }
+                    };
+                    if let Some(content) = shown("content", &sent.content) {
+                        delta["content"] = content;
                     }
-                    if let Some(reasoning) = message.get("reasoning_content") {
-                        delta["reasoning_content"] = reasoning.clone();
+                    if let Some(reasoning) = shown("reasoning_content", &sent.reasoning) {
+                        delta["reasoning_content"] = reasoning;
                     }
                     if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
                         // Streamed tool calls carry their index.
@@ -495,6 +668,10 @@ fn as_events(answer: &Value) -> String {
     });
     if let Some(usage) = answer.get("usage") {
         chunk["usage"] = usage.clone();
+    }
+    // llama-server's speed figures, for callers that show them (the app).
+    if let Some(timings) = answer.get("timings") {
+        chunk["timings"] = timings.clone();
     }
     format!("data: {chunk}\n\ndata: [DONE]\n\n")
 }
@@ -554,7 +731,7 @@ mod tests {
             "message": {"role": "assistant", "content": null, "tool_calls": [
                 {"id": "c1", "type": "function", "function": {"name": "run", "arguments": "{}"}}]},
             "finish_reason": "tool_calls"}], "usage": {"total_tokens": 9}});
-        let events = as_events(&answer);
+        let events = as_events(&answer, &Streamed::default());
         let lines: Vec<&str> = events.lines().filter(|l| !l.is_empty()).collect();
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1], "data: [DONE]");

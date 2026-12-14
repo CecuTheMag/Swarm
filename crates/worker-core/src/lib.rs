@@ -49,6 +49,23 @@ pub struct Unit {
     /// Set once the session ends (stopped, disconnected): nobody wants the answer any
     /// more, so an engine that can stop part-way should.
     pub stopped: Arc<AtomicBool>,
+    /// Where an engine sends pieces of its answer while it writes them (spec 0033); None
+    /// when the coordinator does not take them.
+    pub partials: Option<Partials>,
+}
+
+/// Pieces of one unit's answer, on their way to the coordinator (spec 0033).
+#[derive(Debug, Clone)]
+pub struct Partials {
+    lease_id: Uuid,
+    tx: tokio::sync::mpsc::UnboundedSender<(Uuid, Value)>,
+}
+
+impl Partials {
+    /// Sends an OpenAI `delta` (`{"content": "…"}`); a session that ended drops it.
+    pub fn send(&self, delta: Value) {
+        let _ = self.tx.send((self.lease_id, delta));
+    }
 }
 
 impl Unit {
@@ -58,6 +75,7 @@ impl Unit {
             params,
             input,
             stopped: Arc::default(),
+            partials: None,
         }
     }
 
@@ -636,6 +654,7 @@ enum Event {
     Beat,
     Computed(Computed),
     Rested,
+    Partial(Uuid, Value),
     Frame(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
 }
 
@@ -868,6 +887,9 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     // Each unit's template and, once computed, how long it took: for `progress.recent`.
     let mut about: HashMap<Uuid, (String, u64)> = HashMap::new();
     let mut queue: VecDeque<(Uuid, Unit)> = VecDeque::new();
+    // Pieces of answers being written (spec 0033), once `welcome` says they are wanted.
+    let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel::<(Uuid, Value)>();
+    let mut partials_wanted = false;
     let mut slots: JoinSet<Computed> = JoinSet::new();
     let mut resting: JoinSet<()> = JoinSet::new();
     let parallel = opts.parallel.max(1) as usize;
@@ -921,11 +943,24 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 Err(e) => bail!("a unit's task failed: {e}"),
             },
             Some(_) = resting.join_next(), if !resting.is_empty() => Event::Rested,
+            Some((lease_id, delta)) = partial_rx.recv() => Event::Partial(lease_id, delta),
             frame = ws.next() => Event::Frame(frame),
         };
         let frame = match event {
             Event::Stop => break,
             Event::Rested => continue,
+            Event::Partial(lease_id, delta) => {
+                // Only for a unit still being computed: a late piece is no use.
+                if computing.contains(&lease_id) {
+                    send(
+                        &mut ws,
+                        &mut stats,
+                        WorkerMessage::Partial { lease_id, delta },
+                    )
+                    .await?;
+                }
+                continue;
+            }
             Event::Telemetry => {
                 telemetry_at = Some(tokio::time::Instant::now() + opts.telemetry_every);
                 if let Some(source) = &opts.telemetry {
@@ -1000,8 +1035,10 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             CoordinatorMessage::Welcome {
                 heartbeat_interval_ms,
                 max_leases,
+                partials,
                 ..
             } => {
+                partials_wanted = partials;
                 let allowed = max_leases.unwrap_or(MAX_LEASES_PER_WORKER);
                 for _ in first..opts.in_flight.min(allowed) {
                     if draining {
@@ -1048,6 +1085,12 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 };
                 let mut unit = Unit::new(template, params, input);
                 unit.stopped = session.stopped.clone();
+                if partials_wanted {
+                    unit.partials = Some(Partials {
+                        lease_id,
+                        tx: partial_tx.clone(),
+                    });
+                }
                 queue.push_back((lease_id, unit));
             }
             CoordinatorMessage::Ack {

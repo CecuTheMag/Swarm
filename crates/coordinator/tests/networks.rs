@@ -1449,7 +1449,8 @@ async fn harnesses_chat_through_a_private_networks_devices(db: PgPool) {
         .filter_map(|l| l.strip_prefix("data: "))
         .collect();
     assert_eq!(events.last(), Some(&"[DONE]"));
-    let chunk: Value = serde_json::from_str(events[0]).unwrap();
+    // The answer's end, with the tool call (spec 0033: the first chunk only opens it).
+    let chunk: Value = serde_json::from_str(events[events.len() - 2]).unwrap();
     assert_eq!(
         chunk["choices"][0]["delta"]["tool_calls"][0]["function"]["name"],
         "run_tests"
@@ -1853,5 +1854,171 @@ async fn a_session_chats_through_a_network_it_administers(db: PgPool) {
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    running.abort();
+}
+
+/// Answers that stream (spec 0033): the device's pieces arrive before its result, their
+/// text is the answer's, tool calls come at the end, and a caller who leaves mid-stream
+/// cancels the job.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_streamed_answer_arrives_in_pieces_before_the_result(db: PgPool) {
+    use protocol::templates::code;
+    let addr = serve(db, config()).await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 5").await;
+    let key: CreatedApiKey = admin
+        .post(
+            &format!("/api/networks/{}/keys", network.id),
+            json!({ "label": "harness" }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+    let mut device = sim(&addr, Some(&network.join_code));
+    device.exit_when_idle = false;
+    device.writer = Some((
+        model.clone(),
+        sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        })),
+    ));
+    let running = tokio::spawn(sim_worker::run(device));
+    let http = Client::new();
+    let ask = |body: Value| {
+        http.post(format!("http://{addr}/v1/chat/completions"))
+            .bearer_auth(&key.key)
+            .json(&body)
+            .send()
+    };
+    // The device needs a moment to say it holds the model.
+    for _ in 0..100 {
+        let res = ask(json!({"model": model, "messages": [{"role": "user", "content": "warm"}]}))
+            .await
+            .unwrap();
+        if res.status() == StatusCode::OK {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    /// The events of a stream as they arrive, each with when it came.
+    async fn events(mut res: reqwest::Response) -> Vec<(std::time::Instant, String)> {
+        let mut out = vec![];
+        let mut buffer = String::new();
+        while let Some(bytes) = res.chunk().await.unwrap() {
+            buffer.push_str(&String::from_utf8_lossy(&bytes));
+            while let Some(end) = buffer.find("\n\n") {
+                let event: String = buffer.drain(..end + 2).collect();
+                if let Some(data) = event.trim().strip_prefix("data: ") {
+                    out.push((std::time::Instant::now(), data.to_owned()));
+                }
+            }
+        }
+        out
+    }
+
+    let words = "one two three four five six";
+    let res = ask(json!({"model": model, "stream": true,
+                         "messages": [{"role": "user", "content": words}]}))
+    .await
+    .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let got = events(res).await;
+    assert_eq!(got.last().unwrap().1, "[DONE]");
+    let chunks: Vec<(std::time::Instant, Value)> = got[..got.len() - 1]
+        .iter()
+        .map(|(t, d)| (*t, serde_json::from_str(d).unwrap()))
+        .collect();
+    assert_eq!(chunks[0].1["choices"][0]["delta"]["role"], "assistant");
+    let text: String = chunks
+        .iter()
+        .filter_map(|(_, c)| c["choices"][0]["delta"]["content"].as_str())
+        .collect();
+    assert_eq!(
+        text,
+        format!("echo: {words}"),
+        "the pieces are the whole text"
+    );
+    let last = &chunks.last().unwrap().1;
+    assert_eq!(last["choices"][0]["finish_reason"], "stop");
+    // Pieces came one by one, before the result: several content chunks, spread in time.
+    let pieces: Vec<_> = chunks
+        .iter()
+        .filter(|(_, c)| {
+            c["choices"][0]["delta"]["content"]
+                .as_str()
+                .is_some_and(|t| !t.is_empty())
+                && c["choices"][0]["finish_reason"].is_null()
+        })
+        .collect();
+    assert!(pieces.len() >= 5, "{} pieces", pieces.len());
+    assert!(
+        chunks.last().unwrap().0 - pieces[0].0 >= Duration::from_millis(150),
+        "the first piece came well before the end"
+    );
+
+    // A tool call: no text to stream; the call and its finish reason at the end.
+    let res = ask(json!({"model": model, "stream": true,
+                         "messages": [{"role": "user", "content": "run the tests"}],
+                         "tools": [{"type": "function", "function": {"name": "run_tests", "parameters": {}}}]}))
+    .await
+    .unwrap();
+    let got = events(res).await;
+    let last: Value = serde_json::from_str(&got[got.len() - 2].1).unwrap();
+    assert_eq!(
+        last["choices"][0]["delta"]["tool_calls"][0]["function"]["name"],
+        "run_tests"
+    );
+    assert_eq!(last["choices"][0]["finish_reason"], "tool_calls");
+
+    // A caller who reads the first piece and leaves: the job is cancelled.
+    let long = vec!["word"; 200].join(" ");
+    let mut res = ask(json!({"model": model, "stream": true,
+                             "messages": [{"role": "user", "content": long}]}))
+    .await
+    .unwrap();
+    let mut seen = String::new();
+    while !seen.contains("echo") {
+        seen.push_str(&String::from_utf8_lossy(
+            &res.chunk().await.unwrap().unwrap(),
+        ));
+    }
+    drop(res);
+    let mut status = None;
+    for _ in 0..100 {
+        let jobs: Vec<JobSummary> = admin
+            .get(&format!("/api/networks/{}/jobs", network.id))
+            .await
+            .json()
+            .await
+            .unwrap();
+        status = jobs.first().map(|j| (j.status, j.error.clone()));
+        if status
+            .as_ref()
+            .is_some_and(|(s, _)| *s == protocol::JobStatus::Failed)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (status, error) = status.expect("the chat job");
+    assert_eq!(status, protocol::JobStatus::Failed);
+    assert_eq!(error.as_deref(), Some(coordinator::db::CANCELLED));
     running.abort();
 }

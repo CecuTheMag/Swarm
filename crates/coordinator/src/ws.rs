@@ -21,7 +21,7 @@ use protocol::{
     CoordinatorMessage, DashboardEvent, DeviceControl, PROTOCOL_VERSION, WorkerMessage,
     WorkerSummary, api::Role,
 };
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashMap, time::Duration};
 use tokio::sync::{broadcast::error::RecvError, mpsc};
 use uuid::Uuid;
 
@@ -381,6 +381,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         worker_id,
         heartbeat_interval_ms: cfg.heartbeat_interval.as_millis() as u32,
         max_leases: Some(max_leases),
+        partials: true,
     };
     let mut session = Session {
         worker_id,
@@ -495,7 +496,7 @@ fn no_work(cfg: &crate::Config) -> CoordinatorMessage {
 async fn try_claim(
     state: &AppState,
     session: &Session,
-    active: &mut HashSet<Uuid>,
+    active: &mut HashMap<Uuid, Uuid>,
 ) -> Result<Option<CoordinatorMessage>, sqlx::Error> {
     if session.control != DeviceControl::Running || active.len() >= session.max_leases {
         return Ok(None);
@@ -507,7 +508,7 @@ async fn try_claim(
     else {
         return Ok(None);
     };
-    active.insert(claim.lease_id);
+    active.insert(claim.lease_id, claim.job_id);
     if let Some(job) = claim.job_started {
         state.publish(job.network_id, DashboardEvent::JobUpdated { job });
     }
@@ -542,7 +543,8 @@ async fn worker_loop(
 ) -> Result<(), sqlx::Error> {
     let cfg = &state.config;
     let worker_id = session.worker_id;
-    let mut active: HashSet<Uuid> = HashSet::new();
+    // The units this connection holds: lease → job.
+    let mut active: HashMap<Uuid, Uuid> = HashMap::new();
     let mut commands = Some(commands);
     let mut max_power = session.rules.max_power;
     // Work requests that found nothing and wait for a job to start, until `park_until`.
@@ -666,7 +668,7 @@ async fn worker_loop(
             WorkerMessage::Heartbeat { lease_ids } => {
                 let owned: Vec<Uuid> = lease_ids
                     .into_iter()
-                    .filter(|id| active.contains(id))
+                    .filter(|id| active.contains_key(id))
                     .collect();
                 db::retrying(|| db::heartbeat(&state.db, worker_id, &owned, cfg)).await?;
                 continue;
@@ -685,7 +687,7 @@ async fn worker_loop(
                 {
                     state.record_chat_speed(session.device.id, speed);
                 }
-                let (accepted, banned) = if active.remove(&lease_id) {
+                let (accepted, banned) = if active.remove(&lease_id).is_some() {
                     handle_completion(state, worker_id, lease_id, &output, elapsed_ms).await?
                 } else {
                     (false, false)
@@ -702,7 +704,7 @@ async fn worker_loop(
                 reason,
                 unfit,
             } => {
-                if active.remove(&lease_id) {
+                if active.remove(&lease_id).is_some() {
                     let released = if unfit {
                         tracing::warn!(%worker_id, %lease_id, %reason, "worker is unfit for a job");
                         db::retrying(|| db::release_unfit(&state.db, worker_id, lease_id)).await?
@@ -717,6 +719,15 @@ async fn worker_loop(
                     lease_id,
                     accepted: false,
                 }
+            }
+
+            // A piece of an answer being written (spec 0033): only from the lease that
+            // holds its unit now.
+            WorkerMessage::Partial { lease_id, delta } => {
+                if let Some(job_id) = active.get(&lease_id) {
+                    state.partial(*job_id, delta);
+                }
+                continue;
             }
 
             WorkerMessage::Telemetry { hours } => {

@@ -11,4 +11,9 @@ export type CoordinatorMessage = { "type": "challenge", nonce: string, } | { "ty
  * Units this connection may hold at once ([`lease_limit`]); absent (an older
  * coordinator) means [`MAX_LEASES_PER_WORKER`].
  */
-max_leases?: number, } | { "type": "assign", lease_id: string, unit_id: string, template: TemplateRef, params: JsonValue, lease_expires_at: number, } | { "type": "no_work", retry_after_ms: number, } | { "type": "ack", lease_id: string, accepted: boolean, } | { "type": "control", control: DeviceControl, max_power: number, } | { "type": "telemetry_stored", through: number, } | { "type": "error", message: string, };
+max_leases?: number, 
+/**
+ * This coordinator takes `partial` messages (spec 0033); absent (an older one)
+ * means no.
+ */
+partials?: boolean, } | { "type": "assign", lease_id: string, unit_id: string, template: TemplateRef, params: JsonValue, lease_expires_at: number, } | { "type": "no_work", retry_after_ms: number, } | { "type": "ack", lease_id: string, accepted: boolean, } | { "type": "control", control: DeviceControl, max_power: number, } | { "type": "telemetry_stored", through: number, } | { "type": "error", message: string, };

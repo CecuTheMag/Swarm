@@ -38,4 +38,4 @@ key?: string, } | { "type": "proof", signature: string, } | { "type": "request_w
  * known question was wrong (spec 0017). The unit goes back without being charged a
  * try, and this connection gets none of the job's units again.
  */
-unfit?: boolean, } | { "type": "telemetry", hours: Array<HourTelemetry>, };
+unfit?: boolean, } | { "type": "telemetry", hours: Array<HourTelemetry>, } | { "type": "partial", lease_id: string, delta: JsonValue, };

@@ -213,6 +213,14 @@ pub enum WorkerMessage {
     Telemetry {
         hours: Vec<HourTelemetry>,
     },
+    /// A piece of a unit's answer while it is being written (spec 0033): an OpenAI
+    /// `delta` (`content`, `reasoning_content`) of a chat unit. Never stored or checked:
+    /// `result` still carries the whole answer. Sent only to a coordinator whose
+    /// `welcome` has `partials: true`.
+    Partial {
+        lease_id: Uuid,
+        delta: Value,
+    },
 }
 
 /// Coordinator → worker.
@@ -233,6 +241,11 @@ pub enum CoordinatorMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         max_leases: Option<u32>,
+        /// This coordinator takes `partial` messages (spec 0033); absent (an older one)
+        /// means no.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        partials: bool,
     },
     Assign {
         lease_id: Uuid,
