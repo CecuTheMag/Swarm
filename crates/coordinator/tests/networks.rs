@@ -2164,3 +2164,65 @@ async fn devices_diagnose_each_other_and_the_network_sees_its_health(db: PgPool)
         r.abort();
     }
 }
+
+/// Every route of a network, as the API description lists it, tried by someone of another
+/// network and by a viewer: an outsider gets nothing and does not learn that the network
+/// exists, and a viewer changes nothing.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn no_route_of_a_network_answers_an_outsider_or_lets_a_viewer_change_it(db: PgPool) {
+    let addr = serve(db, config()).await;
+    let owner = Browser::admin(&addr).await;
+    let lab = owner.create_network("Кабинет 7").await;
+    let job = owner.pi_job(lab.id, 2).await;
+    let viewer = owner
+        .invite_member(lab.id, "viewer", "viewer7@school.bg")
+        .await;
+    let outsider = owner
+        .invite_member(owner.create_network("Other 7").await.id, "owner", "o7@x.bg")
+        .await;
+    let spec: Value = owner.get("/api/openapi.json").await.json().await.unwrap();
+    let paths = spec["paths"].as_object().unwrap();
+    let mut tried = 0;
+    for (template, item) in paths {
+        if !template.starts_with("/api/networks/{id}") {
+            continue;
+        }
+        let path = template
+            .replace("{id}", &lab.id.to_string())
+            .replace("{job}", &job.id.to_string())
+            .replace("{device}", &Uuid::new_v4().to_string())
+            .replace("{program}", &Uuid::new_v4().to_string())
+            .replace("{school}", &Uuid::new_v4().to_string())
+            .replace("{member}", &Uuid::new_v4().to_string())
+            .replace("{account}", &Uuid::new_v4().to_string())
+            .replace("{worker}", &Uuid::new_v4().to_string())
+            .replace("{key}", &Uuid::new_v4().to_string())
+            .replace("{edit}", &Uuid::new_v4().to_string());
+        assert!(
+            !path.contains('{'),
+            "a parameter the test does not fill: {template}"
+        );
+        for method in item.as_object().unwrap().keys() {
+            let m: reqwest::Method = method.to_uppercase().parse().unwrap();
+            let body = json!({});
+            tried += 1;
+            let status = outsider.send(m.clone(), &path, body.clone()).await.status();
+            // Nothing of it, nor that it exists: "forbidden" would say so. A body refused
+            // before the check is refused alike for a network that does not exist.
+            assert!(
+                !status.is_success()
+                    && status != StatusCode::FORBIDDEN
+                    && !status.is_server_error(),
+                "an outsider got {status} from {method} {template}"
+            );
+            if m != reqwest::Method::GET {
+                let status = viewer.send(m.clone(), &path, body).await.status();
+                assert!(
+                    !status.is_success(),
+                    "a viewer got {status} from {method} {template}"
+                );
+            }
+        }
+    }
+    assert!(tried > 30, "only {tried} routes tried");
+}
