@@ -101,6 +101,9 @@ services:
     environment:
       DATABASE_URL: postgres://swarm:swarm@postgres:5432/swarm?sslmode=verify-full&sslrootcert=/tls/ca.pem
       RUST_LOG: info
+      # glibc keeps a memory pool per busy thread and holds what it frees; two pools keep
+      # the coordinator flat and 7 MB smaller under load (docs/measurements.md, 15 Dec).
+      MALLOC_ARENA_MAX: "2"
       # HTTPS and WSS only, TLS 1.3 (spec 0023); without them it would refuse to start
       # on the container's network address.
       SWARM_TLS_CERT: /tls/coordinator.crt

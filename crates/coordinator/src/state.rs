@@ -627,10 +627,17 @@ impl State {
             if p.units == 0 {
                 continue;
             }
-            rates
-                .entry(network_id)
-                .or_default()
-                .push_back((now, p.units));
+            let window = rates.entry(network_id).or_default();
+            window.push_back((now, p.units));
+            // Only the last RATE_WINDOW is ever read; trimmed here too, not only when a
+            // join summary asks: otherwise a network nobody watches grows four entries a
+            // second for as long as the coordinator runs.
+            while window
+                .front()
+                .is_some_and(|(at, _)| now.duration_since(*at) > RATE_WINDOW)
+            {
+                window.pop_front();
+            }
             let _ = self.events.send((
                 network_id,
                 DashboardEvent::UnitsCompleted {
@@ -835,6 +842,23 @@ mod tests {
         state.worker_left(here, 0);
         state.clients_banned(&[ban(cheater)]);
         assert_eq!(bans(&mut events), []);
+    }
+
+    #[tokio::test]
+    async fn the_rate_window_keeps_only_its_window() {
+        let state = state();
+        let network = Uuid::now_v7();
+        let old = Instant::now() - RATE_WINDOW - Duration::from_secs(1);
+        state
+            .rates
+            .lock()
+            .unwrap()
+            .insert(network, std::iter::repeat_n((old, 3), 1000).collect());
+        let (job, worker) = (Uuid::now_v7(), Uuid::now_v7());
+        state.unit_decided(network, job, worker, 1, 10);
+        state.flush_progress();
+        let rates = state.rates.lock().unwrap();
+        assert_eq!(rates[&network].len(), 1, "the old entries are gone, the new one stays");
     }
 
     #[tokio::test]
