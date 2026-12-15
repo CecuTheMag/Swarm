@@ -1161,6 +1161,18 @@ hour show as one pattern; the summary is written by a device's model. A simulate
 eight devices with faults (`sim-worker --fault gpu|python|disk [--fault-ask]`) is shown in
 the console's **Здраве**.
 
-Not measured yet: the language model's own faults (too much context for the graphics
-memory) on King and the ThinkPad with the real model, and a real model's diagnosis.
+### With the real model, King and the ThinkPad (same day)
+
+Qwen4 35B A3B (UD-IQ2_XXS) through llama.cpp, the coordinator on the MacBook, both PCs
+over SSH tunnels, checks every 10 s:
+
+| Fault, made how | What happened | Time |
+|---|---|---|
+| King (RTX 4060, 8 GB): `--context 262144`, far beyond the graphics memory | a request made llama-server fail while loading; the rule read the out-of-memory error and lowered the context 262,144 → 131,072 → 65,536 tokens a slot; the model loaded; the next request was answered ("Здравей", 37.5 tokens/s) | 3 s from the fault to healed |
+| ThinkPad: `--llama-server` pointing at a file that does not exist | no rule fixes a missing program; the report went to King's model through the coordinator, which named the cause ("the llama-server binary is missing from the expected path"). It first picked `free_space`, harmless but useless; with the instruction to choose `none` when no action can remove the cause, it chose `none` and wrote the owner what to do. The incident stays *not healed*, as it should | 5.2–5.6 s for the advice |
+
+Both requests sent while the ThinkPad was broken were answered, by King. The path in the
+report reached the model as `/home/~/…`: the user's name was removed. The model's Bulgarian
+had two slips ("изтеклите", "да уверите се"): a 2-bit model's explanation is a draft for a
+person, which is why the console, the app and the status page mark it as the model's.
 

@@ -1,6 +1,6 @@
 # 0034 — A swarm that heals itself
 
-Status: built (15 December 2026, docs/measurements.md); the real model's faults and diagnosis on King and the ThinkPad are still to be measured
+Status: built (15 December 2026); measured on a MacBook, King and the ThinkPad with the real model (docs/measurements.md)
 
 ## Problem
 
