@@ -1098,8 +1098,8 @@ const RESERVE = [
   ], { x: 8.25, y: 3.0, w: 4.1, h: 1.8, size: 13.5, valign: "top", lineSpacingMultiple: 1.05 });
   x.shape("open", pres.ShapeType.roundRect, { x: 7.95, y: 5.05, w: 4.65, h: 1.0, rectRadius: 0.12, fill: { color: C.card }, line: { color: C.line, width: 1 } });
   x.text("open", [
-    { text: "Отворено: ", options: { bold: true, color: C.text } },
-    { text: "паметта на координатора расте с около 5 MB на час; предстои проверка.", options: { color: C.muted } },
+    { text: "Паметта на координатора: ", options: { bold: true, color: C.text } },
+    { text: "растеше с ~5 MB на час. Причината е намерена и поправена: равна за час под натоварване.", options: { color: C.muted } },
   ], { x: 8.2, y: 5.05, w: 4.25, h: 1.0, size: 13.5, valign: "middle", lineSpacingMultiple: 1.05 });
   x.text("strag", [
     { text: "Бавен компютър в края на задача: ", options: { bold: true, color: C.text } },

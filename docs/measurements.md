@@ -950,7 +950,7 @@ checking 5 tasks) 55 s.
 | Job time, last hour against the second (p95) | **Pass**: 33.7 s against 56.0 s |
 | Database bytes per unit | **Pass** |
 | Agents' memory after the first hour | **Pass** for every soak agent: King −31 %, server +0.9 %, MacBook +4 % (68 → 71 MB), ThinkPad −0.6 %, office PC +4 % (the script's raw figures, +28 % and +55 %, counted the side test's agents too; with them subtracted, from their own samples) |
-| Coordinator's memory after the first hour | **Fail, +48 %**: 200 MB at 09:28, 209 MB at 11:28, then the side test's burst (297 MB at 12:28), and with that load steady **258 → 290 MB from 13:28 to 19:28, about 5 MB an hour**. Not shown to be a leak or not: an open item (a run without the side test, or a heap profile) |
+| Coordinator's memory after the first hour | **Fail, +48 %**: 200 MB at 09:28, 209 MB at 11:28, then the side test's burst (297 MB at 12:28), and with that load steady **258 → 290 MB from 13:28 to 19:28, about 5 MB an hour**. Found and fixed on 15 December: see *The coordinator's memory under load* below |
 
 **The failed job, and the fix.** From 11:26 the owner played a game on King, which took
 4.2 GB of its 8 GB of graphics memory. llama-server could no longer load the model, the
@@ -1112,3 +1112,27 @@ on the MacBook; one request with `stream: true` and `reasoning_effort: low`: „
 before, the first thing a caller saw came at 22.2 s. The same request through a coordinator
 of the earlier version (no `partials` in `welcome`) came back whole at 22.6 s: old and new
 still work together. In the app, the agent's answer now appears word by word.
+
+## The coordinator's memory under load (15 December 2026)
+
+The twelve-hour run (12 December) saw the coordinator grow by about 5 MB an hour. In the
+code, one list only grew: the decided units per network for the join page's rate, a new
+entry four times a second, trimmed only when someone watched that network's join page.
+Now it is trimmed whenever it grows (`the_rate_window_keeps_only_its_window`).
+
+Measured on the server (Ubuntu 24.04, glibc 2.39; each coordinator in the production
+image, Debian trixie), apart from production: three coordinators, each with its own
+database, under the same load for an hour: 20 devices that stay, 2 × 30 that leave every
+45 s and come back as new ones, a π job of 120 units every 3 s. Each decided about 143,600
+units and 1,197 jobs. Resident memory:
+
+| | minute 15 | minute 30 | minute 45 | minute 60 |
+|---|---|---|---|---|
+| the code before | 42.1 MB | 45.1 MB | 48.6 MB | 48.9 MB (peak 50.1) |
+| the list trimmed | 43.0 MB | 43.4 MB | 43.9 MB | 43.7 MB |
+| trimmed, and `MALLOC_ARENA_MAX=2` | 36.8 MB | 36.0 MB | 36.2 MB | 36.3 MB |
+
+The list was the leak: with it trimmed, the coordinator stays flat. glibc's allocator keeps
+a pool of memory per busy thread and holds what it frees; two pools keep the coordinator
+7.4 MB (17 %) smaller, still flat, at the same work. Production now sets
+`MALLOC_ARENA_MAX=2` (`deploy/compose.server.yaml`).

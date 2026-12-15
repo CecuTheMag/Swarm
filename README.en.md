@@ -96,7 +96,7 @@ Every number comes from [docs/measurements.md](docs/measurements.md), with its m
 | Python in the sandbox on macOS and two Linux PCs | Byte-identical results (after finding and fixing a difference in file order) |
 | Code by AI: MBPP's 500 tasks on 4 PCs (2 writing with Qwen4 35B, 4 checking) | 385 solved (77 %), checked with the hidden tests too; 767 tasks an hour; all 500 checked in 9 s, no disagreement |
 | The same with 3 writing PCs (one the ThinkPad's integrated GPU) | 398 solved (79.6 %), 654 checks without a disagreement; slower, because the job waited for the slowest writer |
-| 12 hours without a break on 5 computers (one a 2014 office PC with Windows 11) | 200,405 units and 359 of 360 jobs; all 8 cheaters blocked within 12 s, no honest device; the one failed job's cause was fixed during the run. Open: the coordinator's memory grows by about 5 MB an hour |
+| 12 hours without a break on 5 computers (one a 2014 office PC with Windows 11) | 200,405 units and 359 of 360 jobs; all 8 cheaters blocked within 12 s, no honest device; the one failed job's cause was fixed during the run. The coordinator's memory, which grew by about 5 MB an hour, is fixed: flat over an hour under load |
 | A slow device at the end of a job (60 s a unit against milliseconds) | The job ends in 11.5 s instead of 60.1 s: a copy of the slow unit goes to an idle computer |
 | Hermes Agent using Рояк as its model (Qwen4 35B) | Wrote a module and 17 tests that pass — 68 s; two sessions at once went to two computers (King and the ThinkPad), each staying on its own; Рояк adds about 0.14 s a request |
 
