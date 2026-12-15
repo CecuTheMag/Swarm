@@ -134,6 +134,33 @@ export async function standIn<T>(cmd: string, a: Record<string, unknown>): Promi
 		case 'activity':
 			if (offline) throw 'offline';
 			return activity() as T;
+		case 'heal':
+			if (offline) throw 'offline';
+			return [
+				{
+					id: 'b1',
+					at: now - 26 * 60_000,
+					check: 'python',
+					symptom: 'SHA-256 of the runtime is not the pinned one',
+					actions: ['python_refetch'],
+					by: 'peer',
+					cause: 'The download was cut short.',
+					explanation:
+						'Изтеглената среда за Python беше непълна. Агентът я изтегли отново и я провери.',
+					healed: true,
+					seconds: 41
+				},
+				{
+					id: 'a1',
+					at: now - 3 * 3_600_000,
+					check: 'gpu',
+					symptom: '3 GPU failures in 10 minutes: wgpu: Device lost',
+					actions: ['gpu_off'],
+					by: 'rule',
+					healed: true,
+					seconds: 1
+				}
+			] as T;
 		case 'set_paused':
 			paused = a.paused as boolean;
 			return undefined as T;

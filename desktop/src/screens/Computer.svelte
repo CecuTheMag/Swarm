@@ -3,6 +3,28 @@
 	import Offline from './Offline.svelte';
 	import { agent } from '../lib/agent.svelte';
 	import { kindIcon, kindName, memory } from '../lib/view';
+	import { api } from '../lib/api';
+	import { actionLabel, byLabel, checkLabel } from '$web/lib/console/heal';
+	import type { Incident } from '$web/lib/protocol/Incident';
+
+	let incidents = $state<Incident[] | null>(null);
+	$effect(() => {
+		const load = () =>
+			api
+				.heal()
+				.then((list) => (incidents = list))
+				.catch(() => {});
+		load();
+		const every = setInterval(load, 30_000);
+		return () => clearInterval(every);
+	});
+	const when = (ms: number) =>
+		new Date(ms).toLocaleString('bg-BG', {
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit'
+		});
 
 	const s = $derived(agent.status);
 	const m = $derived(s?.setup.machine);
@@ -82,6 +104,40 @@
 		</ul>
 	</section>
 
+	<section class="heal" aria-labelledby="heal-h">
+		<h2 id="heal-h">Самопоправяне</h2>
+		<p class="muted small">
+			Агентът проверява компютъра всяка минута и поправя това, което познава. За останалото пита
+			езиков модел, своя или на друг компютър от мрежата, който избира само от безопасен списък.
+		</p>
+		{#if incidents === null}
+			<p class="muted small">Зареждане…</p>
+		{:else if incidents.length === 0}
+			<p class="calm small"><Icon name="check" size={16} /> Не са открити проблеми.</p>
+		{:else}
+			<ul class="incidents">
+				{#each incidents.slice(0, 8) as i (i.id)}
+					<li>
+						<span class="mark" class:ok={i.healed}>
+							<Icon name={i.healed ? 'check' : 'alert'} size={16} />
+						</span>
+						<div class="what">
+							<div>
+								<strong>{checkLabel(i.check)}</strong>
+								<span class="muted">
+									· {i.actions.map(actionLabel).join(', ') || 'без действие'} · {byLabel(i.by)}
+								</span>
+							</div>
+							{#if i.explanation}<div>{i.explanation}</div>{/if}
+							<div class="detail">{i.symptom}</div>
+						</div>
+						<span class="when small muted tnum">{when(i.at)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
 	<p class="privacy small muted">
 		<Icon name="shield" size={16} />
 		Агентът изпраща на мрежата само резултатите от изчисленията и колко време са отнели. Нищо от
@@ -159,6 +215,70 @@
 	.where.gpu {
 		color: var(--brand-ink);
 		font-weight: 560;
+	}
+
+	.heal {
+		display: grid;
+		gap: 8px;
+		margin-bottom: 36px;
+	}
+
+	.calm {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--brand-ink);
+		margin: 4px 0 0;
+	}
+
+	.incidents {
+		grid-template-columns: 1fr;
+	}
+
+	.incidents li {
+		align-items: flex-start;
+		gap: 12px;
+		padding: 12px 0;
+	}
+
+	.mark {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background: var(--bad-soft);
+	}
+
+	.mark :global(svg) {
+		color: var(--bad);
+	}
+
+	.mark.ok {
+		background: color-mix(in oklab, var(--brand) 16%, transparent);
+	}
+
+	.mark.ok :global(svg) {
+		color: var(--brand-ink);
+	}
+
+	.what {
+		display: grid;
+		gap: 3px;
+		min-width: 0;
+	}
+
+	.detail {
+		font-family: var(--font-mono);
+		font-size: 12px;
+		color: var(--faint);
+		overflow-wrap: anywhere;
+	}
+
+	.when {
+		margin-left: auto;
+		white-space: nowrap;
 	}
 
 	.privacy {

@@ -2,6 +2,7 @@
 // browser (`pnpm dev`, for design work), a stand-in agent answers instead: `?state=`
 // welcome | computing | waiting | paused | offline picks what it shows.
 
+import type { Incident } from '$web/lib/protocol/Incident';
 import { type Activity, type Status, DEFAULTS, toArgs } from './view';
 
 /**
@@ -59,6 +60,8 @@ export const api = {
 			if (reason(e) === 'status 404') return { hours: [], total: { units: 0, accepted: 0, compute_ms: 0 }, since: null };
 			throw e;
 		}),
+	/** Self-healing's incidents, newest first (spec 0034). */
+	heal: () => call<Incident[]>('heal'),
 	setPaused: (paused: boolean) => call<void>('set_paused', { paused }),
 	setPower: (power: number) => call<void>('set_power', { power }),
 	joinInfo: (url: string, code: string) =>

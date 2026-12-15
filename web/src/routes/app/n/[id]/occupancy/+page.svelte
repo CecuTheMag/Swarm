@@ -122,7 +122,7 @@
 				<tbody>
 					{#each report.devices as d (d.device_id)}
 						<tr data-testid="telemetry-row">
-							<td>{d.name ?? `Устройство ${d.device_id.slice(0, 8)}`}</td>
+							<td>{d.name ?? `Устройство …${d.device_id.slice(-6)}`}</td>
 							<td class="num">{hours(d.totals.on)}</td>
 							<td class="num">{idle(d.totals)}</td>
 							<td class="num">{share(d.totals.in_use, d.totals)}</td>
