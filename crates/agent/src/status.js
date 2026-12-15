@@ -48,7 +48,7 @@ async function refreshHeal() {
 		li.append(what);
 		if (i.explanation) {
 			const e = document.createElement('div');
-			e.textContent = i.explanation;
+			e.textContent = `${i.explanation} (обяснение на модела)`;
 			li.append(e);
 		}
 		const d = document.createElement('div');

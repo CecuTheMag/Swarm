@@ -128,7 +128,9 @@
 									· {i.actions.map(actionLabel).join(', ') || 'без действие'} · {byLabel(i.by)}
 								</span>
 							</div>
-							{#if i.explanation}<div>{i.explanation}</div>{/if}
+							{#if i.explanation}<div>
+								{i.explanation} <span class="muted small">(обяснение на модела)</span>
+							</div>{/if}
 							<div class="detail">{i.symptom}</div>
 						</div>
 						<span class="when small muted tnum">{when(i.at)}</span>

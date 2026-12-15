@@ -139,7 +139,9 @@
 							<td>{d.device_name}</td>
 							<td>
 								<span class="what">{checkLabel(d.check)}</span>
-								{#if d.explanation}<div>{d.explanation}</div>{/if}
+								{#if d.explanation}<div>
+										{d.explanation} <span class="muted small">(обяснение на модела)</span>
+									</div>{/if}
 								<div class="detail">{d.symptom}</div>
 							</td>
 							<td>{d.actions.map(actionLabel).join(', ') || '—'}</td>
