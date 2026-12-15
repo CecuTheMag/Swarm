@@ -9,6 +9,7 @@ pub mod chaos;
 pub mod db;
 pub mod edits;
 pub mod flags;
+pub mod heal;
 pub mod hours;
 pub mod models;
 pub mod networks;
@@ -91,6 +92,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/networks/{id}/devices", get(networks::devices))
         .route("/api/networks/{id}/telemetry", get(telemetry::report))
+        .route("/api/networks/{id}/health", get(heal::health))
+        .route("/api/networks/{id}/health/summary", post(heal::summary))
         .route(
             "/api/networks/{id}/devices/{device}",
             patch(networks::update_device).delete(networks::remove_device),

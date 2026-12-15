@@ -382,6 +382,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         heartbeat_interval_ms: cfg.heartbeat_interval.as_millis() as u32,
         max_leases: Some(max_leases),
         partials: true,
+        heal: true,
     };
     let mut session = Session {
         worker_id,
@@ -595,6 +596,12 @@ async fn worker_loop(
                         }
                         return Ok(());
                     }
+                    SessionCommand::Send(message) => {
+                        if !send(socket, &*message).await {
+                            return Ok(());
+                        }
+                        continue;
+                    }
                     SessionCommand::Refresh => {
                         session.reload(state).await?;
                         let force = session.rules.max_power != max_power;
@@ -730,6 +737,28 @@ async fn worker_loop(
                 continue;
             }
 
+            // Self-healing (spec 0034): a fault for the network's models to diagnose, and
+            // the device's incidents for the health view.
+            WorkerMessage::Diagnose { request_id, report } => {
+                crate::heal::diagnose(
+                    state.clone(),
+                    session.rules.id,
+                    session.device.id,
+                    worker_id,
+                    request_id,
+                    report,
+                );
+                continue;
+            }
+            WorkerMessage::Incident { incident } => {
+                let (network_id, device_id) = (session.rules.id, session.device.id);
+                let incident = &incident;
+                db::retrying(|| {
+                    crate::heal::store(&state.db, network_id, device_id, incident.clone())
+                })
+                .await?;
+                continue;
+            }
             WorkerMessage::Telemetry { hours } => {
                 let (network_id, device_id) = (session.rules.id, session.device.id);
                 let through = db::retrying(|| {

@@ -5,7 +5,7 @@ use agent::{
     activity::Activity,
     check_url,
     gpu::Gpu,
-    probe,
+    heal, probe,
     rules::{self, Readings, Rules, When},
     service, state_dir,
     status::{self, Setup, Status},
@@ -136,6 +136,15 @@ struct RunArgs {
     /// when it runs as the installed copy).
     #[arg(long)]
     no_updates: bool,
+    /// Do not heal this agent by itself (spec 0034): no checks, no actions, no reports.
+    #[arg(long)]
+    no_heal: bool,
+    /// Seconds between self-healing's checks (tests only).
+    #[arg(long, default_value_t = 60, hide = true)]
+    heal_every: u64,
+    /// Free space, in MiB, below which the disk counts as a fault (tests only).
+    #[arg(long, hide = true)]
+    heal_min_free_mib: Option<u64>,
     /// Seconds between update checks (tests only).
     #[arg(long, default_value_t = update::EVERY.as_secs(), hide = true)]
     update_every: u64,
@@ -198,6 +207,9 @@ impl RunArgs {
         }
         if self.no_updates {
             a.push("--no-updates".into());
+        }
+        if self.no_heal {
+            a.push("--no-heal".into());
         }
         if self.ignore_metered {
             a.push("--ignore-metered".into());
@@ -427,6 +439,32 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .map(|p| std::fs::read(p).with_context(|| format!("reading {}", p.display())))
         .transpose()?;
     let state = state_dir()?;
+    std::fs::create_dir_all(&state).with_context(|| format!("creating {}", state.display()))?;
+    // A new version that keeps failing to start goes back to the one before (spec 0034).
+    let version = env!("CARGO_PKG_VERSION");
+    let (boots, boot) = heal::boots(&state, version);
+    let ledger = Arc::new(heal::Ledger::open(&state));
+    let installed = service::installed_binary(&state).canonicalize().ok();
+    let me = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok());
+    if !args.no_heal
+        && me.is_some()
+        && me == installed
+        && heal::should_roll_back(&boots, version)
+        && let Some(exe) = &me
+    {
+        match heal::roll_back(&state, exe, version) {
+            Ok(()) => {
+                tracing::warn!(%version, "this version failed to start {} times; back to the previous one", heal::FAILED_STARTS);
+                ledger.add(heal::rollback_incident(version));
+                std::process::exit(update::EXIT_UPDATED);
+            }
+            Err(e) => tracing::warn!("cannot roll back: {e}"),
+        }
+    }
+    tokio::spawn(heal::keep_alive_noted(state.clone(), boot));
+    let signals = Arc::new(heal::Signals::default());
     let identity = Identity::load_or_create(&state)
         .with_context(|| format!("keeping state in {}", state.display()))?;
     let id = identity.id();
@@ -434,6 +472,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let (gpu_name, gpu_templates) = gpu.as_ref().map_or((None, vec![]), |g| {
         (Some(g.info.name.clone()), g.templates())
     });
+    let gpu_for_heal = gpu_name.clone();
     let engine = Arc::new(Agent::new(gpu));
     // The Python sandbox loads in the background; once it is ready the connection
     // starts again, to say so in `hello`.
@@ -446,8 +485,14 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             engine.python.clone(),
         );
         let notify = python_ready.clone();
+        let signals = signals.clone();
         tokio::spawn(async move {
-            agent::python::prepare(state, url, ca, ready.clone()).await;
+            if let Err(e) = agent::python::prepare(state, url, ca, ready.clone()).await {
+                *signals
+                    .python_error
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(e);
+            }
             if ready.get().is_some() {
                 // Only a running connection restarts; the next one says it anyway.
                 notify.notify_waiters();
@@ -533,7 +578,8 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             progress.clone(),
             &state,
         )
-        .with_activity(activity.clone()),
+        .with_activity(activity.clone())
+        .with_heal(ledger.clone()),
     );
     tokio::spawn(keep_activity(activity, progress.clone()));
     if args.status_port != 0 {
@@ -577,7 +623,9 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         ));
         tracing::info!("idle telemetry on: hourly counts go to the network");
     }
-    opts.progress = Some(progress);
+    let desk = Arc::new(worker_core::heal::HealDesk::default());
+    opts.heal = (!args.no_heal).then(|| desk.clone());
+    opts.progress = Some(progress.clone());
     let updated = Arc::new(tokio::sync::Notify::new());
     match update::key() {
         _ if args.no_updates => tracing::info!("updates off (--no-updates)"),
@@ -597,6 +645,25 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let (hold_tx, hold_rx) = watch::channel(true);
     opts.stop = Some(hold_rx.clone());
     tokio::spawn(watch_rules(rules, status.clone(), hold_tx));
+    if args.no_heal {
+        tracing::info!("self-healing off (--no-heal)");
+    } else {
+        let mut healer = heal::Healer::new(
+            engine.clone(),
+            state.clone(),
+            signals.clone(),
+            progress.clone(),
+            Some(desk),
+            ledger,
+            hold_rx.clone(),
+            (!args.no_python).then(|| (args.url.clone(), opts.ca_pem.clone())),
+            gpu_for_heal,
+        );
+        if let Some(mib) = args.heal_min_free_mib {
+            healer.min_free = mib << 20;
+        }
+        tokio::spawn(healer.run(Duration::from_secs(args.heal_every.max(1))));
+    }
     tracing::info!(url = %args.url, %id, threads = parallel, power = args.power, "starting");
 
     let mut wait = FIRST_WAIT;
@@ -627,7 +694,27 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         if *hold_rx.borrow() {
             // Left because of a rule; it comes back as soon as the rule allows.
             wait = FIRST_WAIT;
+            *signals
+                .offline_since
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
             continue;
+        }
+        {
+            // For self-healing: offline since this connection ended, unless it was
+            // already offline before it (a connection that never came up).
+            let mut since = signals
+                .offline_since
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if since.is_none() || started.elapsed() >= LONGEST_WAIT {
+                *since = Some(Instant::now());
+            }
+            *signals
+                .connection_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) =
+                ended.as_ref().err().map(|e| format!("{e:#}"));
         }
         match ended {
             Ok(stats) => tracing::info!(
@@ -643,6 +730,11 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tracing::info!("reconnecting in {} s", wait.as_secs());
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
+            () = signals.reconnect.notified() => {
+                tracing::info!("reconnecting now (self-healing)");
+                wait = FIRST_WAIT;
+                continue;
+            }
             () = stop_signal() => return Ok(()),
             () = updated.notified() => restart_updated(&engine),
         }
@@ -672,6 +764,11 @@ async fn keep_updated(
     tokio::time::sleep(first).await;
     loop {
         match updater.check(current).await {
+            Ok(update::Found::Available { version, .. })
+                if heal::skipped_version(&state).as_deref() == Some(version.as_str()) =>
+            {
+                tracing::debug!(%version, "not taking a version that failed to start here");
+            }
             Ok(update::Found::Available { version, files }) if ours => {
                 tracing::info!(%version, "a signed update is out; installing it");
                 let dir = installed

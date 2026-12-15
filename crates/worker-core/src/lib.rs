@@ -6,6 +6,7 @@
 //! What computes a unit is an [`Engine`]: the loop hands it each unit with its inputs and
 //! sends back whatever it answers.
 
+pub mod heal;
 pub mod network;
 
 use anyhow::{Context, bail};
@@ -271,6 +272,8 @@ pub struct Options {
     pub telemetry_every: Duration,
     /// Prove this device's identity with this key (spec 0023, L4).
     pub device_key: Option<Arc<DeviceKey>>,
+    /// Self-healing's messages to send and answers to deliver (spec 0034).
+    pub heal: Option<Arc<heal::HealDesk>>,
 }
 
 impl Options {
@@ -301,6 +304,7 @@ impl Options {
             telemetry: None,
             telemetry_every: TELEMETRY_EVERY,
             device_key: None,
+            heal: None,
         }
     }
 }
@@ -655,6 +659,7 @@ enum Event {
     Computed(Computed),
     Rested,
     Partial(Uuid, Value),
+    Heal(WorkerMessage),
     Frame(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
 }
 
@@ -890,6 +895,18 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     // Pieces of answers being written (spec 0033), once `welcome` says they are wanted.
     let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel::<(Uuid, Value)>();
     let mut partials_wanted = false;
+    // Self-healing's outgoing messages, once `welcome` says the coordinator takes them.
+    let mut heal_rx = opts.heal.as_ref().and_then(|d| d.rx.try_lock().ok());
+    let mut heal_open = false;
+    struct Closing<'a>(Option<&'a heal::HealDesk>);
+    impl Drop for Closing<'_> {
+        fn drop(&mut self) {
+            if let Some(d) = self.0 {
+                d.opened(false);
+            }
+        }
+    }
+    let _closing = Closing(opts.heal.as_deref());
     let mut slots: JoinSet<Computed> = JoinSet::new();
     let mut resting: JoinSet<()> = JoinSet::new();
     let parallel = opts.parallel.max(1) as usize;
@@ -944,6 +961,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             },
             Some(_) = resting.join_next(), if !resting.is_empty() => Event::Rested,
             Some((lease_id, delta)) = partial_rx.recv() => Event::Partial(lease_id, delta),
+            Some(msg) = async { heal_rx.as_mut()?.recv().await }, if heal_open => Event::Heal(msg),
             frame = ws.next() => Event::Frame(frame),
         };
         let frame = match event {
@@ -959,6 +977,13 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                     )
                     .await?;
                 }
+                continue;
+            }
+            Event::Heal(msg) => {
+                if let Some(d) = &opts.heal {
+                    d.sent(&msg);
+                }
+                send(&mut ws, &mut stats, msg).await?;
                 continue;
             }
             Event::Telemetry => {
@@ -1036,9 +1061,14 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 heartbeat_interval_ms,
                 max_leases,
                 partials,
+                heal,
                 ..
             } => {
                 partials_wanted = partials;
+                heal_open = heal && heal_rx.is_some();
+                if let Some(d) = &opts.heal {
+                    d.opened(heal_open);
+                }
                 let allowed = max_leases.unwrap_or(MAX_LEASES_PER_WORKER);
                 for _ in first..opts.in_flight.min(allowed) {
                     if draining {
@@ -1142,6 +1172,18 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
                 if removed {
                     break;
+                }
+            }
+            CoordinatorMessage::Advice {
+                request_id,
+                advice,
+                error,
+            } => {
+                if let Some(d) = &opts.heal {
+                    d.answered(
+                        request_id,
+                        advice.ok_or_else(|| error.unwrap_or_else(|| "no advice".into())),
+                    );
                 }
             }
             CoordinatorMessage::TelemetryStored { through } => {

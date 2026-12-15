@@ -22,7 +22,45 @@ function describe(s) {
 	return ['on', s.computing > 0 ? 'Изчислява' : 'Включен, чака работа'];
 }
 
+const CHECKS = { gpu: 'Видеокартата', model: 'Езиковият модел', python: 'Средата за Python', disk: 'Дискът', connection: 'Връзката', update: 'Новата версия' };
+const ACTIONS = { gpu_off: 'изчислява на процесора', model_restart: 'зарежда модела отново', model_less_memory: 'дава на модела по-малко памет', python_refetch: 'изтегля Python отново', free_space: 'освобождава място', reconnect: 'свързва се отново', roll_back: 'връща предишната версия', none: 'само обяснение' };
+
+async function refreshHeal() {
+	let list;
+	try {
+		list = await (await fetch('/heal')).json();
+	} catch {
+		return;
+	}
+	const ul = $('heal');
+	ul.replaceChildren();
+	if (list.length === 0) {
+		const li = document.createElement('li');
+		li.textContent = 'Не са открити проблеми.';
+		ul.append(li);
+		return;
+	}
+	for (const i of list.slice(0, 10)) {
+		const li = document.createElement('li');
+		const when = new Date(i.at).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+		const what = document.createElement('div');
+		what.textContent = `${when} · ${CHECKS[i.check] ?? i.check}: ${i.actions.map((a) => ACTIONS[a] ?? a).join(', ') || 'без действие'} · ${i.healed ? 'поправено' : 'не е поправено'}`;
+		li.append(what);
+		if (i.explanation) {
+			const e = document.createElement('div');
+			e.textContent = i.explanation;
+			li.append(e);
+		}
+		const d = document.createElement('div');
+		d.className = 'detail';
+		d.textContent = i.symptom;
+		li.append(d);
+		ul.append(li);
+	}
+}
+
 async function refresh() {
+	refreshHeal();
 	let s;
 	try {
 		s = await (await fetch('/status')).json();

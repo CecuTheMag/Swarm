@@ -10,7 +10,7 @@ use protocol::templates::pytest::Outcome;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,8 +32,12 @@ pub struct Writer {
     program: PathBuf,
     extra: Vec<String>,
     log: PathBuf,
-    /// Tokens of context per slot.
-    context: i64,
+    /// Tokens of context per slot; self-healing may lower it (spec 0034).
+    context: AtomicI64,
+    /// No layers on the GPU: self-healing's last resort for a model that does not fit.
+    cpu_only: AtomicBool,
+    /// Why llama-server last failed to start, until it starts again (spec 0034).
+    last_error: Mutex<Option<String>>,
     server: Arc<Mutex<Option<Server>>>,
     busy: Arc<AtomicUsize>,
     last_used: Arc<Mutex<Instant>>,
@@ -61,7 +65,9 @@ impl Writer {
             program,
             extra,
             log,
-            context: CONTEXT_PER_SLOT,
+            context: AtomicI64::new(CONTEXT_PER_SLOT),
+            cpu_only: AtomicBool::new(false),
+            last_error: Mutex::new(None),
             server: Arc::default(),
             busy: Arc::default(),
             last_used: Arc::new(Mutex::new(Instant::now())),
@@ -92,9 +98,50 @@ impl Writer {
     }
 
     /// Each slot's context in tokens (agent harnesses want 64k: spec 0027).
-    pub fn with_context(mut self, tokens: i64) -> Self {
-        self.context = tokens;
+    pub fn with_context(self, tokens: i64) -> Self {
+        self.context.store(tokens, Ordering::SeqCst);
         self
+    }
+
+    /// Why llama-server last failed to start, if it has not started since.
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// llama-server's log.
+    pub fn log(&self) -> &std::path::Path {
+        &self.log
+    }
+
+    /// Each slot's context now, in tokens.
+    pub fn context(&self) -> i64 {
+        self.context.load(Ordering::SeqCst)
+    }
+
+    /// Self-healing's `model_less_memory` (spec 0034): half the context, down to 2048
+    /// tokens a slot; below that, no layers on the GPU. The next start uses it. Says what
+    /// changed, or None when there is nothing left to lower.
+    pub fn less_memory(&self) -> Option<String> {
+        self.shutdown();
+        let now = self.context();
+        if now > 2048 {
+            let half = (now / 2).max(2048);
+            self.context.store(half, Ordering::SeqCst);
+            return Some(format!("context {now} → {half} tokens a slot"));
+        }
+        if !self.cpu_only.swap(true, Ordering::SeqCst) {
+            return Some("no layers on the GPU".into());
+        }
+        None
+    }
+
+    /// Self-healing's `model_restart`: stops llama-server; the next request starts it.
+    pub fn restart(&self) {
+        self.shutdown();
+        *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// One chat request of an agent harness (spec 0027), sent to llama-server as it came;
@@ -189,8 +236,19 @@ impl Writer {
         self.port().map(|_| ())
     }
 
-    /// The port of a running llama-server, started if need be.
+    /// The port of a running llama-server, started if need be; a failure to start is
+    /// kept for self-healing.
     fn port(&self) -> anyhow::Result<u16> {
+        let started = self.start_server();
+        let mut last = self.last_error.lock().unwrap_or_else(|e| e.into_inner());
+        match &started {
+            Ok(_) => *last = None,
+            Err(e) => *last = Some(format!("{e:#}")),
+        }
+        started
+    }
+
+    fn start_server(&self) -> anyhow::Result<u16> {
         let mut s = self.server.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(server) = s.as_mut() {
             match server.child.try_wait()? {
@@ -213,8 +271,16 @@ impl Writer {
             .arg(&self.model.path)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["-np", &slots.to_string()])
-            .args(["-c", &(slots * self.context).to_string()])
-            .args(["-ngl", "99", "--jinja"])
+            .args(["-c", &(slots * self.context()).to_string()])
+            .args([
+                "-ngl",
+                if self.cpu_only.load(Ordering::SeqCst) {
+                    "0"
+                } else {
+                    "99"
+                },
+                "--jinja",
+            ])
             .args(&self.extra)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)

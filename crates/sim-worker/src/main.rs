@@ -2,6 +2,7 @@
 
 use anyhow::Context;
 use clap::Parser;
+use protocol::heal::Check;
 use serde_json::json;
 use sim_worker::{Cheat, Options, Stats, percentile, run};
 use std::{
@@ -88,6 +89,79 @@ struct Args {
     /// certificate from `coordinator tls-init` (spec 0023).
     #[arg(long)]
     ca: Option<std::path::PathBuf>,
+    /// Self-healing (spec 0034), for demonstrations and tests: once connected, each worker
+    /// reports a fault of this check (gpu, model, python, disk, connection) healed by the
+    /// agent's fixed rule.
+    #[arg(long, value_parser = ["gpu", "model", "python", "disk", "connection"])]
+    fault: Option<String>,
+    /// With --fault: first ask the network's models about it, as an agent does when no
+    /// rule recognises a fault, and report their advice.
+    #[arg(long, requires = "fault")]
+    fault_ask: bool,
+}
+
+/// One simulated fault: reported once the coordinator takes self-healing's messages.
+async fn simulate_fault(
+    desk: std::sync::Arc<worker_core::heal::HealDesk>,
+    check: Check,
+    ask: bool,
+) {
+    use protocol::heal::{Action, By, Incident, Report};
+    for _ in 0..600 {
+        if desk.is_open() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let symptom = match check {
+        Check::Gpu => "3 GPU failures in 10 minutes: wgpu: Device lost".to_owned(),
+        Check::Model => "llama-server ended (exit status: 1) while loading the model".into(),
+        Check::Python => "SHA-256 of the runtime is not the pinned one".into(),
+        Check::Disk => "640 MiB free where the agent keeps its state".into(),
+        _ => "no connection for 3 minutes: connection refused".into(),
+    };
+    let started = Instant::now();
+    let mut incident = Incident {
+        id: uuid::Uuid::new_v4(),
+        at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64),
+        check,
+        symptom: symptom.clone(),
+        actions: vec![check.allowed()[0]],
+        by: By::Rule,
+        cause: None,
+        explanation: None,
+        healed: true,
+        seconds: 0,
+    };
+    if ask {
+        let report = Report {
+            check,
+            symptom,
+            tried: vec![],
+            log: String::new(),
+            os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+            version: env!("CARGO_PKG_VERSION").into(),
+            gpu: None,
+        };
+        match desk.diagnose(report, Duration::from_secs(150)).await {
+            Ok(a) => {
+                incident.by = By::Peer;
+                incident.actions = vec![a.action];
+                incident.cause = Some(a.cause);
+                incident.explanation = Some(a.explanation);
+                incident.healed = a.action != Action::None;
+            }
+            Err(e) => {
+                tracing::warn!("no advice: {e}");
+                incident.healed = false;
+            }
+        }
+    }
+    incident.seconds = started.elapsed().as_secs() as u32 + 2;
+    tracing::info!(check = check.as_str(), by = ?incident.by, "simulated fault reported");
+    desk.record(incident);
 }
 
 #[tokio::main]
@@ -162,7 +236,13 @@ async fn main() -> anyhow::Result<()> {
             .as_deref()
             .map(|dir| sim_worker::load_python(dir).map(std::sync::Arc::new))
             .transpose()?,
+        heal: None,
     };
+    let fault = args
+        .fault
+        .as_deref()
+        .and_then(|f| Check::ALL.into_iter().find(|c| c.as_str() == f));
+    let fault_ask = args.fault_ask;
     let handles: Vec<_> = (0..args.workers)
         .map(|i| {
             let mut opts = opts.clone();
@@ -173,6 +253,11 @@ async fn main() -> anyhow::Result<()> {
                 if keyed {
                     opts.device_key =
                         Some(std::sync::Arc::new(worker_core::DeviceKey::generate()?.0));
+                }
+                if let Some(check) = fault {
+                    let desk = std::sync::Arc::new(worker_core::heal::HealDesk::default());
+                    opts.heal = Some(desk.clone());
+                    tokio::spawn(simulate_fault(desk, check, fault_ask));
                 }
                 run(opts).await
             })

@@ -26,7 +26,12 @@ pub type Ready = Arc<OnceLock<Arc<sandbox::Python>>>;
 /// Fetches the runtime if this computer does not have it (from the coordinator of
 /// `ws_url`, else from its pinned release), then loads it. The coordinator serves it at
 /// `/runtimes/<zip>`.
-pub async fn prepare(state: PathBuf, ws_url: String, ca_pem: Option<Vec<u8>>, ready: Ready) {
+pub async fn prepare(
+    state: PathBuf,
+    ws_url: String,
+    ca_pem: Option<Vec<u8>>,
+    ready: Ready,
+) -> Result<(), String> {
     let result = async {
         let target = dir(&state);
         if !target.join("python.wasm").is_file() {
@@ -43,9 +48,27 @@ pub async fn prepare(state: PathBuf, ws_url: String, ca_pem: Option<Vec<u8>>, re
     }
     .await;
     match result {
-        Ok(()) => tracing::info!("the Python sandbox is ready (spec 0025)"),
-        Err(e) => tracing::warn!("no Python sandbox on this computer: {e:#}"),
+        Ok(()) => {
+            tracing::info!("the Python sandbox is ready (spec 0025)");
+            Ok(())
+        }
+        Err(e) => {
+            tracing::warn!("no Python sandbox on this computer: {e:#}");
+            Err(format!("{e:#}"))
+        }
     }
+}
+
+/// Self-healing's `python_refetch` (spec 0034): removes the runtime and its compiled
+/// code, so that [`prepare`] fetches them again.
+pub fn remove(state: &Path) -> std::io::Result<()> {
+    for d in [dir(state), state.join("runtimes").join("compiled")] {
+        match std::fs::remove_dir_all(&d) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 async fn download(ws_url: &str, ca_pem: Option<&[u8]>) -> anyhow::Result<Vec<u8>> {

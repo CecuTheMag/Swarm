@@ -415,3 +415,59 @@ pub struct TelemetryReport {
     pub devices: Vec<DeviceTelemetry>,
     pub total: TelemetryTotals,
 }
+
+/// One incident of a network's device (spec 0034).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct DeviceIncident {
+    pub device_id: Uuid,
+    pub device_name: String,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub incident: crate::heal::Incident,
+}
+
+/// The same kind of fault on several devices within an hour (spec 0034).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct HealthPattern {
+    pub check: crate::heal::Check,
+    /// The symptom of the latest incident of the pattern.
+    pub symptom: String,
+    pub devices: Vec<String>,
+    /// Of those devices, how many healed.
+    pub healed: u32,
+    /// The pattern's first and latest incident, Unix milliseconds.
+    #[ts(type = "number")]
+    pub first_at: i64,
+    #[ts(type = "number")]
+    pub last_at: i64,
+}
+
+/// A network's health over the last day (spec 0034).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct HealthReport {
+    /// Newest first.
+    pub incidents: Vec<DeviceIncident>,
+    pub patterns: Vec<HealthPattern>,
+    pub healed: u32,
+    /// Healed by a fixed rule, the device's own model, another device's model.
+    pub by_rule: u32,
+    pub by_local: u32,
+    pub by_peer: u32,
+}
+
+/// A model's summary of a network's health (spec 0034).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct HealthSummary {
+    /// In Bulgarian.
+    pub text: String,
+    /// The model that wrote it.
+    pub model: String,
+}

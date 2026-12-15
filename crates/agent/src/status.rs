@@ -104,6 +104,8 @@ pub struct Status {
     pub update: Mutex<Option<String>>,
     /// What this computer did, hour by hour.
     pub activity: Option<Arc<Activity>>,
+    /// The faults self-healing found and what it did (spec 0034).
+    pub heal: Option<Arc<crate::heal::Ledger>>,
 }
 
 impl Status {
@@ -125,11 +127,17 @@ impl Status {
             power_file,
             update: Mutex::new(None),
             activity: None,
+            heal: None,
         }
     }
 
     pub fn with_activity(mut self, activity: Arc<Activity>) -> Self {
         self.activity = Some(activity);
+        self
+    }
+
+    pub fn with_heal(mut self, ledger: Arc<crate::heal::Ledger>) -> Self {
+        self.heal = Some(ledger);
         self
     }
 
@@ -223,6 +231,7 @@ pub fn router(status: Arc<Status>, port: u16) -> Router {
         .route("/app.js", get(script))
         .route("/status", get(snapshot))
         .route("/activity", get(activity))
+        .route("/heal", get(heal))
         .route("/pause", post(pause))
         .route("/resume", post(resume))
         .route("/power", post(set_power))
@@ -292,6 +301,14 @@ async fn activity(State(app): State<App>) -> Response {
     match &app.status.activity {
         Some(a) => Json(a.report()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// This computer's incidents, newest first (spec 0034).
+async fn heal(State(app): State<App>) -> Response {
+    match &app.status.heal {
+        Some(l) => Json(l.recent()).into_response(),
+        None => Json(Vec::<protocol::heal::Incident>::new()).into_response(),
     }
 }
 

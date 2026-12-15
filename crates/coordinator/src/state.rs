@@ -238,6 +238,8 @@ pub struct State {
     pub chat_placement: tokio::sync::Mutex<()>,
     /// Streamed chat requests waiting for their unit's pieces (spec 0033), by job.
     partials: Mutex<HashMap<Uuid, tokio::sync::mpsc::UnboundedSender<serde_json::Value>>>,
+    /// Diagnoses devices asked for recently (spec 0034).
+    pub heal_asks: crate::heal::Asks,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -258,11 +260,13 @@ pub enum Disruption {
 }
 
 /// Something a worker's session must act on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SessionCommand {
     Disrupt(Disruption),
     /// Its network's rules or its device changed: reload them and tell the device.
     Refresh,
+    /// Send this to the device (spec 0034: advice that took a while).
+    Send(Box<protocol::CoordinatorMessage>),
 }
 
 /// How often dashboards hear about decided units.
@@ -315,6 +319,7 @@ impl State {
             sign_ins: Arc::new(tokio::sync::Semaphore::new(crate::auth::SIGN_IN_CHECKS)),
             chat_speed: Mutex::default(),
             partials: Mutex::default(),
+            heal_asks: crate::heal::Asks::default(),
             chat_placement: tokio::sync::Mutex::new(()),
         })
     }
@@ -324,6 +329,12 @@ impl State {
         let (tx, rx) = mpsc::unbounded_channel();
         self.commands.lock().unwrap().insert(worker_id, tx);
         rx
+    }
+
+    /// Gives `command` to the session of `worker_id`, if it is still connected here.
+    pub fn command(&self, worker_id: Uuid, command: SessionCommand) -> bool {
+        let tx = self.commands.lock().unwrap().get(&worker_id).cloned();
+        tx.is_some_and(|tx| tx.send(command).is_ok())
     }
 
     /// Disrupts a connected worker of `network_id`; false if no such worker is
@@ -858,7 +869,11 @@ mod tests {
         state.unit_decided(network, job, worker, 1, 10);
         state.flush_progress();
         let rates = state.rates.lock().unwrap();
-        assert_eq!(rates[&network].len(), 1, "the old entries are gone, the new one stays");
+        assert_eq!(
+            rates[&network].len(),
+            1,
+            "the old entries are gone, the new one stays"
+        );
     }
 
     #[tokio::test]

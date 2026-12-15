@@ -2022,3 +2022,145 @@ async fn a_streamed_answer_arrives_in_pieces_before_the_result(db: PgPool) {
     assert_eq!(error.as_deref(), Some(coordinator::db::CANCELLED));
     running.abort();
 }
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn devices_diagnose_each_other_and_the_network_sees_its_health(db: PgPool) {
+    use protocol::{
+        api::{HealthReport, HealthSummary},
+        heal::{Action, By, Check, Incident, Report},
+        templates::code,
+    };
+    use worker_core::heal::HealDesk;
+    let addr = serve(db, config()).await;
+    let admin = Browser::admin(&addr).await;
+    let network = admin.create_network("Lab 4").await;
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+    let health = || async {
+        let text = admin
+            .get(&format!("/api/networks/{}/health", network.id))
+            .await
+            .text()
+            .await
+            .unwrap();
+        serde_json::from_str::<HealthReport>(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+    };
+    // Nothing yet, and the summary says so without asking a model.
+    assert!(health().await.incidents.is_empty());
+    let empty: HealthSummary = admin
+        .post(
+            &format!("/api/networks/{}/health/summary", network.id),
+            json!({}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(empty.model.is_empty() && !empty.text.is_empty());
+
+    // Three devices with a broken GPU, none with a model.
+    let desks: Vec<std::sync::Arc<HealDesk>> = (0..3).map(|_| Default::default()).collect();
+    let mut running = Vec::new();
+    for desk in &desks {
+        let mut d = sim(&addr, Some(&network.join_code));
+        d.exit_when_idle = false;
+        d.heal = Some(desk.clone());
+        running.push(tokio::spawn(sim_worker::run(d)));
+    }
+    for _ in 0..100 {
+        if desks.iter().all(|d| d.is_open()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(desks.iter().all(|d| d.is_open()), "welcome says heal");
+    let report = Report {
+        check: Check::Gpu,
+        symptom: "3 GPU failures in 10 minutes".into(),
+        tried: vec![],
+        log: "wgpu: device lost; key swk_live_abcdef in /home/ivan/x".into(),
+        os: "linux x86_64".into(),
+        version: "0.1.2".into(),
+        gpu: Some("Radeon".into()),
+    };
+    // No device of the network has a model: the answer says so.
+    let none = desks[0]
+        .diagnose(report.clone(), Duration::from_secs(30))
+        .await
+        .unwrap_err();
+    assert!(none.contains("no other device"), "{none}");
+
+    // A device with a model joins; the first device asks again (the one ask in flight
+    // ended), and gets advice it may act on.
+    let mut helper = sim(&addr, Some(&network.join_code));
+    helper.exit_when_idle = false;
+    helper.writer = Some((
+        model.clone(),
+        sim_worker::Writer(std::sync::Arc::new(|_| code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        })),
+    ));
+    running.push(tokio::spawn(sim_worker::run(helper)));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let advice = desks[0]
+        .diagnose(report.clone(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert_eq!(advice.action, Action::GpuOff);
+    assert!(advice.explanation.contains("Устройството"));
+
+    // Each records what it did; the network sees a pattern of three.
+    for (i, desk) in desks.iter().enumerate() {
+        desk.record(Incident {
+            id: uuid::Uuid::new_v4(),
+            at: time::OffsetDateTime::now_utc().unix_timestamp() * 1000 - i as i64 * 60_000,
+            check: Check::Gpu,
+            symptom: format!("{} GPU failures in 10 minutes", 3 + i),
+            actions: vec![Action::GpuOff],
+            by: if i == 0 { By::Peer } else { By::Rule },
+            cause: (i == 0).then(|| advice.cause.clone()),
+            explanation: (i == 0).then(|| advice.explanation.clone()),
+            healed: i < 2,
+            seconds: 4,
+        });
+    }
+    let mut report_seen = health().await;
+    for _ in 0..100 {
+        if report_seen.incidents.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        report_seen = health().await;
+    }
+    assert_eq!(report_seen.incidents.len(), 3);
+    assert_eq!(
+        (report_seen.healed, report_seen.by_rule, report_seen.by_peer),
+        (2, 1, 1)
+    );
+    assert_eq!(report_seen.patterns.len(), 1);
+    assert_eq!(report_seen.patterns[0].devices.len(), 3);
+    assert_eq!(report_seen.patterns[0].healed, 2);
+
+    // A model of the network sums up the day.
+    let summary: HealthSummary = admin
+        .post(
+            &format!("/api/networks/{}/health/summary", network.id),
+            json!({}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(summary.model, model);
+    assert!(summary.text.starts_with("echo: "), "{}", summary.text);
+    for r in running {
+        r.abort();
+    }
+}

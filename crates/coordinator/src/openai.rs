@@ -676,6 +676,70 @@ fn as_events(answer: &Value, sent: &Streamed) -> String {
     format!("data: {chunk}\n\ndata: [DONE]\n\n")
 }
 
+/// A chat request of Рояк's own (spec 0034: diagnosing a device's fault, summarising a
+/// network's health), answered by a device of `network` with one of the catalog's models:
+/// the first model some connected device holds, preferring devices other than `avoid`.
+/// The answer as llama-server gives it, or why there is none within `wait`.
+pub(crate) async fn ask(
+    state: &AppState,
+    network: Uuid,
+    avoid: Option<Uuid>,
+    request: impl Fn(&str) -> Value,
+    wait: Duration,
+) -> Result<(Value, String), String> {
+    crate::flags::require(&state.db, crate::flags::AI_JOBS, "language-model jobs")
+        .await
+        .map_err(|_| "language-model jobs are turned off".to_owned())?;
+    let mut chosen = None;
+    for model in templates::chat::models() {
+        let needs = protocol::templates::code::needs(model);
+        let devices = state.connected_devices_with(network, &needs);
+        let others: Vec<Uuid> = devices
+            .iter()
+            .map(|(_, d)| *d)
+            .filter(|d| Some(*d) != avoid)
+            .collect();
+        if let Some(device) = others.first() {
+            chosen = Some((model, needs, *device));
+            break;
+        }
+    }
+    let Some((model, needs, device)) = chosen else {
+        return Err("no other device of the network has a language model now".into());
+    };
+    let request = request(model);
+    let template = templates::get(chat::ID).expect("the chat template is registered");
+    let units = template.template.split(&request)?;
+    let mut new = db::NewJob::new(network, template, &units[0], units.clone(), 1);
+    new.prefer = Some((device, PREFER_FOR.as_secs_f64()));
+    let job = db::create_job(&state.db, new)
+        .await
+        .map_err(|_| "the request could not be queued".to_owned())?;
+    state.publish(network, DashboardEvent::JobUpdated { job: job.clone() });
+    let mut pending = Pending {
+        state: state.clone(),
+        job_id: job.id,
+        armed: true,
+    };
+    let mut waiter = Waiter::new(state.clone(), network, needs, job.id);
+    let started = Instant::now();
+    let answer = loop {
+        if started.elapsed() > wait {
+            return Err(format!("no answer in {} s", wait.as_secs()));
+        }
+        match waiter.poll().await {
+            Some(Ok(answer)) => break answer,
+            Some(Err((_, message))) => return Err(message),
+            None => tokio::time::sleep(POLL).await,
+        }
+    };
+    pending.armed = false;
+    if let Some(e) = answer.get("error") {
+        return Err(format!("the model refused: {e}"));
+    }
+    Ok((answer, model.to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

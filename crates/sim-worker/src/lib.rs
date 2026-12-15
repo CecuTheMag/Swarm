@@ -70,6 +70,8 @@ pub struct Options {
     /// Writes `code` units for this model, as a device holding it would, without one
     /// (spec 0025): for tests of the coordinator.
     pub writer: Option<(String, Writer)>,
+    /// Self-healing's messages (spec 0034): reports to diagnose and incidents to send.
+    pub heal: Option<Arc<worker_core::heal::HealDesk>>,
 }
 
 /// What a simulated device answers for a write unit.
@@ -105,6 +107,7 @@ impl Default for Options {
             #[cfg(feature = "sandbox")]
             python: None,
             writer: None,
+            heal: None,
         }
     }
 }
@@ -297,6 +300,25 @@ pub fn chat_answer(request: &serde_json::Value) -> serde_json::Value {
             "message": format!("reasoning_effort \"{effort}\" is not supported by the chat template, supported levels: low, high, xhigh")}});
     }
     let messages = request["messages"].as_array();
+    // Asked to diagnose a fault (spec 0034): the first action the instructions allow, as
+    // a model that follows them would.
+    if let Some(system) = messages
+        .and_then(|m| m.first())
+        .and_then(|m| m["content"].as_str())
+        .filter(|s| s.starts_with("You diagnose faults"))
+    {
+        let action = system
+            .lines()
+            .find_map(|l| l.strip_prefix("- ")?.split(':').next())
+            .unwrap_or("none");
+        let content = json!({"cause": "a stand-in's guess", "action": action,
+            "explanation": "Устройството-заместител предлага първото позволено действие."})
+        .to_string();
+        return json!({"id": "chatcmpl-sim", "object": "chat.completion", "created": 0,
+            "model": request["model"], "choices": [{"index": 0, "message":
+            {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}});
+    }
     let last = messages
         .and_then(|m| m.last())
         .and_then(|m| m["content"].as_str())
@@ -363,6 +385,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     core.delay = opts.delay;
     core.community = opts.community;
     core.ca_pem = opts.ca_pem;
+    core.heal = opts.heal;
     worker_core::run(core, engine).await
 }
 

@@ -6,6 +6,7 @@
 //! because JSON carries them as plain numbers (all values stay below 2^53).
 
 pub mod api;
+pub mod heal;
 pub mod templates;
 
 use serde::{Deserialize, Serialize};
@@ -221,6 +222,18 @@ pub enum WorkerMessage {
         lease_id: Uuid,
         delta: Value,
     },
+    /// A report about a fault the agent could not fix by itself (spec 0034), for a model
+    /// of the network to diagnose. Answered with `advice` of the same `request_id`. Sent
+    /// only to a coordinator whose `welcome` has `heal: true`.
+    Diagnose {
+        request_id: Uuid,
+        report: heal::Report,
+    },
+    /// A fault and what was done about it (spec 0034), for the network's health view.
+    /// Not answered. Sent only to a coordinator whose `welcome` has `heal: true`.
+    Incident {
+        incident: heal::Incident,
+    },
 }
 
 /// Coordinator → worker.
@@ -246,6 +259,11 @@ pub enum CoordinatorMessage {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[ts(as = "Option<bool>", optional)]
         partials: bool,
+        /// This coordinator takes `diagnose` and `incident` messages (spec 0034); absent
+        /// (an older one) means no.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        heal: bool,
     },
     Assign {
         lease_id: Uuid,
@@ -274,6 +292,17 @@ pub enum CoordinatorMessage {
     TelemetryStored {
         #[ts(type = "number")]
         through: i64,
+    },
+    /// The answer to `diagnose` (spec 0034): a model's advice, its action already checked
+    /// against the check's allowed list, or why there is none.
+    Advice {
+        request_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        advice: Option<heal::Advice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<String>,
     },
     /// Protocol violation; the coordinator closes the connection after sending it.
     Error {

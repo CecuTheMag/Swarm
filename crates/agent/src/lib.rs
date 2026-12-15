@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod gpu;
+pub mod heal;
 pub mod model;
 pub mod probe;
 pub mod python;
@@ -106,6 +107,8 @@ pub struct Agent {
     pub python: python::Ready,
     /// The owner's model for writing code (spec 0025), once its files are checked.
     pub writer: std::sync::OnceLock<std::sync::Arc<writer::Writer>>,
+    /// The GPU's recent failures, for self-healing (spec 0034).
+    pub gpu_faults: heal::GpuFaults,
 }
 
 impl Agent {
@@ -116,6 +119,7 @@ impl Agent {
             fuel: worker_core::DEFAULT_FUEL,
             python: python::Ready::default(),
             writer: std::sync::OnceLock::new(),
+            gpu_faults: heal::GpuFaults::default(),
         }
     }
 
@@ -209,10 +213,28 @@ impl Engine for Agent {
             };
         }
         if let Some(gpu) = &self.gpu
+            && !self.gpu_faults.is_off()
             && let Ok(gpu) = gpu.try_lock()
             && let Some(on_gpu) = on_gpu(&gpu, &unit)
         {
-            return on_gpu.into();
+            let on_gpu = if self.gpu_faults.chaos() {
+                Err(anyhow::anyhow!("chaos: this GPU unit was made to fail"))
+            } else {
+                on_gpu
+            };
+            match on_gpu {
+                Ok(output) => return Outcome::Done(output),
+                // Not the unit's fault but the card's (spec 0034): noted for the healer,
+                // and the unit is computed again on the CPU at once.
+                Err(e) if !unit.is_stopped() => {
+                    tracing::warn!(
+                        template = id,
+                        "the GPU failed a unit; computing it on the CPU: {e:#}"
+                    );
+                    self.gpu_faults.note(format!("{e:#}"));
+                }
+                Err(e) => return Outcome::failed(format!("{e:#}")),
+            }
         }
         match id {
             pi::ID | pt::ID => on_cpu_in_pieces(&unit).into(),
