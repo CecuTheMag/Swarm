@@ -1821,3 +1821,71 @@ async fn a_late_program_is_superseded_not_wrong(db: PgPool) {
     assert_eq!(verdict.as_deref(), Some("superseded"));
     assert_eq!(standing(&db, slow).await, (0, 0, false));
 }
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn finished_jobs_lose_their_copies_of_results_after_a_week_but_keep_the_results(db: PgPool) {
+    let (done_job, _) = pi_job(&db, 3, 10_000, 7).await;
+    let w = worker(&db).await;
+    while let Some(c) = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg())
+        .await
+        .unwrap()
+    {
+        let output = sim_worker::compute(&c.template.id, c.template.version, &c.params).unwrap();
+        db::complete_lease(&db, w, c.lease_id, &output, 1, &cfg())
+            .await
+            .unwrap();
+    }
+    // A job still running: one unit computed, the rest not.
+    let (running_job, _) = pi_job(&db, 2, 10_000, 8).await;
+    let c = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg())
+        .await
+        .unwrap()
+        .unwrap();
+    let output = sim_worker::compute(&c.template.id, c.template.version, &c.params).unwrap();
+    db::complete_lease(&db, w, c.lease_id, &output, 1, &cfg())
+        .await
+        .unwrap();
+    let copies = |job: Uuid| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM leases l JOIN units u ON u.id = l.unit_id
+                 WHERE u.job_id = $1 AND l.output IS NOT NULL",
+            )
+            .bind(job)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    let week = Duration::from_secs(7 * 86_400);
+    assert_eq!(
+        db::compact_finished(&db, week).await.unwrap(),
+        0,
+        "finished just now"
+    );
+    assert_eq!(copies(done_job).await, 3);
+
+    sqlx::query("UPDATE jobs SET finished_at = now() - interval '8 days' WHERE id = $1")
+        .bind(done_job)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(db::compact_finished(&db, week).await.unwrap(), 3);
+    assert_eq!(copies(done_job).await, 0);
+    assert_eq!(
+        copies(running_job).await,
+        1,
+        "a running job keeps its copies"
+    );
+    // The accepted results and the job's result stay.
+    let kept: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM units WHERE job_id = $1 AND output IS NOT NULL")
+            .bind(done_job)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(kept, 3);
+    let job = db::get_job(&db, done_job).await.unwrap().unwrap();
+    assert!(job.result.is_some());
+}

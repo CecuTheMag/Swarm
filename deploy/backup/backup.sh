@@ -44,6 +44,9 @@ dump() {
   find /backups -name 'swarm-*.dump*' -mtime +"$KEEP" -delete
 }
 
+# A dump cut off by a restart (a deploy, the server going down) is of no use.
+rm -f /backups/*.part
+
 # One at start, so a fresh deploy has a dump at once; then every night at HOUR (UTC).
 dump
 while true; do

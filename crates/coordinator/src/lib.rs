@@ -276,6 +276,26 @@ pub fn spawn_reaper(state: AppState) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// How long a finished job keeps each device's copy of its results ([`db::compact_finished`]).
+pub const KEEP_COPIES: std::time::Duration = std::time::Duration::from_secs(7 * 86_400);
+
+/// Clears the copies of results of jobs finished over a week ago, hourly: the render
+/// demos kept every device's copy of every tile (7 GB of a 10 GB database in December).
+pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match db::compact_finished(&state.db, KEEP_COPIES).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(cleared = n, "cleared finished jobs' copies of results"),
+                Err(e) => tracing::error!(error = %e, "clearing finished jobs' copies failed"),
+            }
+        }
+    })
+}
+
 /// Announces decided units to dashboards in batches (see [`State::flush_progress`]).
 pub fn spawn_progress(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {

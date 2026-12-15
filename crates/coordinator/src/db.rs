@@ -2007,3 +2007,30 @@ pub async fn heartbeat(
     }
     Ok(())
 }
+
+/// Each device's copy of a unit's result is needed only while the unit is decided; once
+/// its job has finished, only the accepted result in `units` is read (renders, the verify
+/// page). Clears the copies of jobs finished more than `older_than` ago, a few thousand
+/// leases at a time so no transaction grows large. Returns how many were cleared.
+pub async fn compact_finished(db: &PgPool, older_than: std::time::Duration) -> sqlx::Result<u64> {
+    let mut cleared = 0;
+    loop {
+        let n = sqlx::query(
+            "UPDATE leases SET output = NULL WHERE id IN (
+                 SELECT l.id FROM leases l
+                 JOIN units u ON u.id = l.unit_id
+                 JOIN jobs j ON j.id = u.job_id
+                 WHERE l.output IS NOT NULL AND j.status IN ('done', 'failed')
+                   AND j.finished_at < now() - make_interval(secs => $1)
+                 LIMIT 5000)",
+        )
+        .bind(older_than.as_secs_f64())
+        .execute(db)
+        .await?
+        .rows_affected();
+        cleared += n;
+        if n < 5000 {
+            return Ok(cleared);
+        }
+    }
+}

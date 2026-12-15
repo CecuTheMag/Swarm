@@ -117,6 +117,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let state = State::new(db, config);
     coordinator::spawn_reaper(state.clone());
+    coordinator::spawn_compactor(state.clone());
     coordinator::spawn_progress(state.clone());
     coordinator::spawn_device_counts(state.clone());
     let app = coordinator::router(state);
