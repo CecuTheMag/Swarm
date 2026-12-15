@@ -1136,3 +1136,31 @@ The list was the leak: with it trimmed, the coordinator stays flat. glibc's allo
 a pool of memory per busy thread and holds what it frees; two pools keep the coordinator
 7.4 MB (17 %) smaller, still flat, at the same work. Production now sets
 `MALLOC_ARENA_MAX=2` (`deploy/compose.server.yaml`).
+
+## Self-healing (spec 0034), 15 December 2026
+
+A real agent (MacBook Pro, Apple M1 Max, debug build) in a private network of the local
+coordinator, with a device holding a stand-in model (`sim-worker --model`, which answers
+the diagnosis prompt with the first allowed action), checks every 5 s:
+
+| Fault, made how | Found | Action, chosen by | Healed | Time |
+|---|---|---|---|---|
+| graphics card: 3 units made to fail (`SWARM_CHAOS_GPU_FAILS=3`) | at the next check | `gpu_off`, rule | yes; the 3 units were computed again on the processor at once | under 1 s |
+| Python runtime: `python.wasm` cut to its first 4 KB | 5 s after start | `python_refetch`, rule (deleted, fetched from the coordinator, hash checked, loaded) | yes | 11 s |
+| disk: the threshold set above the free space (`--heal-min-free-mib`) | 5 s after start | `free_space`, rule; not enough, so another device's model was asked | no, as it should be; the advice and its explanation recorded | under 1 s for the advice |
+
+The last run first lost its question: the agent reconnected at that moment (its Python
+sandbox had become ready) and the answer had nowhere to go. It now waits for the new
+connection and asks again.
+
+The coordinator's side is tested with PostgreSQL
+(`devices_diagnose_each_other_and_the_network_sees_its_health`): no device with a model
+gives an answer that says so; a device with a model answers another's report and the
+action comes back checked against the fault's list; three devices' incidents within an
+hour show as one pattern; the summary is written by a device's model. A simulated lab of
+eight devices with faults (`sim-worker --fault gpu|python|disk [--fault-ask]`) is shown in
+the console's **Здраве**.
+
+Not measured yet: the language model's own faults (too much context for the graphics
+memory) on King and the ThinkPad with the real model, and a real model's diagnosis.
+

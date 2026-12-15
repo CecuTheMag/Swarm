@@ -62,6 +62,7 @@ Useful options (`swarm-agent install --help` lists them all):
 | `--no-python` | | Do not check others' Python code (spec 0025). Otherwise the agent fetches CPython for WebAssembly once (16 MB) and runs tests in its sandbox: no files, network or real clock reach the code. On the public network only with community work allowed. |
 | `--no-tray` | | No tray icon. |
 | `--no-updates` | | Do not update itself. |
+| `--no-heal` | | Do not heal itself (spec 0034): no checks, no actions, no reports. |
 | `--ignore-metered` | | Compute on a metered connection too. |
 | `--ignore-screen` | | Compute while a program keeps the screen on too: for a computer kept awake on purpose (Caffeine, Amphetamine). |
 
@@ -88,6 +89,32 @@ otherwise. `http://127.0.0.1:7710/` on the computer itself shows the same and mo
 buttons. The pause lasts until **Resume**, across restarts; the power stays as set.
 `swarm-agent info` shows the cores, the memory, the graphics card and which kernels pass
 their checks there.
+
+## When something breaks
+
+The agent checks itself every minute (spec 0034) and repairs what it recognises, with a
+fixed list of actions that touch only its own files and processes:
+
+| Fault | What it does |
+|---|---|
+| the graphics card fails 3 units within 10 minutes | computes on the processor until the next start; each failed unit is recomputed on the processor at once |
+| the language model does not load for lack of memory | half the context, then no layers on the graphics card |
+| the language model stopped or does not start | starts it again |
+| the Python runtime is missing or damaged | deletes it and fetches it again, checked by its hash |
+| under 1 GiB free where it keeps its state | deletes its own large logs and leftover downloads |
+| no connection for 3 minutes while it may compute | connects again at once |
+| a new version ends within two minutes at 3 starts in a row | goes back to the version kept beside it and does not take that one again |
+
+After each action the same check runs again. When no rule recognises the fault, or the
+rule did not help, the agent writes a short report (secrets, e-mail addresses and the
+user's name removed) and asks a language model: its own, if it has one that works, else
+one on another computer of its network, through the coordinator. The model may only pick
+one of the actions above for that fault, or none and explain; it never writes commands.
+The status page, the app's **Компютърът** and the network's **Здраве** in the console
+show each fault, what was done, by whom, and whether it healed.
+
+`SWARM_CHAOS_GPU_FAILS=3` makes the first three units on the graphics card fail, to see it
+happen.
 
 ## Updates
 

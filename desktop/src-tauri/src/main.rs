@@ -68,6 +68,18 @@ async fn activity() -> Result<Value, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// The faults self-healing found and what it did (`GET /heal`, spec 0034); none from an
+/// agent too old to heal itself.
+#[tauri::command]
+async fn heal() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| match get_json("/heal") {
+        Err(e) if e == "status 404" => Ok(Value::Array(vec![])),
+        other => other,
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn post(path: &str, body: Option<Value>) -> Result<(), String> {
     let req = agent()
         .post(&format!("{AGENT}{path}"))
@@ -326,6 +338,7 @@ fn main() {
             workspace::conversation_list,
             status,
             activity,
+            heal,
             set_paused,
             set_power,
             join_info,

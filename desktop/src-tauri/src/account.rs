@@ -412,7 +412,9 @@ mod tests {
             "messages": [{"role": "user", "content": "hello"}],
             "tools": [{"type": "function", "function": {"name": "list_files", "parameters": {}}}]
         });
-        let first = stream_chat("t1".into(), net.clone(), body, |_| {}).await.unwrap();
+        let first = stream_chat("t1".into(), net.clone(), body, |_| {})
+            .await
+            .unwrap();
         assert_eq!(
             first["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
             "list_files"

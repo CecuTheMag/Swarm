@@ -183,7 +183,10 @@ mod tests {
         let m = &whole["choices"][0]["message"];
         assert_eq!(m["content"], "Чета файла.");
         assert_eq!(m["reasoning_content"], "Hm.");
-        assert_eq!(m["tool_calls"][0]["function"]["arguments"], "{\"path\":\"a.py\"}");
+        assert_eq!(
+            m["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"a.py\"}"
+        );
         assert_eq!(whole["choices"][0]["finish_reason"], "tool_calls");
         assert_eq!(whole["timings"]["predicted_per_second"], 32.0);
         assert_eq!(whole["model"], "q");
