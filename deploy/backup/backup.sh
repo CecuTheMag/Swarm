@@ -15,7 +15,21 @@ RECIPIENT="${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT: the owner's age public 
 echo | age --encrypt --recipient "$RECIPIENT" >/dev/null \
   || { echo "backup: BACKUP_AGE_RECIPIENT is not an age public key" >&2; exit 1; }
 
+# PostgreSQL accepting connections, waiting up to ten minutes. After the server starts,
+# Docker brings the containers back by their restart policy, not in compose's order: the
+# first dump used to come before the database and fail, and on a server that is off at
+# night that was the only one of the day.
+ready() {
+  i=0
+  until pg_isready --quiet; do
+    i=$((i + 1))
+    [ "$i" -ge 120 ] && return 1
+    sleep 5
+  done
+}
+
 dump() {
+  ready || { echo "backup: PostgreSQL did not accept connections for ten minutes" >&2; return 0; }
   name="/backups/swarm-$(date -u +%Y-%m-%dT%H%M).dump.age"
   if pg_dump --format=custom --compress=6 \
     | age --encrypt --recipient "$RECIPIENT" --output "$name.part"; then
