@@ -49,7 +49,7 @@ group('describe', () => {
 		expect(describe(status({ paused_here: true, computing: 3 })).tone).toBe('paused');
 		const w = describe(status({ hold: { reason: 'user_active', idle_s: 120, needed_s: 300 } }));
 		expect(w.tone).toBe('waiting');
-		expect(w.detail).toContain('5 мин.');
+		expect(w.detail).toContain('Започва 5 мин след');
 		expect(w.detail).toContain('след още 3 мин.');
 		expect(describe(status({ connected: false })).tone).toBe('connecting');
 		expect(describe(status({ control: { state: 'pending_approval' } })).title).toBe(

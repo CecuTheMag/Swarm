@@ -139,7 +139,7 @@
 			</dl>
 			<p class="muted small">
 				Задача <code>{sample.template}</code>, част <code>{sample.unit_id.slice(0, 8)}</code>, ядро
-				<code>{sample.sha256.slice(0, 12)}</code>{#if elapsedMs !== null}, изчислена за {elapsedMs} ms{/if}.
+				<code>{sample.sha256.slice(0, 12)}</code>{#if elapsedMs !== null}, изчислена за {elapsedMs} мс{/if}.
 			</p>
 		</div>
 	{/if}

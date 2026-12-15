@@ -61,7 +61,7 @@ export function check(school: TtSchool): Finding[] {
 			found.push({
 				level: 'problem',
 				about: { kind: 'room', index },
-				text: `${r.name} трябва за ${hours(need)} седмично, а седмицата има ${hours(week)}.`
+				text: `Стаята „${r.name}“ трябва да е свободна ${hours(need)} седмично, а седмицата има ${hours(week)}.`
 			});
 		}
 	});

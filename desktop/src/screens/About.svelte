@@ -66,7 +66,7 @@
 		size="md"
 	/>
 </section>
-<p class="license small muted">Свободен софтуер под GPL-3.0.</p>
+<p class="license small muted">Свободен софтуер с лиценз GPL-3.0.</p>
 
 <style>
 	.about {

@@ -571,7 +571,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 when: match rules.when {
                     When::Always => "винаги".into(),
                     When::Idle(d) => {
-                        format!("след {} мин. без работа на компютъра", d.as_secs() / 60)
+                        format!("след {} мин без работа на компютъра", d.as_secs() / 60)
                     }
                 },
             },

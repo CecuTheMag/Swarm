@@ -67,7 +67,7 @@
 </script>
 
 <svelte:head>
-	<title>Python тестове · {network.view?.name} · Рояк</title>
+	<title>Тестове на Python · {network.view?.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>
@@ -84,7 +84,7 @@
 		<div class="title">
 			<span class="icon"><Icon name="code" size={22} /></span>
 			<div>
-				<h2>Python тестове</h2>
+				<h2>Тестове на Python</h2>
 				<p class="muted">
 					{params.tasks.length}
 					{params.tasks.length === 1 ? 'задача' : 'задачи'} · {job.units_done} от {job.units_total} проверени

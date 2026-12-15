@@ -46,7 +46,7 @@
 
 	const time = (ms: number) =>
 		new Date(ms).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
-	const seconds = (s: number) => (s < 60 ? `${s} с` : `${Math.round(s / 60)} мин.`);
+	const seconds = (s: number) => (s < 60 ? `${s} с` : `${Math.round(s / 60)} мин`);
 </script>
 
 <svelte:head>

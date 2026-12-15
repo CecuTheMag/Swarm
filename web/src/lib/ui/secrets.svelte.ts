@@ -7,7 +7,7 @@
 export type SecretId = 'konami' | 'buzz' | 'queen' | 'cell' | 'lost' | 'hold';
 
 export const SECRETS: Record<SecretId, { title: string; text: string }> = {
-	konami: { title: 'Роякът се събра', text: '↑↑↓↓←→←→BA — класиката още работи.' },
+	konami: { title: 'Роякът се събра', text: '↑↑↓↓←→←→BA: класиката още работи.' },
 	buzz: { title: 'Ж-ж-ж', text: 'Някой ви чу да бръмчите.' },
 	queen: { title: 'Царицата ви поздравява', text: 'Седем докосвания до знака на кошера.' },
 	cell: {
@@ -205,7 +205,7 @@ export function greetConsole() {
 	].join('\n');
 	console.log(`%c${comb}`, 'color:#ffb22e;font-family:monospace;line-height:1.1');
 	console.log(
-		'%cРояк%c — суперкомпютър от устройствата около нас. Отворен код (GPL-3.0).\nВ кошера има шест тайни. Първата е стара игра: ↑↑↓↓←→←→BA',
+		'%cРояк%c: суперкомпютър от устройствата около нас. Отворен код (GPL-3.0).\nВ кошера има шест тайни. Първата е стара игра: ↑↑↓↓←→←→BA',
 		'color:#ffb22e;font-weight:700;font-size:14px',
 		'color:inherit'
 	);

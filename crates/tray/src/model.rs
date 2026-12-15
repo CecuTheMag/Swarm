@@ -99,7 +99,15 @@ pub fn view(status: Option<&Status>) -> View {
     } else if s.computing > 0 {
         (
             Look::Working,
-            format!("изчислява · {} части досега", s.completed),
+            format!(
+                "изчислява · {} {} досега",
+                s.completed,
+                if s.completed == 1 {
+                    "част"
+                } else {
+                    "части"
+                }
+            ),
         )
     } else {
         (Look::Working, "включен, чака работа".to_owned())

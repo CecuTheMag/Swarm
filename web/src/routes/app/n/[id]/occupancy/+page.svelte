@@ -97,7 +97,7 @@
 	<section class="card total" data-testid="telemetry-total">
 		<div class="big">{idle(report.total)}</div>
 		<div>
-			свободно от {hours(report.total.on)} ч. включени компютри, {report.weekdays
+			свободно от {hours(report.total.on)} ч включени компютри, {report.weekdays
 				? 'в делнични дни'
 				: 'всички дни'}
 			{report.open_from}:00–{report.open_to}:00 ({report.timezone})
@@ -113,10 +113,10 @@
 				<thead>
 					<tr>
 						<th>Устройство</th>
-						<th class="num">Включено, ч.</th>
+						<th class="num">Включено (ч)</th>
 						<th class="num">Свободно</th>
 						<th class="num">Ползвано</th>
-						<th class="num">Изчислявал, ч.</th>
+						<th class="num">Изчислявал (ч)</th>
 					</tr>
 				</thead>
 				<tbody>

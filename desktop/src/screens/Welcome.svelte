@@ -90,7 +90,7 @@
 			</p>
 		{/if}
 		<button class="ghost skip" onclick={onskip} disabled={!!agent.busy}>
-			Само вход в профила — без да включвам компютъра
+			Само вход в профила, без да включвам компютъра
 		</button>
 	</section>
 </div>

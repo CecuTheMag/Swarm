@@ -175,7 +175,7 @@
 </script>
 
 <svelte:head>
-	<title>Рояк · рендериране</title>
+	<title>Рояк · изображение на живо</title>
 </svelte:head>
 
 <main class="render">

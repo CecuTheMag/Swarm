@@ -84,7 +84,7 @@
 						<span class="muted small">Минути без клавиатура и мишка, преди да започне.</span>
 					</div>
 					<select bind:value={draft.idleMinutes} aria-label="Минути">
-						{#each IDLE as m (m)}<option value={m}>{m} мин.</option>{/each}
+						{#each IDLE as m (m)}<option value={m}>{m} мин</option>{/each}
 					</select>
 				</div>
 			{/if}

@@ -78,7 +78,7 @@
 								type="button"
 								class="slot"
 								aria-pressed={isMarked(d, p)}
-								aria-label="{DAY_NAMES[d] ?? d + 1}, {p + 1} час: {state(d, p)}"
+								aria-label="{DAY_NAMES[d] ?? d + 1}, {p + 1}. час: {state(d, p)}"
 								title={why}
 								disabled={why !== undefined}
 								data-testid="{mode}-{d}-{p}"

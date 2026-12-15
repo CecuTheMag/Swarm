@@ -486,7 +486,7 @@
 					onclick={() => (template = 'pytest')}
 					data-testid="kind-pytest"
 				>
-					<Icon name="check" size={16} /> Python тестове
+					<Icon name="check" size={16} /> Тестове на Python
 				</button>
 				{#if flags.on('ai_jobs')}
 					<button

@@ -116,7 +116,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>Рояк — суперкомпютър от устройствата около нас</title>
+	<title>Рояк · суперкомпютър от устройствата около нас</title>
 </svelte:head>
 
 <div class="app" class:theme-dark={stage} class:stage>

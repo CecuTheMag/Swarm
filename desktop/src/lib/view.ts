@@ -93,7 +93,7 @@ export function describe(s: Status): Described {
 		return {
 			tone: 'waiting',
 			title: 'Изчаква',
-			detail: `Компютърът се ползва. Започва ${minutes(h.needed_s)} мин. след последното докосване${
+			detail: `Компютърът се ползва. Започва ${minutes(h.needed_s)} мин след последното докосване${
 				h.idle_s > 30 ? `, след още ${minutes(left)} мин.` : '.'
 			}`
 		};

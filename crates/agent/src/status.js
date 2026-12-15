@@ -6,7 +6,7 @@ function describe(s) {
 	if (s.paused_here) return ['hold', 'На пауза от този компютър'];
 	const h = s.hold;
 	if (h && h.reason === 'user_active')
-		return ['hold', `Изчаква: компютърът се ползва (започва след ${Math.round(h.needed_s / 60)} мин. без работа)`];
+		return ['hold', `Изчаква: компютърът се ползва (започва след ${Math.round(h.needed_s / 60)} мин без работа)`];
 	if (h && h.reason === 'low_battery')
 		return ['hold', `Изчаква: батерията е ${Math.round(h.charge * 100)} %`];
 	if (h && h.reason === 'screen_in_use')

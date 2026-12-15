@@ -224,13 +224,13 @@
 			<div class="submit">
 				<button type="submit" disabled={busy}>{busy ? 'Пуска…' : 'Пусни задачата'}</button>
 				<span class="small muted">
-					Още: {SITE_KINDS.map((k) => `${k.name.toLowerCase()} (${k.why})`).join(', ')} —
-					<button
+					В сайта има още: {SITE_KINDS.map((k) => `${k.name.toLowerCase()} (${k.why})`).join(', ')}
+					(<button
 						type="button"
 						class="plain link"
 						onclick={() => account.session && api.openPage(`${account.session.server}/app/n/${net.id}/jobs`)}
-						>в сайта</button
-					>.
+						>отвори</button
+					>).
 				</span>
 			</div>
 		</form>
