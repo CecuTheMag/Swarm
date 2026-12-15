@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kindIcon, kindName } from '#lib/console/kinds.ts';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -13,7 +14,6 @@
 	import type { PiResult } from '#lib/protocol/PiResult.ts';
 	import type { PtResult } from '#lib/protocol/PtResult.ts';
 	import type { NnResult } from '#lib/protocol/NnResult.ts';
-	import type { ProgramJobInfo } from '#lib/protocol/ProgramJobInfo.ts';
 	import type { ProgramSummary } from '#lib/protocol/ProgramSummary.ts';
 	import type { TtResult } from '#lib/protocol/TtResult.ts';
 	import type { TtSchool } from '#lib/protocol/TtSchool.ts';
@@ -406,30 +406,11 @@
 	const piResult = (r: unknown) => r as PiResult;
 	const ptResult = (r: unknown) => r as PtResult;
 	const nnResult = (r: unknown) => r as NnResult;
-	const kindName: Record<string, string> = {
-		pt: 'Изображение',
-		nn: 'Невронна мрежа',
-		pi: 'Числото π',
-		tt: 'Разписание',
-		sw: 'Последователности',
-		ai: 'Текст с ИИ'
-	};
-	const kindIcon = {
-		pt: 'image',
-		nn: 'network',
-		pi: 'atom',
-		program: 'code',
-		tt: 'school',
-		sw: 'dna',
-		ai: 'chip'
-	} as const;
+
 	const ttResult = (r: unknown) => r as TtResult;
 	const swResult = (r: unknown) => r as SwResult;
 	/** A program job shows its program's name. */
-	const jobName = (job: JobSummary) =>
-		job.template === 'program'
-			? (job.params as unknown as ProgramJobInfo).name
-			: (kindName[job.template] ?? job.template);
+	const jobName = (job: JobSummary) => kindName(job);
 
 	async function download(job: string) {
 		error = null;
@@ -1128,7 +1109,7 @@
 				<li class="job" data-testid="job" data-job-id={job.id} data-status={job.status}>
 					<div class="main">
 						<span class="kind">
-							<Icon name={kindIcon[job.template as keyof typeof kindIcon] ?? 'atom'} size={18} />
+							<Icon name={kindIcon(job.template)} size={18} />
 							{jobName(job)}
 						</span>
 						{#if job.owner_network_id}<span class="badge">на общата мрежа</span>{/if}
@@ -1241,7 +1222,11 @@
 									Изтегли резултатите
 								</button>
 							{/if}
-						{:else if job.result}
+						{:else if job.template === 'chat'}
+							<!-- An agent's request through Рояк (spec 0027), a diagnosis or a summary
+							     of self-healing (spec 0034): the answer went back to whoever asked. -->
+							<span class="muted small">отговорът отиде при този, който пита</span>
+						{:else if job.template === 'pi' && job.result}
 							<span>π ≈ <strong>{piResult(job.result).pi.toFixed(6)}</strong></span>
 						{/if}
 						{#if job.error && job.error !== 'cancelled'}

@@ -1709,8 +1709,9 @@
 		.legend {
 			display: none;
 		}
+		/* Two numbers side by side on a narrow phone: "167,5 хил." must fit half the card. */
 		.num {
-			font-size: 2.5rem;
+			font-size: min(2.5rem, 7vw);
 		}
 		.display {
 			font-size: min(2.3rem, 10.4cqi);

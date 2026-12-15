@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kindIcon, kindName } from '#lib/console/kinds.ts';
 	import { onDestroy } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -93,8 +94,8 @@
 		{#if running}
 			<a class="job" href={resolve('/app/n/[id]/jobs', { id })}>
 				<span>
-					<Icon name={running.template === 'pt' ? 'image' : 'atom'} size={16} />
-					{running.template === 'pt' ? 'Изображение' : 'Числото π'}
+					<Icon name={kindIcon(running.template)} size={16} />
+					{kindName(running)}
 				</span>
 				<div class="progress">
 					<div style:width="{(100 * running.units_done) / running.units_total}%"></div>
