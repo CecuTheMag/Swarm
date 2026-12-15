@@ -250,13 +250,23 @@ impl Ledger {
 
 /// Free bytes on the disk that holds `dir`, if the system says.
 pub fn free_space(dir: &Path) -> Option<u64> {
-    let dir = dir.canonicalize().ok()?;
+    let dir = plain(dir.canonicalize().ok()?);
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     disks
         .iter()
         .filter(|d| dir.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map(|d| d.available_space())
+}
+
+/// A path without Windows' verbatim prefix (`\\?\C:\…`, what `canonicalize` gives there),
+/// which no disk's mount point (`C:\`) begins with.
+fn plain(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// Self-healing's `free_space`: the agent's own leftovers in `state`. Bytes freed.
@@ -488,6 +498,24 @@ impl Healer {
             incident.by = By::Rule;
             self.apply(action).await;
             incident.healed = self.verify(fault.check).await;
+            // Less memory is a ladder: half the context again, then no layers on the GPU,
+            // until the model loads or there is nothing left to lower.
+            while action == Action::ModelLessMemory
+                && !incident.healed
+                && self.engine.writer.get().is_some_and(|w| {
+                    w.last_error().is_some_and(|e| {
+                        let text = format!("{e}\n{}", tail_of(w.log(), heal::MAX_LOG_CHARS))
+                            .to_lowercase();
+                        OUT_OF_MEMORY.iter().any(|m| text.contains(m))
+                    })
+                })
+            {
+                let Some(change) = self.engine.writer.get().and_then(|w| w.less_memory()) else {
+                    break;
+                };
+                tracing::info!("the model gets less memory again: {change}");
+                incident.healed = self.verify(fault.check).await;
+            }
         }
         if !incident.healed {
             let report = Report {
@@ -864,6 +892,22 @@ mod tests {
     }
 
     #[test]
+    fn windows_verbatim_paths_lose_their_prefix() {
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\C:\Users\x")),
+            PathBuf::from(r"C:\Users\x")
+        );
+        assert_eq!(plain(PathBuf::from("/home/x")), PathBuf::from("/home/x"));
+        let unc = PathBuf::from(r"\\?\UNC\server\share");
+        assert_eq!(plain(unc.clone()), unc);
+    }
+
+    #[test]
+    fn the_disk_that_holds_the_state_is_found() {
+        assert!(free_space(&std::env::temp_dir()).is_some_and(|f| f > 0));
+    }
+
+    #[test]
     fn three_gpu_failures_turn_it_off() {
         let g = GpuFaults::default();
         g.note("a".into());
@@ -922,7 +966,8 @@ mod tests {
         std::fs::write(previous(&exe), b"old").unwrap();
         roll_back(&d, &exe, "0.1.2").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
-        assert_eq!(std::fs::read(exe.with_extension("bad")).unwrap(), b"new");
+        let bad = exe.with_extension(if cfg!(windows) { "bad.exe" } else { "bad" });
+        assert_eq!(std::fs::read(bad).unwrap(), b"new");
         assert_eq!(skipped_version(&d).as_deref(), Some("0.1.2"));
         // Freeing space takes the bad one too.
         std::fs::create_dir_all(d.join("bin")).unwrap();
