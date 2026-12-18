@@ -147,11 +147,14 @@ impl Writer {
     /// One chat request of an agent harness (spec 0027), sent to llama-server as it came;
     /// its answer, as llama-server gives it without streaming. With `partials` (the
     /// coordinator takes them, spec 0033) llama-server streams, each piece goes on as it
-    /// comes, and the answer is put together from the pieces in the same shape.
+    /// comes, and the answer is put together from the pieces in the same shape. Once
+    /// `stopped` (the unit was called off, spec 0029), the request is dropped, which
+    /// ends the generation in llama-server.
     pub fn answer(
         &self,
         request: &Value,
         partials: Option<&worker_core::Partials>,
+        stopped: &dyn Fn() -> bool,
     ) -> anyhow::Result<Value> {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
@@ -165,7 +168,7 @@ impl Writer {
             }
         }
         let handle = tokio::runtime::Handle::current();
-        handle.block_on(async {
+        let work = async {
             let mut res = reqwest::Client::new()
                 .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
                 .header("content-type", "application/json")
@@ -220,6 +223,12 @@ impl Writer {
                 }
             }
             answer.finish()
+        };
+        handle.block_on(async {
+            tokio::select! {
+                answer = work => answer,
+                () = until(stopped) => bail!("stopped before the model answered"),
+            }
         })
     }
 
@@ -643,6 +652,13 @@ impl Assembler {
             answer["timings"] = t;
         }
         Ok(answer)
+    }
+}
+
+/// Returns once `stopped` turns true, checking ten times a second.
+async fn until(stopped: &dyn Fn() -> bool) {
+    while !stopped() {
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 

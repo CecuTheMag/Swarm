@@ -157,6 +157,62 @@ describe('WorkerSession', () => {
 		session.destroy();
 	});
 
+	it('drops units the coordinator calls off, started or not, and asks for the next ones', async () => {
+		const session = new WorkerSession('ws://test/ws/worker');
+		await session.start();
+		const ws = FakeSocket.all[0];
+		welcome(ws);
+		// It says it understands `cancel` (spec 0029).
+		expect(ws.sent[0]).toMatchObject({ type: 'hello', cancels: true });
+		ws.receive(assign('a'));
+		ws.receive(assign('b'));
+		await vi.waitFor(() => expect(runs.map((r) => r.lease)).toEqual(['a']));
+		const asked = ws.requests();
+
+		// b waits in the queue: it leaves it, and its place is asked for.
+		ws.receive({ type: 'cancel', lease_id: 'b' });
+		expect(ws.requests()).toBe(asked + 1);
+		// a computes: no more heartbeats for it, and its result is never sent.
+		ws.receive({ type: 'cancel', lease_id: 'a' });
+		expect(ws.requests()).toBe(asked + 2);
+		expect(session.unitsCancelled).toBe(2);
+		ws.receive(assign('c'));
+		await vi.advanceTimersByTimeAsync(10_000);
+		const beat = ws.sent.findLast((m) => m.type === 'heartbeat') as Extract<
+			WorkerMessage,
+			{ type: 'heartbeat' }
+		>;
+		expect(beat.lease_ids).toEqual(['c']);
+		runs[0].resolve();
+		await vi.waitFor(() => expect(runs.map((r) => r.lease)).toEqual(['a', 'c']));
+		runs[1].resolve();
+		await vi.waitFor(() =>
+			expect(ws.sent.filter((m) => m.type === 'result').map((m) => m.lease_id)).toEqual(['c'])
+		);
+
+		// A result already sent is acknowledged as usual: the cancel changes nothing.
+		const before = ws.requests();
+		ws.receive({ type: 'cancel', lease_id: 'c' });
+		expect(ws.requests()).toBe(before);
+		expect(session.unitsCancelled).toBe(2);
+		session.destroy();
+	});
+
+	it('does not take a cancel for an answer the coordinator owes', async () => {
+		const session = new WorkerSession('ws://test/ws/worker');
+		await session.start();
+		const ws = FakeSocket.all[0];
+		welcome(ws);
+		ws.receive(assign('a'));
+		await vi.waitFor(() => expect(runs.length).toBe(1));
+		// Requests are still owed an answer: a cancel does not count as one, so a
+		// coordinator that stops answering is still noticed.
+		ws.receive({ type: 'cancel', lease_id: 'a' });
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(FakeSocket.all.length).toBeGreaterThan(1);
+		session.destroy();
+	});
+
 	it('tells the coordinator whether the device runs community programs', async () => {
 		const hello = async (community: boolean) => {
 			const session = new WorkerSession('ws://test/ws/worker', undefined, 'ABCD-EFGH');

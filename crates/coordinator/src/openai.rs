@@ -604,6 +604,8 @@ impl Drop for Pending {
             let (state, job_id) = (self.state.clone(), self.job_id);
             tokio::spawn(async move {
                 if let Ok(Some(job)) = db::cancel_job(&state.db, job_id).await {
+                    // The device writing the answer stops (spec 0029).
+                    crate::ws::stop_job_copies(&state, job_id).await;
                     state.publish(job.network_id, DashboardEvent::JobUpdated { job });
                 }
             });

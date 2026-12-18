@@ -267,6 +267,9 @@ pub enum SessionCommand {
     Refresh,
     /// Send this to the device (spec 0034: advice that took a while).
     Send(Box<protocol::CoordinatorMessage>),
+    /// Nobody needs this lease's result any more (spec 0029): release it and tell the
+    /// device to stop, if it understands `cancel`.
+    Cancel(Uuid),
 }
 
 /// How often dashboards hear about decided units.

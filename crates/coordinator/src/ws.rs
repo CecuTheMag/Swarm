@@ -259,43 +259,41 @@ async fn prove_key(
 
 async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<String>) {
     let cfg = &state.config;
-    let (client_version, device, client_id, join_code, community, parallel, key) = match recv(
-        &mut socket,
-        cfg.idle_timeout,
-    )
-    .await
-    {
-        Incoming::Message(WorkerMessage::Hello {
-            protocol_version,
-            client_version,
-            device,
-            client_id,
-            join_code,
-            community,
-            parallel,
-            key,
-        }) => {
-            if protocol_version != PROTOCOL_VERSION {
-                return reject(
-                        &mut socket,
-                        format!("protocol version {protocol_version} unsupported, expected {PROTOCOL_VERSION}"),
-                    )
-                    .await;
-            }
-            (
+    let (client_version, device, client_id, join_code, community, parallel, key, cancels) =
+        match recv(&mut socket, cfg.idle_timeout).await {
+            Incoming::Message(WorkerMessage::Hello {
+                protocol_version,
                 client_version,
                 device,
                 client_id,
                 join_code,
-                community.unwrap_or(true),
+                community,
                 parallel,
                 key,
-            )
-        }
-        Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
-        Incoming::Invalid(e) => return reject(&mut socket, e).await,
-        Incoming::Closed => return,
-    };
+                cancels,
+            }) => {
+                if protocol_version != PROTOCOL_VERSION {
+                    return reject(
+                        &mut socket,
+                        format!("protocol version {protocol_version} unsupported, expected {PROTOCOL_VERSION}"),
+                    )
+                    .await;
+                }
+                (
+                    client_version,
+                    device,
+                    client_id,
+                    join_code,
+                    community.unwrap_or(true),
+                    parallel,
+                    key,
+                    cancels,
+                )
+            }
+            Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
+            Incoming::Invalid(e) => return reject(&mut socket, e).await,
+            Incoming::Closed => return,
+        };
 
     // Who the device is (spec 0023, L4): proven by its key, or, without one, the id it
     // brings, unless that id is for keys only.
@@ -390,6 +388,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         device: device_record,
         control: DeviceControl::Running,
         max_leases: max_leases as usize,
+        cancels,
     };
     if send(&mut socket, &welcome).await
         && let Err(e) = worker_loop(&mut socket, &state, &mut session, &mut commands).await
@@ -405,7 +404,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
             if released.leases > 0 {
                 tracing::info!(%worker_id, released = released.leases, "released leases of departed worker");
             }
-            state.publish_released(released);
+            after_release(&state, released).await;
         }
         Err(e) => tracing::error!(%worker_id, error = %e, "failed to release leases"),
     }
@@ -429,6 +428,8 @@ struct Session {
     control: DeviceControl,
     /// Units the connection may hold at once, as `welcome` said.
     max_leases: usize,
+    /// The device understands `cancel` (spec 0029).
+    cancels: bool,
 }
 
 impl Session {
@@ -602,6 +603,23 @@ async fn worker_loop(
                         }
                         continue;
                     }
+                    // A copy nobody needs (spec 0029): released here, where the session
+                    // knows the lease is still its own, and only for a device that
+                    // understands `cancel`; any other finishes it as before.
+                    SessionCommand::Cancel(lease_id) => {
+                        if session.cancels
+                            && active.contains_key(&lease_id)
+                            && db::retrying(|| db::cancel_lease(&state.db, worker_id, lease_id))
+                                .await?
+                        {
+                            active.remove(&lease_id);
+                            tracing::info!(%worker_id, %lease_id, "cancelled a copy nobody needs");
+                            if !send(socket, &CoordinatorMessage::Cancel { lease_id }).await {
+                                return Ok(());
+                            }
+                        }
+                        continue;
+                    }
                     SessionCommand::Refresh => {
                         session.reload(state).await?;
                         let force = session.rules.max_power != max_power;
@@ -720,7 +738,7 @@ async fn worker_loop(
                         db::retrying(|| db::release_lease(&state.db, worker_id, lease_id, cfg))
                             .await?
                     };
-                    state.publish_released(released);
+                    after_release(state, released).await;
                 }
                 CoordinatorMessage::Ack {
                     lease_id,
@@ -849,10 +867,16 @@ async fn handle_completion(
     }
 
     let suspicious = match completion {
-        decided @ Completion::Decided { .. } => announce_decided(state, worker_id, decided).await,
+        decided @ Completion::Decided { .. } => {
+            if let Completion::Decided { unit_id, .. } = &decided {
+                stop_copies(state, db::open_copies_of_unit(&state.db, *unit_id).await);
+            }
+            announce_decided(state, worker_id, decided).await
+        }
         Completion::Unresolved { job } => {
             if let Some(job) = job {
                 tracing::warn!(job_id = %job.id, error = job.error.as_deref().unwrap_or(""), "job failed");
+                stop_job_copies(state, job.id).await;
                 state.publish(job.network_id, DashboardEvent::JobUpdated { job });
             }
             false
@@ -868,13 +892,40 @@ async fn handle_completion(
             reason, released, ..
         } => {
             tracing::warn!(%worker_id, %lease_id, %reason, "rejected invalid output");
-            state.publish_released(released);
+            after_release(state, released).await;
             true
         }
         Completion::Recorded | Completion::Disputed { .. } | Completion::StaleLease => false,
     };
     let banned = suspicious && db::worker_banned(&state.db, worker_id).await?;
     Ok((accepted, banned))
+}
+
+/// Tells the sessions holding `copies` (lease, worker) that nobody needs them (spec
+/// 0029). Each session checks and releases its own lease; devices connected to another
+/// coordinator finish theirs as before. A failed lookup only costs the device's time.
+fn stop_copies(state: &AppState, copies: sqlx::Result<Vec<(Uuid, Uuid)>>) {
+    match copies {
+        Ok(copies) => {
+            for (lease_id, worker_id) in copies {
+                state.command(worker_id, SessionCommand::Cancel(lease_id));
+            }
+        }
+        Err(e) => tracing::warn!(error = %e, "failed to look up copies to stop"),
+    }
+}
+
+/// Stops the copies of `job_id`'s units still out: the job ended without them (spec 0029).
+pub async fn stop_job_copies(state: &AppState, job_id: Uuid) {
+    stop_copies(state, db::open_copies_of_job(&state.db, job_id).await);
+}
+
+/// Announces released leases, and stops the copies still out of the jobs they failed.
+pub async fn after_release(state: &AppState, released: db::Released) {
+    for job in &released.failed_jobs {
+        stop_job_copies(state, job.id).await;
+    }
+    state.publish_released(released);
 }
 
 async fn dashboard_session(mut socket: WebSocket, state: AppState, network_id: Uuid) {

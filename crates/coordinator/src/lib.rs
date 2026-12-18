@@ -268,7 +268,7 @@ pub fn spawn_reaper(state: AppState) -> tokio::task::JoinHandle<()> {
                     if released.leases > 0 {
                         tracing::info!(released = released.leases, "reaped expired leases");
                     }
-                    state.publish_released(released);
+                    ws::after_release(&state, released).await;
                 }
                 Err(e) => tracing::error!(error = %e, "reaping expired leases failed"),
             }

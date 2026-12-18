@@ -181,6 +181,11 @@ pub enum WorkerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         key: Option<String>,
+        /// The device understands `cancel` (spec 0029); absent (an older one) means no,
+        /// and it is never sent one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        cancels: bool,
     },
     /// The answer to `challenge`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes,
     /// base64url) over [`device_proof_message`] of the host connected to and the nonce.
@@ -275,6 +280,13 @@ pub enum CoordinatorMessage {
     },
     NoWork {
         retry_after_ms: u32,
+    },
+    /// Nobody needs this unit's result any more (spec 0029): another copy decided it, or
+    /// its job ended. The device stops computing it if it can, sends nothing for it and
+    /// asks for the next unit; the lease is already released. Not an answer to a request,
+    /// and sent only to a device whose `hello` had `cancels: true`.
+    Cancel {
+        lease_id: Uuid,
     },
     Ack {
         lease_id: Uuid,

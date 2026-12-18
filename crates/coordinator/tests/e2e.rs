@@ -1877,3 +1877,180 @@ async fn stats_count_decided_units_finished_jobs_and_browser_devices(db: PgPool)
     ));
     assert_eq!(stats().await.devices, 1);
 }
+
+/// A worker connected by hand, saying whether it understands `cancel` (spec 0029).
+async fn raw_worker(addr: &str, cancels: bool) -> Ws {
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+        .await
+        .unwrap();
+    let mut hello = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,"client_version":"test",
+           "device":{"backend":"native","vendor":"x","architecture":"x"}});
+    if cancels {
+        hello["cancels"] = true.into();
+    }
+    ws.send(Message::text(hello.to_string())).await.unwrap();
+    assert!(matches!(
+        next(&mut ws).await,
+        CoordinatorMessage::Welcome { .. }
+    ));
+    assert!(matches!(
+        next(&mut ws).await,
+        CoordinatorMessage::Control { .. }
+    ));
+    ws
+}
+
+async fn take_unit(ws: &mut Ws) -> (uuid::Uuid, serde_json::Value) {
+    ws.send(Message::text(r#"{"type":"request_work"}"#))
+        .await
+        .unwrap();
+    let CoordinatorMessage::Assign {
+        lease_id, params, ..
+    } = next(ws).await
+    else {
+        panic!("expected an assignment");
+    };
+    (lease_id, params)
+}
+
+async fn release_reason(db: &PgPool, lease_id: uuid::Uuid) -> Option<String> {
+    sqlx::query_scalar("SELECT release_reason FROM leases WHERE id = $1")
+        .bind(lease_id)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+/// Stragglers (spec 0029): once a backup decides a unit, the slow device is told to stop
+/// its copy; the copy is released without a verdict, and a result sent anyway is ignored.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_slow_copy_is_called_off_once_a_backup_decides_its_unit(db: PgPool) {
+    let config = Config {
+        straggler_after: Duration::from_millis(300),
+        no_work_retry: Duration::from_millis(200),
+        ..unverified()
+    };
+    let addr = serve(db.clone(), config).await;
+    let job = create_pi_job(&addr, 4, 1000, 11).await;
+    let mut slow = raw_worker(&addr, true).await;
+    let (lease_id, params) = take_unit(&mut slow).await;
+
+    // A fast device does the other three units, then the slow one's as a backup.
+    let fast = sim_worker::run(sim_worker::Options {
+        max_units: Some(4),
+        exit_when_idle: false,
+        ..sim(&addr)
+    });
+    let stats = tokio::time::timeout(Duration::from_secs(10), fast)
+        .await
+        .expect("no backup copy")
+        .unwrap();
+    assert_eq!(stats.accepted, 4);
+    assert_eq!(get_job(&addr, job.id).await.status, JobStatus::Done);
+
+    let reply = next(&mut slow).await;
+    assert_eq!(reply, CoordinatorMessage::Cancel { lease_id });
+    assert_eq!(
+        release_reason(&db, lease_id).await.as_deref(),
+        Some("cancelled")
+    );
+
+    // A result that crossed the cancel on the wire changes nothing.
+    let output = sim_worker::compute(pi::ID, pi::VERSION, &params).unwrap();
+    slow.send(Message::text(
+        json!({"type": "result", "lease_id": lease_id, "output": output, "elapsed_ms": 1})
+            .to_string(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        next(&mut slow).await,
+        CoordinatorMessage::Ack {
+            lease_id,
+            accepted: false
+        }
+    );
+    let verdict: Option<String> = sqlx::query_scalar("SELECT verdict FROM leases WHERE id = $1")
+        .bind(lease_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(verdict, None, "a cancelled copy is never judged");
+}
+
+/// Stopping a job calls off its copies still out (spec 0029), on devices that
+/// understand `cancel` only: an older one finishes its copy as before.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn stopping_a_job_calls_off_its_copies(db: PgPool) {
+    let addr = serve(db.clone(), unverified()).await;
+    let job = create_pi_job(&addr, 2, 1000, 12).await;
+    let mut new = raw_worker(&addr, true).await;
+    let mut old = raw_worker(&addr, false).await;
+    let (new_lease, _) = take_unit(&mut new).await;
+    let (old_lease, _) = take_unit(&mut old).await;
+
+    let res = reqwest::Client::new()
+        .post(format!("http://{addr}/api/jobs/{}/cancel", job.id))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+
+    assert_eq!(
+        next(&mut new).await,
+        CoordinatorMessage::Cancel {
+            lease_id: new_lease
+        }
+    );
+    assert_eq!(
+        release_reason(&db, new_lease).await.as_deref(),
+        Some("cancelled")
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), old.next())
+            .await
+            .is_err(),
+        "a device without `cancels` was sent something"
+    );
+    assert_eq!(release_reason(&db, old_lease).await, None);
+}
+
+/// A slow native device (`worker-core`) stops waiting on a unit called off, takes new
+/// work and leaves; the job does not wait for it (spec 0029).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_slow_agent_stops_a_unit_called_off(db: PgPool) {
+    let config = Config {
+        straggler_after: Duration::from_millis(300),
+        no_work_retry: Duration::from_millis(200),
+        ..unverified()
+    };
+    let addr = serve(db.clone(), config).await;
+    let job = create_pi_job(&addr, 6, 1000, 13).await;
+    let slow = tokio::spawn(sim_worker::run(sim_worker::Options {
+        in_flight: 1,
+        delay: Duration::from_secs(60),
+        ..sim(&addr)
+    }));
+    // The slow device holds its unit before the fast one starts.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let fast = sim_worker::run(sim_worker::Options {
+        max_units: Some(6),
+        exit_when_idle: false,
+        ..sim(&addr)
+    });
+    let started = std::time::Instant::now();
+    let fast = tokio::time::timeout(Duration::from_secs(10), fast)
+        .await
+        .expect("no backup copy")
+        .unwrap();
+    assert_eq!(fast.accepted, 6);
+    assert_eq!(get_job(&addr, job.id).await.status, JobStatus::Done);
+    let slow = tokio::time::timeout(Duration::from_secs(10), slow)
+        .await
+        .expect("the slow device kept waiting on its unit")
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert_eq!(slow.cancelled, 1);
+    assert_eq!(slow.completed, 0);
+}

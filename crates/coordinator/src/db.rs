@@ -1783,6 +1783,8 @@ pub enum ReleaseReason {
     Expired,
     /// The worker cannot compute the unit's job correctly (spec 0017).
     Unfit,
+    /// Nobody needs the copy any more: its unit was decided or its job ended (spec 0029).
+    Cancelled,
 }
 
 impl ReleaseReason {
@@ -1793,6 +1795,7 @@ impl ReleaseReason {
             Self::Invalid => "invalid",
             Self::Expired => "expired",
             Self::Unfit => "unfit",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -1866,6 +1869,49 @@ pub async fn release_unfit(db: &PgPool, worker_id: Uuid, lease_id: Uuid) -> sqlx
         leases: 1,
         failed_jobs: Vec::new(),
     })
+}
+
+/// Open copies (lease, worker) of `unit_id` other than known-answer copies: once the
+/// unit is decided, nobody needs them (spec 0029).
+pub async fn open_copies_of_unit(db: &PgPool, unit_id: Uuid) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "SELECT id, worker_id FROM leases
+         WHERE unit_id = $1 AND NOT honeypot AND completed_at IS NULL AND released_at IS NULL",
+    )
+    .bind(unit_id)
+    .fetch_all(db)
+    .await
+}
+
+/// Open copies (lease, worker) of the units of `job_id`, other than known-answer copies:
+/// once the job has ended, nobody needs them (spec 0029).
+pub async fn open_copies_of_job(db: &PgPool, job_id: Uuid) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "SELECT l.id, l.worker_id FROM leases l JOIN units u ON u.id = l.unit_id
+         WHERE u.job_id = $1 AND NOT l.honeypot
+           AND l.completed_at IS NULL AND l.released_at IS NULL",
+    )
+    .bind(job_id)
+    .fetch_all(db)
+    .await
+}
+
+/// Releases a copy held by `worker_id` that nobody needs any more (spec 0029): only while
+/// its unit is still decided or failed, never one that a ban has reopened since. The unit
+/// is charged no try and the worker no standing. Returns whether it was released.
+pub async fn cancel_lease(db: &PgPool, worker_id: Uuid, lease_id: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE leases l SET released_at = now(), release_reason = 'cancelled'
+         FROM units u
+         WHERE l.id = $1 AND l.worker_id = $2 AND u.id = l.unit_id AND NOT l.honeypot
+           AND l.completed_at IS NULL AND l.released_at IS NULL
+           AND u.status IN ('done', 'failed')",
+    )
+    .bind(lease_id)
+    .bind(worker_id)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Releases every active lease of a worker (it disconnected).

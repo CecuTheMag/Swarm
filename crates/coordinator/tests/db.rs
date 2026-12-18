@@ -1889,3 +1889,45 @@ async fn finished_jobs_lose_their_copies_of_results_after_a_week_but_keep_the_re
     let job = db::get_job(&db, done_job).await.unwrap().unwrap();
     assert!(job.result.is_some());
 }
+
+/// A copy is called off only while its unit is decided or failed (spec 0029): never one
+/// still needed, such as a unit a ban has reopened, and only once.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn only_copies_nobody_needs_are_cancelled(db: PgPool) {
+    let (job_id, _) = pi_job(&db, 2, 1000, 7).await;
+    let (w, other) = (worker(&db).await, worker(&db).await);
+    let held = claim(&db, w).await.unwrap();
+    assert_eq!(
+        db::open_copies_of_unit(&db, held.unit_id).await.unwrap(),
+        vec![(held.lease_id, w)]
+    );
+    assert_eq!(db::open_copies_of_job(&db, job_id).await.unwrap().len(), 1);
+
+    // Still needed (as a reopened unit is): not cancelled.
+    assert!(!db::cancel_lease(&db, w, held.lease_id).await.unwrap());
+    // Decided by another copy: cancelled, by its holder only, once.
+    sqlx::query("UPDATE units SET status = 'done' WHERE id = $1")
+        .bind(held.unit_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!db::cancel_lease(&db, other, held.lease_id).await.unwrap());
+    assert!(db::cancel_lease(&db, w, held.lease_id).await.unwrap());
+    assert!(!db::cancel_lease(&db, w, held.lease_id).await.unwrap());
+    let (reason, releases): (String, i32) = sqlx::query_as(
+        "SELECT l.release_reason, u.releases FROM leases l JOIN units u ON u.id = l.unit_id
+         WHERE l.id = $1",
+    )
+    .bind(held.lease_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(reason, "cancelled");
+    assert_eq!(releases, 0, "a cancelled copy charges its unit no try");
+    assert!(
+        db::open_copies_of_unit(&db, held.unit_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

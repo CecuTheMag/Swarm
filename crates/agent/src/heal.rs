@@ -567,7 +567,7 @@ impl Healer {
         let check = report.check;
         let answer = tokio::task::spawn_blocking(move || {
             writer.start()?;
-            writer.answer(&request, None)
+            writer.answer(&request, None, &|| false)
         })
         .await
         .ok()?;

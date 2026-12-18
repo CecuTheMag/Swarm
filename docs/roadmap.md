@@ -159,7 +159,8 @@ Scheduling:
 - Device benchmark on join; unit size targeted at a fixed expected runtime and at
   the device's link (slow uploads get bigger units; spec 0009 phase 2).
 - ~~Straggler mitigation: duplicate slow units when a job is nearly done.~~ Done 13
-  December ([spec 0029](specs/0029-stragglers.md)); telling the slow device to stop is not.
+  December ([spec 0029](specs/0029-stragglers.md)); the slow device is told to stop its
+  copy since 18 December.
 - Weighted fair queuing across submitters.
 
 Trust:

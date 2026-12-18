@@ -103,6 +103,8 @@ export class WorkerSession {
 	workerId = $state<string | null>(null);
 	unitsAccepted = $state(0);
 	unitsRejected = $state(0);
+	/** Units the coordinator called off before their result was sent (spec 0029). */
+	unitsCancelled = $state(0);
 	lastUnitMs = $state<number | null>(null);
 	error = $state<string | null>(null);
 	/**
@@ -267,7 +269,8 @@ export class WorkerSession {
 				client_id: clientId(this.key !== undefined),
 				key: this.key ? base64url(this.key.publicKey) : undefined,
 				join_code: this.joinCode,
-				community: this.community ? undefined : false
+				community: this.community ? undefined : false,
+				cancels: true
 			});
 		};
 		ws.onmessage = (event) => this.onMessage(JSON.parse(event.data) as CoordinatorMessage);
@@ -395,8 +398,8 @@ export class WorkerSession {
 	}
 
 	private onMessage(msg: CoordinatorMessage) {
-		// Errors and control messages come unasked; everything else answers a request.
-		if (msg.type !== 'error' && msg.type !== 'control') {
+		// Errors, control and cancel messages come unasked; everything else answers a request.
+		if (msg.type !== 'error' && msg.type !== 'control' && msg.type !== 'cancel') {
 			this.owed = Math.max(0, this.owed - 1);
 			clearTimeout(this.replyTimeout);
 			if (this.owed > 0 && this.ws) this.armReplyTimeout(this.ws);
@@ -443,6 +446,17 @@ export class WorkerSession {
 				} else if (!this.computing && this.held.size === 0) {
 					// Units already in hand are finished; no new ones are asked for.
 					this.status = 'held';
+				}
+				break;
+
+			case 'cancel':
+				// Nobody needs this unit any more (spec 0029). Not started: it leaves the
+				// queue. Computing: its result is dropped when it is done. Its place goes to
+				// the next unit. One already answered is acknowledged as usual.
+				if (this.held.delete(msg.lease_id)) {
+					this.queue = this.queue.filter((unit) => unit.lease_id !== msg.lease_id);
+					this.unitsCancelled++;
+					this.requestWork();
 				}
 				break;
 

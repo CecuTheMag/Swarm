@@ -317,6 +317,8 @@ pub struct Stats {
     pub bytes_received: u64,
     /// Result sent → ack received, per completed unit, in milliseconds.
     pub round_trips_ms: Vec<u32>,
+    /// Units the coordinator called off before their result was sent (spec 0029).
+    pub cancelled: u32,
 }
 
 impl Stats {
@@ -326,6 +328,7 @@ impl Stats {
         self.bytes_sent += other.bytes_sent;
         self.bytes_received += other.bytes_received;
         self.round_trips_ms.extend(other.round_trips_ms);
+        self.cancelled += other.cancelled;
     }
 }
 
@@ -665,13 +668,17 @@ enum Event {
 
 /// Ends with the session: tells the units still computing, and the status page.
 struct Session {
-    stopped: Arc<AtomicBool>,
+    /// Each unit's stop flag, by lease, from its assignment until it is computed: set
+    /// when the coordinator calls the unit off (spec 0029) or the session ends.
+    units: HashMap<Uuid, Arc<AtomicBool>>,
     progress: Arc<Progress>,
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.stopped.store(true, Ordering::Relaxed);
+        for stopped in self.units.values() {
+            stopped.store(true, Ordering::Relaxed);
+        }
         self.progress.connected.store(false, Ordering::Relaxed);
         self.progress.computing.store(0, Ordering::Relaxed);
     }
@@ -801,8 +808,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
         .with_context(|| format!("connecting to {}", opts.url))?;
     let progress = opts.progress.clone().unwrap_or_default();
     // However the session ends, units still computing are told, and the status says so.
-    let session = Session {
-        stopped: Arc::default(),
+    let mut session = Session {
+        units: HashMap::new(),
         progress: progress.clone(),
     };
     progress.connected.store(true, Ordering::Relaxed);
@@ -833,6 +840,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 .device_key
                 .as_ref()
                 .map(|k| URL_SAFE_NO_PAD.encode(k.public_key())),
+            cancels: true,
         },
     )
     .await?;
@@ -892,6 +900,8 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     // Each unit's template and, once computed, how long it took: for `progress.recent`.
     let mut about: HashMap<Uuid, (String, u64)> = HashMap::new();
     let mut queue: VecDeque<(Uuid, Unit)> = VecDeque::new();
+    // Units called off while computing (spec 0029): their outcome is dropped.
+    let mut cancelled: HashSet<Uuid> = HashSet::new();
     // Pieces of answers being written (spec 0033), once `welcome` says they are wanted.
     let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel::<(Uuid, Value)>();
     let mut partials_wanted = false;
@@ -921,13 +931,19 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             && let Some((lease_id, unit)) = queue.pop_front()
         {
             let (engine, delay) = (engine.clone(), opts.delay);
+            let stopped = unit.stopped.clone();
             slots.spawn(async move {
                 let started = Instant::now();
                 let outcome = tokio::task::spawn_blocking(move || engine.compute(unit))
                     .await
                     .unwrap_or_else(|e| Outcome::failed(format!("the computation failed: {e}")));
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
+                // A simulated slow device stops waiting as soon as its unit is called off.
+                let until = tokio::time::Instant::now() + delay;
+                while !stopped.load(Ordering::Relaxed) && tokio::time::Instant::now() < until {
+                    tokio::time::sleep_until(
+                        until.min(tokio::time::Instant::now() + Duration::from_millis(20)),
+                    )
+                    .await;
                 }
                 Computed {
                     lease_id,
@@ -1017,6 +1033,13 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 outcome,
                 elapsed,
             }) => {
+                session.units.remove(&lease_id);
+                if cancelled.remove(&lease_id) {
+                    // Called off while it computed: nobody wants the outcome, and its
+                    // slot was asked to be filled when the `cancel` came.
+                    about.remove(&lease_id);
+                    continue;
+                }
                 computing.remove(&lease_id);
                 if let Some(a) = about.get_mut(&lease_id) {
                     a.1 = elapsed.as_millis() as u64;
@@ -1114,7 +1137,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                     },
                 };
                 let mut unit = Unit::new(template, params, input);
-                unit.stopped = session.stopped.clone();
+                session.units.insert(lease_id, unit.stopped.clone());
                 if partials_wanted {
                     unit.partials = Some(Partials {
                         lease_id,
@@ -1142,6 +1165,32 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 if opts.max_units.is_some_and(|max| stats.completed >= max) {
                     draining = true;
                 }
+                if !draining {
+                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
+                    owed += 1;
+                }
+            }
+            // Not an answer to a request (spec 0029): a unit nobody needs any more. One
+            // not started leaves the queue; one computing is told to stop. Either way
+            // its result is never sent, and its place goes to the next unit. One whose
+            // result already went out is acknowledged as usual.
+            CoordinatorMessage::Cancel { lease_id } => {
+                let queued = queue.iter().position(|(id, _)| *id == lease_id);
+                if let Some(at) = queued {
+                    queue.remove(at);
+                    session.units.remove(&lease_id);
+                    about.remove(&lease_id);
+                } else if computing.contains(&lease_id) {
+                    if let Some(stopped) = session.units.get(&lease_id) {
+                        stopped.store(true, Ordering::Relaxed);
+                    }
+                    cancelled.insert(lease_id);
+                } else {
+                    continue;
+                }
+                computing.remove(&lease_id);
+                stats.cancelled += 1;
+                tracing::debug!(%lease_id, "a unit was called off");
                 if !draining {
                     send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
                     owed += 1;

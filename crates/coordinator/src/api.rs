@@ -122,6 +122,7 @@ pub async fn cancel(state: &AppState, id: Uuid) -> Result<JobSummary, AppError> 
         .ok_or(AppError::NotFound)?;
     if job.error.as_deref() == Some(db::CANCELLED) {
         tracing::info!(job_id = %id, "job cancelled");
+        crate::ws::stop_job_copies(state, id).await;
         state.renders.forget(id).await;
         state.publish(
             job.network_id,

@@ -1049,6 +1049,35 @@ write against the MacBook's 5.6 s in MBPP) holds a unit before two fast devices 
 The backup comes once the unit has been out `straggler_after` (10 s) and three times the
 job's median unit time; the fast device that takes it decides the unit.
 
+**The slow copy called off (18 December 2026).** The same setup with the release build
+and `cancel` (spec 0029): π job of 24 units, one device taking 60 s per unit holds one,
+two devices taking 0.4 s per unit join a second later.
+
+| | |
+|---|---|
+| backup copy given out | 10.4 s after the slow device took its unit |
+| slow device told to stop | 0.4 s later, when the backup decided the unit |
+| job time | 10.9 s |
+| leases | 24 completed, 1 released as `cancelled` |
+
+Before, the slow device stayed on its copy until the 60 s were up; now it is free about
+50 s sooner and takes new work.
+
+Cost of looking for copies to stop after each decided unit, the release build before and
+after on the MacBook (on battery, PostgreSQL in Docker), 100 simulated devices, 4 units in
+flight each, π units of 2¹⁶ samples, 25 s per run, alternating:
+
+| Round | before (results/s) | after (results/s) |
+|---|---|---|
+| 1 | 34 | 109 |
+| 2 | 94 | 137 |
+| 3 | 129 | 142 |
+| 4 | 115 | 136 |
+
+No loss; the spread between rounds is this laptop (on battery the numbers are far below
+the dev PC's in [Coordinator capacity](#coordinator-capacity-load-test-spec-0006)), so
+the table compares the two builds and nothing else.
+
 ### Two harnesses on two computers at once (13 December 2026)
 
 King (RTX 4060, experts on the CPU) and the ThinkPad (Ryzen 7 7730U; the model wholly on
