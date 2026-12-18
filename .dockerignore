@@ -1,8 +1,17 @@
 .git
 target
+**/target
 **/node_modules
 web/build
 web/.svelte-kit
 web/test-results
 web/playwright-report
 .env
+# Nothing the images build from: the desktop app, release outputs, local models and
+# records, and the root's hidden folders other than cargo's settings.
+desktop
+dist
+models
+AI
+.*
+!.cargo

@@ -65,6 +65,11 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans'
 
+# Spec 0023, acceptance 4: the server stack on this machine, a job through it, and
+# packet captures on every hop in which none of its marker values may appear (as CI).
+capture-check:
+    scripts/capture-check.sh
+
 # The private CA of the server's internal TLS (spec 0023), for the Caddy in front of it:
 # `just tls-ca > swarm-ca.pem`, then deploy/front-proxy.caddy points at that file.
 tls-ca server=env_var_or_default("SWARM_SERVER", ""):

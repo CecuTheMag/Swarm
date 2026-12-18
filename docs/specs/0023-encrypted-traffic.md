@@ -271,7 +271,11 @@ and 7 (no measurable loss of throughput with internal TLS) are measured in
 by tests and on a test stack (above). Left from step 1: HSTS `includeSubDomains` (needs
 our own domain); the Funnel container (`--profile public`) reaches the proxy over HTTPS
 without checking its certificate (`https+insecure`), as Tailscale cannot be given our
-CA; the CI job with `tcpdump` (done by hand so far).
+CA. The capture (acceptance 4) runs in CI since 18 December: `scripts/capture-check.sh`
+(`just capture-check`) starts the server stack, captures inside the proxy, the
+coordinator, the site and PostgreSQL, sends a job, an API key and a cookie with random
+marker values through the public port, and fails if any marker is in a capture; a
+marker sent to the plain loopback port must be found, or the capture is not trusted.
 
 ## Decided (9 December 2026): aws-lc-rs, post-quantum key exchange inside
 

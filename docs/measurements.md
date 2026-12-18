@@ -381,6 +381,21 @@ proxy's plain loopback port found the marker, so the method sees plaintext where
 is any. A `sim-worker` on the laptop completed units through the public address and
 through the Funnel; a browser joined the public network.
 
+**The capture, automated (2026-12-18).** `scripts/capture-check.sh` on the MacBook (Docker
+in a VM, the server stack built from the tree): a π job of 8 units with a random 9-digit
+seed and a random API key, done by two simulated devices joining through the proxy; three
+pages of the site with a random cookie. Captured inside each container (`tcpdump -i any`):
+
+| Container | Bytes | seed | API key | result | cookie |
+|---|---|---|---|---|---|
+| proxy | 290,598 | absent | absent | absent | absent |
+| coordinator | 308,200 | absent | absent | absent | absent |
+| site | 101,712 | absent | absent | absent | absent |
+| PostgreSQL | 268,115 | absent | absent | absent | absent |
+
+The control, a marker in a header to the proxy's plain loopback port, was found in the
+proxy's capture. The same check runs in CI (`Encrypted traffic` workflow).
+
 **Crypto provider: ring → aws-lc-rs, 2026-12-09.** Dev laptop (Apple M1 Max, 10 cores,
 macOS, Rust 1.95, `strip=none` as on every Mac build). Clean `cargo build --release -p
 agent -p coordinator` into an empty target directory, main against the change:

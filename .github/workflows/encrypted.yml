@@ -1,0 +1,49 @@
+name: Encrypted traffic
+
+# Spec 0023, acceptance 4: the server stack, a job sent through it, and packet captures
+# on every hop (edge, proxy to coordinator and site, coordinator to PostgreSQL) in which
+# none of the job's marker values may appear. scripts/capture-check.sh does it; this
+# runs it whenever what is on those hops may have changed, and by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "deploy/**"
+      - "Cargo.lock"
+      - "scripts/capture-check.sh"
+      - ".github/workflows/encrypted.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "deploy/**"
+      - "Cargo.lock"
+      - "scripts/capture-check.sh"
+      - ".github/workflows/encrypted.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: encrypted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      # Docker Hub refuses or rate-limits the runners; the same official images come from
+      # its public ECR mirror, under the names the Dockerfiles and the compose file use.
+      - name: Base images from the public ECR mirror
+        run: |
+          for image in rust:1.95-slim debian:trixie-slim node:24-slim postgres:18-alpine caddy:2-alpine alpine:3; do
+            for try in 1 2 3; do
+              docker pull -q "public.ecr.aws/docker/library/$image" && break
+              sleep 10
+            done
+            docker tag "public.ecr.aws/docker/library/$image" "$image"
+          done
+      - name: No marker in clear on any hop
+        run: scripts/capture-check.sh
