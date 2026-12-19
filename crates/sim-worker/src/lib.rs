@@ -70,6 +70,9 @@ pub struct Options {
     /// Writes `code` units for this model, as a device holding it would, without one
     /// (spec 0025): for tests of the coordinator.
     pub writer: Option<(String, Writer)>,
+    /// With `writer`: what the device's model says to a chat request, instead of the
+    /// stand-in's echo (for tests of a planner, spec 0035). None falls back to the echo.
+    pub chat: Option<Chat>,
     /// Self-healing's messages (spec 0034): reports to diagnose and incidents to send.
     pub heal: Option<Arc<worker_core::heal::HealDesk>>,
 }
@@ -77,6 +80,20 @@ pub struct Options {
 /// What a simulated device answers for a write unit.
 #[derive(Clone)]
 pub struct Writer(pub Arc<dyn Fn(&code::UnitParams) -> code::UnitOutput + Send + Sync>);
+
+/// What a simulated device's model says to a chat request: its message's content, or
+/// None for the stand-in's own answer.
+#[derive(Clone)]
+pub struct Chat(pub Arc<ChatFn>);
+
+/// A simulated model's answer to a chat request (see [`Chat`]).
+pub type ChatFn = dyn Fn(&serde_json::Value) -> Option<String> + Send + Sync;
+
+impl std::fmt::Debug for Chat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Chat")
+    }
+}
 
 impl std::fmt::Debug for Writer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -107,6 +124,7 @@ impl Default for Options {
             #[cfg(feature = "sandbox")]
             python: None,
             writer: None,
+            chat: None,
             heal: None,
         }
     }
@@ -214,6 +232,7 @@ struct Simulated {
     #[cfg(feature = "sandbox")]
     python: Option<Arc<sandbox::Python>>,
     writer: Option<Writer>,
+    chat: Option<Chat>,
 }
 
 impl Engine for Simulated {
@@ -231,7 +250,14 @@ impl Engine for Simulated {
             if self.writer.is_none() {
                 return Outcome::failed("no model on this device");
             }
-            let answer = chat_answer(&unit.params);
+            let answer = match self.chat.as_ref().and_then(|c| (c.0)(&unit.params)) {
+                Some(content) => json!({"id": "chatcmpl-sim", "object": "chat.completion",
+                    "created": 0, "model": unit.params["model"], "choices": [{"index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}),
+                None => chat_answer(&unit.params),
+            };
             // As a streaming model writes (spec 0033): the text in pieces, a moment apart,
             // before the whole answer.
             if let Some(partials) = &unit.partials
@@ -361,6 +387,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
         #[cfg(feature = "sandbox")]
         python: opts.python,
         writer: opts.writer.map(|(_, w)| w),
+        chat: opts.chat,
     });
     let mut core = worker_core::Options::new(
         opts.url,

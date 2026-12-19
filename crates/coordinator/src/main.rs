@@ -45,6 +45,12 @@ async fn main() -> anyhow::Result<()> {
     let db = coordinator::connect(&database_url)
         .await
         .context("connecting to the database")?;
+    // Team runs in progress when this coordinator last stopped are not resumed (spec 0035).
+    match coordinator::team::fail_interrupted(&db).await {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(runs = n, "team runs interrupted by the restart were failed"),
+        Err(e) => tracing::error!(error = %e, "could not fail interrupted team runs"),
+    }
 
     // `coordinator admin-create EMAIL`: a platform admin with a new random password,
     // printed once (spec 0010). Run on the server, so the password never leaves it.

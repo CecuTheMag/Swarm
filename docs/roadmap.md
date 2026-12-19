@@ -110,7 +110,11 @@ from it, in build order; each item has its spec first:
    the harness's tool calls (running code and tests, searching) as verified units in the
    sandbox; then one agent made of many computers: an orchestrator splitting a task into
    sub-agents on several machines, their work checked and merged, with the split model
-   (spec 0017) as the brain for models too large for one machine.
+   (spec 0017) as the brain for models too large for one machine. Layer 2 built 19
+   December: harnesses run their tests on the swarm over MCP (`run_tests`). Layer 3 built
+   the same day ([spec 0035](specs/0035-team-runs.md)): a team run plans a goal into parts,
+   writes them in waves on different computers, checks, merges, tests and repairs; in the
+   console and as the MCP tool `build_module`. Left: a run on the real model.
 8. **The desktop app „Рояк“** ([spec 0030](specs/0030-desktop-app.md)): a window over
    the agent for people without a terminal: joining a network by code or link, live
    state with pause and power, activity per hour and per day, the computer, settings that

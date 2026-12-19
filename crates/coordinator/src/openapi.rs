@@ -3,7 +3,7 @@
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
 use crate::{
-    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, openai, schools, ws,
+    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, openai, schools, team, ws,
 };
 use axum::{
     http::header,
@@ -63,6 +63,10 @@ use utoipa::{
         networks::create_job,
         networks::get_job,
         networks::cancel_job,
+        team::create,
+        team::list_runs,
+        team::get_run,
+        team::cancel_run,
         networks::accept_unchecked,
         networks::job_image,
         networks::leaderboard,
@@ -118,6 +122,7 @@ use utoipa::{
         (name = "members", description = "Who may manage a network, and with what role"),
         (name = "api keys", description = "Keys for scripts; a key acts as an admin of its network"),
         (name = "jobs", description = "Jobs of a network: start, follow, cancel, results"),
+        (name = "teams", description = "One agent made of many computers: a goal split into parts, written and checked on the network's computers, merged and tested"),
         (name = "programs", description = "A network's own WebAssembly programs, reviewed before the public network runs them"),
         (name = "schools", description = "School timetables: the data, and editing a found timetable"),
         (name = "public jobs", description = "Jobs of the public volunteer network"),

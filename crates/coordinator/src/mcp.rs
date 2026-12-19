@@ -79,6 +79,19 @@ fn tools() -> Value {
             "required": ["solutions", "tests"]
         },
         "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    }, {
+        "name": "build_module",
+        "title": "Build a module with the swarm",
+        "description": "Has the network's computers build a Python module together: a model plans it in parts, the parts are written at the same time on different computers, each checked by two others, then merged and tested as a whole (one repair if the whole fails). Give the goal in words and, if you have them, the tests the module must pass. Takes minutes. Returns the module, whether it passes, and which computer wrote and checked each part.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string", "description": "What the module must do, in words."},
+                "tests": {"type": "string", "description": "Optional: Python test_* functions the finished module must pass."}
+            },
+            "required": ["goal"]
+        },
+        "annotations": {"readOnlyHint": true, "openWorldHint": false}
     }])
 }
 
@@ -146,11 +159,14 @@ pub async fn post(
         "tools/list" => reply(&id, json!({"tools": tools()})),
         "tools/call" => {
             let tool = params.get("name").and_then(Value::as_str);
-            if tool != Some("run_tests") {
-                return rpc_error(&id, -32602, format!("no tool {:?}", tool.unwrap_or("")));
-            }
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            run_tests(&state, &method, &headers, network, &id, &args).await
+            match tool {
+                Some("run_tests") => {
+                    run_tests(&state, &method, &headers, network, &id, &args).await
+                }
+                Some("build_module") => build_module(&state, network, &id, &args).await,
+                other => rpc_error(&id, -32602, format!("no tool {:?}", other.unwrap_or(""))),
+            }
         }
         other => rpc_error(&id, -32601, format!("no method {other:?}")),
     }
@@ -321,6 +337,134 @@ fn verdicts(id: &Value, result: &Value, quorum: u32) -> Response {
         json!({
             "content": [{"type": "text", "text": text}],
             "structuredContent": {"solved": r.solved, "checked_by": quorum, "versions": r.tasks},
+            "isError": false,
+        }),
+    )
+}
+
+/// How long `build_module` waits for its run.
+const BUILD_WAIT: Duration = Duration::from_secs(900);
+
+/// Cancels a team run when dropped armed: the caller hung up or the wait ended.
+struct PendingRun {
+    state: AppState,
+    run: Uuid,
+    armed: bool,
+}
+
+impl Drop for PendingRun {
+    fn drop(&mut self) {
+        if self.armed {
+            let (state, run) = (self.state.clone(), self.run);
+            tokio::spawn(async move {
+                let _ = crate::team::cancel(&state, run).await;
+            });
+        }
+    }
+}
+
+/// `build_module`: a team run (spec 0035) with a model the network's computers hold.
+async fn build_module(state: &AppState, network: Uuid, id: &Value, args: &Value) -> Response {
+    let goal = args.get("goal").and_then(Value::as_str).unwrap_or("");
+    let tests = args
+        .get("tests")
+        .and_then(Value::as_str)
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_owned);
+    let model = crate::templates::chat::models().find(|m| {
+        !state
+            .connected_with(network, &protocol::templates::code::needs(m))
+            .is_empty()
+    });
+    let Some(model) = model else {
+        return tool_error(
+            id,
+            "no connected computer of the network holds a model to plan and write with",
+        );
+    };
+    let body = protocol::api::CreateTeam {
+        model: model.to_owned(),
+        goal: goal.to_owned(),
+        tests,
+    };
+    let run = match crate::team::start(state, network, body).await {
+        Ok(r) => r,
+        Err(e) => return tool_error(id, format!("the build could not start: {e}")),
+    };
+    let mut pending = PendingRun {
+        state: state.clone(),
+        run: run.id,
+        armed: true,
+    };
+    let started = Instant::now();
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Ok(Some(now)) = crate::team::get(&state.db, run.id).await else {
+            return tool_error(id, "the build could not be read");
+        };
+        match (now.status, now.result) {
+            (protocol::api::TeamStatus::Done, Some(result)) => {
+                pending.armed = false;
+                return built(id, &result);
+            }
+            (protocol::api::TeamStatus::Failed, _) => {
+                pending.armed = false;
+                return tool_error(
+                    id,
+                    format!("the build failed: {}", now.error.unwrap_or_default()),
+                );
+            }
+            _ => {}
+        }
+        if started.elapsed() > BUILD_WAIT {
+            return tool_error(id, "the build did not finish in time; it was cancelled");
+        }
+    }
+}
+
+/// A team run's result as text for the model and as structured content.
+fn built(id: &Value, r: &protocol::api::TeamResult) -> Response {
+    let mut text = format!(
+        "{} {} of {} tests of the whole module pass{}. {} computers took part.\n\nParts:\n",
+        if r.solved { "Done:" } else { "Not solved:" },
+        r.passed,
+        r.total,
+        if r.repaired { " after one repair" } else { "" },
+        r.computers
+    );
+    for p in &r.parts {
+        text.push_str(&format!(
+            "- {} (wave {}): written by {}, checked by {}; {}/{} checks passed{}\n",
+            p.name,
+            p.wave,
+            if p.written_by.is_empty() {
+                "?"
+            } else {
+                &p.written_by
+            },
+            if p.checked_by.is_empty() {
+                "?".to_owned()
+            } else {
+                p.checked_by.join(" and ")
+            },
+            p.passed,
+            p.total,
+            if p.rewritten { ", written twice" } else { "" }
+        ));
+    }
+    for f in &r.failures {
+        let m: String = f.message.chars().take(400).collect();
+        text.push_str(&format!("  {} {}: {}\n", f.outcome, f.name, m.trim()));
+    }
+    text.push_str(&format!(
+        "\nThe module (solution.py):\n```python\n{}```\n",
+        r.module
+    ));
+    reply(
+        id,
+        json!({
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": r,
             "isError": false,
         }),
     )

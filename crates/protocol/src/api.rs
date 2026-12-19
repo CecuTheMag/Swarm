@@ -471,3 +471,139 @@ pub struct HealthSummary {
     /// The model that wrote it.
     pub model: String,
 }
+
+/// One agent made of many computers (spec 0035): a goal, split by a model into parts that
+/// the network's computers write at the same time and check, then merged and tested.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateTeam {
+    /// A model of `templates/code/catalog.json`.
+    pub model: String,
+    /// What the module must do, in words.
+    pub goal: String,
+    /// Tests the finished module must pass (`test_*` functions); without them, every
+    /// part's tests and checks together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tests: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TeamStatus {
+    Planning,
+    Writing,
+    Testing,
+    Repairing,
+    Done,
+    Failed,
+}
+
+/// A part of the plan: functions one computer writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamPart {
+    pub name: String,
+    pub functions: Vec<String>,
+    pub description: String,
+    /// Other parts whose functions this one calls.
+    #[serde(default)]
+    pub uses: Vec<String>,
+    /// Tests the part's writer runs while it works.
+    pub tests: String,
+    /// Tests only the checkers see.
+    pub checks: String,
+}
+
+/// A job a run started, and what for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamStep {
+    /// `plan`, `write`, `check`, `test` or `repair`.
+    pub phase: String,
+    /// The wave of a `write` or `check` step, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wave: Option<u32>,
+    pub job_id: Uuid,
+}
+
+/// How one part turned out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamPartResult {
+    pub name: String,
+    pub wave: u32,
+    /// The computer that wrote the accepted version.
+    pub written_by: String,
+    /// The computers whose checks of it agreed.
+    pub checked_by: Vec<String>,
+    pub passed: u32,
+    pub total: u32,
+    /// Written a second time after failing its checks.
+    pub rewritten: bool,
+}
+
+/// A failing test of the whole module.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamFailure {
+    pub name: String,
+    pub outcome: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamResult {
+    /// The merged module, `solution.py`.
+    pub module: String,
+    /// Every test of the whole passed.
+    pub solved: bool,
+    pub passed: u32,
+    pub total: u32,
+    pub failures: Vec<TeamFailure>,
+    /// The kept module is the repaired one.
+    pub repaired: bool,
+    pub parts: Vec<TeamPartResult>,
+    /// Computers that wrote or checked anything of the run.
+    pub computers: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TeamRun {
+    pub id: Uuid,
+    pub network_id: Uuid,
+    pub model: String,
+    pub goal: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tests: Option<String>,
+    pub status: TeamStatus,
+    /// The plan, once there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<Vec<TeamPart>>,
+    pub steps: Vec<TeamStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result: Option<TeamResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    #[ts(type = "number | null")]
+    pub finished_at: Option<i64>,
+}

@@ -2174,6 +2174,17 @@ async fn no_route_of_a_network_answers_an_outsider_or_lets_a_viewer_change_it(db
     let owner = Browser::admin(&addr).await;
     let lab = owner.create_network("Кабинет 7").await;
     let job = owner.pi_job(lab.id, 2).await;
+    // A team run (spec 0035), waiting for a device that holds the model.
+    let run: Value = owner
+        .post(
+            &format!("/api/networks/{}/teams", lab.id),
+            json!({"model": "qwen4-35b-a3b-ud-iq2_xxs", "goal": "a module"}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let run = run["id"].as_str().unwrap().to_owned();
     let viewer = owner
         .invite_member(lab.id, "viewer", "viewer7@school.bg")
         .await;
@@ -2197,7 +2208,8 @@ async fn no_route_of_a_network_answers_an_outsider_or_lets_a_viewer_change_it(db
             .replace("{account}", &Uuid::new_v4().to_string())
             .replace("{worker}", &Uuid::new_v4().to_string())
             .replace("{key}", &Uuid::new_v4().to_string())
-            .replace("{edit}", &Uuid::new_v4().to_string());
+            .replace("{edit}", &Uuid::new_v4().to_string())
+            .replace("{run}", &run);
         assert!(
             !path.contains('{'),
             "a parameter the test does not fill: {template}"
@@ -2306,8 +2318,9 @@ async fn mcp_speaks_the_protocol_and_refuses_strangers(db: PgPool) {
     );
     let tools = mcp_call(&addr, &key, "tools/list", json!({})).await;
     let tools = tools["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 1);
+    assert_eq!(tools.len(), 2);
     assert_eq!(tools[0]["name"], "run_tests");
+    assert_eq!(tools[1]["name"], "build_module");
     assert_eq!(
         tools[0]["inputSchema"]["required"],
         json!(["solutions", "tests"])
@@ -2505,4 +2518,351 @@ async fn run_tests_through_mcp_on_two_sandboxes(db: PgPool) {
     );
     assert!(text.contains("IndexError"), "{text}");
     assert!(text.contains("Version 3: 1/2 tests passed"), "{text}");
+}
+
+/// One agent made of many computers (spec 0035), with simulated writers and a planner
+/// that answer from a table, checked by real sandboxes. The planner's first answer is not
+/// a plan; the two independent parts are written at once on two computers; the part that
+/// uses them gets their code; a part that fails its checks is written again; the whole
+/// fails the goal's tests and is repaired. Needs CPython for WASI (`SWARM_PYTHON_WASI`).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_team_plans_writes_in_waves_checks_merges_and_repairs(db: PgPool) {
+    use protocol::api::{TeamRun, TeamStatus};
+    use protocol::templates::code;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    let Some(dir) = std::env::var_os("SWARM_PYTHON_WASI") else {
+        assert!(
+            !std::env::var("SWARM_REQUIRE_SANDBOX").is_ok_and(|v| v == "1"),
+            "SWARM_REQUIRE_SANDBOX=1 but SWARM_PYTHON_WASI is not set"
+        );
+        return;
+    };
+    let python = Arc::new(sim_worker::load_python(std::path::Path::new(&dir)).unwrap());
+    let addr = serve(db.clone(), config()).await;
+    let (network, key) = network_with_key(&addr).await;
+    let model =
+        serde_json::from_str::<code::Catalog>(include_str!("../../../templates/code/catalog.json"))
+            .unwrap()
+            .models[0]
+            .id
+            .clone();
+
+    const DIGITS: &str = "def digits(s):\n    return [int(c) for c in s if c.isdigit()]\n";
+    const TOTAL_WRONG: &str = "def total(xs):\n    return sum(xs) + 1\n";
+    const TOTAL: &str = "def total(xs):\n    return sum(xs)\n";
+    const SCORE: &str = "def score(s):\n    return total(digits(s))\n";
+    let plan = json!({"parts": [
+        {"name": "digits", "functions": ["digits"], "description": "digits(s): the digits in s as ints, in order",
+         "uses": [], "tests": "def test_digits():\n    assert digits('a1b2') == [1, 2]\n",
+         "checks": "def test_none():\n    assert digits('ab') == []\n"},
+        {"name": "total", "functions": ["total"], "description": "total(xs): the sum of a list of ints",
+         "uses": [], "tests": "def test_total():\n    assert total([1, 2]) == 3\n",
+         "checks": "def test_empty():\n    assert total([]) == 0\n"},
+        {"name": "score", "functions": ["score"], "description": "score(s): the sum of the digits in s",
+         "uses": ["digits", "total"], "tests": "def test_score():\n    assert score('a1b2c3') == 6\n",
+         "checks": "def test_plain():\n    assert score('x') == 0\n"},
+    ]})
+    .to_string();
+    let plans = Arc::new(Mutex::new(0));
+    let planner = {
+        let plans = plans.clone();
+        sim_worker::Chat(Arc::new(move |request: &Value| {
+            let system = request["messages"][0]["content"].as_str().unwrap_or("");
+            if !system.starts_with("You plan a Python module") {
+                return None;
+            }
+            let mut n = plans.lock().unwrap();
+            *n += 1;
+            Some(if *n == 1 {
+                "I think three parts.".into()
+            } else {
+                plan.clone()
+            })
+        }))
+    };
+    // What each writer was asked, and who wrote what; `total` is wrong the first time.
+    let seen: Arc<Mutex<Vec<code::UnitParams>>> = Arc::default();
+    let writer = {
+        let seen = seen.clone();
+        sim_worker::Writer(Arc::new(move |p: &code::UnitParams| {
+            let earlier = seen.lock().unwrap().iter().filter(|q| q.id == p.id).count();
+            seen.lock().unwrap().push(p.clone());
+            // Slow enough that the first wave's two parts go to two devices.
+            std::thread::sleep(Duration::from_millis(400));
+            let solution = match p.id.as_str() {
+                "digits" => DIGITS.to_owned(),
+                "total" if earlier == 0 => TOTAL_WRONG.to_owned(),
+                "total" => TOTAL.to_owned(),
+                "score" => format!("{DIGITS}\n{TOTAL}\n{SCORE}"),
+                // The repair: None counts as no digits.
+                _ => format!(
+                    "{DIGITS}\n{TOTAL}\ndef score(s):\n    return 0 if s is None else total(digits(s))\n"
+                ),
+            };
+            code::UnitOutput {
+                solution,
+                rounds: 1,
+                visible: vec![],
+                tokens: 10,
+            }
+        }))
+    };
+    let mut devices = Vec::new();
+    for i in 0..4 {
+        let mut d = sim(&addr, Some(&network.join_code));
+        d.exit_when_idle = false;
+        if i < 2 {
+            d.writer = Some((model.clone(), writer.clone()));
+            d.chat = Some(planner.clone());
+        } else {
+            d.python = Some(python.clone());
+        }
+        devices.push(tokio::spawn(sim_worker::run(d)));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let http = Client::new();
+    let started: TeamRun = http
+        .post(format!("http://{addr}/api/networks/{}/teams", network.id))
+        .bearer_auth(&key)
+        .json(&json!({"model": model, "goal": "score(s): the sum of the digits in a string",
+                      "tests": "def test_goal():\n    assert score('a1b2c3') == 6\n\ndef test_none():\n    assert score(None) == 0\n"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(started.status, TeamStatus::Planning);
+    let mut run = started.clone();
+    for _ in 0..240 {
+        run = http
+            .get(format!(
+                "http://{addr}/api/networks/{}/teams/{}",
+                network.id, run.id
+            ))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if matches!(run.status, TeamStatus::Done | TeamStatus::Failed) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    for d in devices {
+        d.abort();
+    }
+    assert_eq!(run.status, TeamStatus::Done, "{:?}", run.error);
+    let result = run.result.as_ref().unwrap();
+
+    // Criterion 3: the plan was asked for twice.
+    assert_eq!(*plans.lock().unwrap(), 2);
+    let phases: Vec<(&str, Option<u32>)> = run
+        .steps
+        .iter()
+        .map(|s| (s.phase.as_str(), s.wave))
+        .collect();
+    assert_eq!(
+        phases,
+        vec![
+            ("plan", None),
+            ("plan", None),
+            ("write", Some(1)),
+            ("check", Some(1)),
+            ("write", Some(1)),
+            ("check", Some(1)),
+            ("write", Some(2)),
+            ("check", Some(2)),
+            ("test", None),
+            ("repair", None),
+            ("test", None),
+        ]
+    );
+    // Criterion 1: the first wave's parts on two different computers at once.
+    let first_write = run.steps[2].job_id;
+    let writers: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT l.worker_id) FROM leases l JOIN units u ON u.id = l.unit_id
+         WHERE u.job_id = $1 AND l.completed_at IS NOT NULL",
+    )
+    .bind(first_write)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(writers, 2);
+    // Criterion 2: the part that uses others got their checked code, the right `total`.
+    let asked = seen.lock().unwrap().clone();
+    let score = asked.iter().find(|p| p.id == "score").unwrap();
+    assert!(
+        score.statement.contains("def digits(s):"),
+        "{}",
+        score.statement
+    );
+    assert!(
+        score.statement.contains("return sum(xs)\n"),
+        "{}",
+        score.statement
+    );
+    assert!(!score.statement.contains("sum(xs) + 1"));
+    // Criterion 4: `total` was written again with its failures.
+    let totals: Vec<_> = asked.iter().filter(|p| p.id == "total").collect();
+    assert_eq!(totals.len(), 2);
+    assert!(totals[1].statement.contains("failed these checks"));
+    // Criterion 5: the whole failed `test_none`, the repair passes everything.
+    assert!(result.solved && result.repaired, "{result:?}");
+    assert_eq!((result.passed, result.total), (2, 2));
+    assert!(result.module.contains("s is None"));
+    // Criterion 6: who wrote and checked each part.
+    let by: HashMap<_, _> = result.parts.iter().map(|p| (p.name.as_str(), p)).collect();
+    assert_eq!(by["digits"].wave, 1);
+    assert_eq!(by["score"].wave, 2);
+    assert!(by["total"].rewritten && !by["digits"].rewritten);
+    for p in &result.parts {
+        assert!(!p.written_by.is_empty(), "{p:?}");
+        assert_eq!(p.checked_by.len(), 2, "{p:?}");
+        assert_eq!(p.passed, p.total, "{p:?}");
+    }
+    assert_eq!(result.computers, 4);
+}
+
+/// Team runs (spec 0035): who may start them, what is refused, cancelling one stops its
+/// phase's job, and runs a restart interrupted are failed.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn team_runs_are_refused_cancelled_and_failed_after_a_restart(db: PgPool) {
+    use protocol::api::{TeamRun, TeamStatus};
+    let addr = serve(db.clone(), config()).await;
+    let (network, key) = network_with_key(&addr).await;
+    let admin = Browser::admin(&addr).await;
+    let http = Client::new();
+    let url = |n: Uuid| format!("http://{addr}/api/networks/{n}/teams");
+    let model = "qwen4-35b-a3b-ud-iq2_xxs";
+    let body = json!({"model": model, "goal": "a module"});
+
+    // The public network, an unknown model, an empty goal, tests without test_ functions.
+    let public = admin
+        .post(
+            &format!("/api/networks/{PUBLIC_NETWORK}/teams"),
+            body.clone(),
+        )
+        .await;
+    assert_eq!(public.status(), StatusCode::FORBIDDEN);
+    for bad in [
+        json!({"model": "nope", "goal": "x"}),
+        json!({"model": model, "goal": "  "}),
+        json!({"model": model, "goal": "x", "tests": "assert 1"}),
+    ] {
+        let res = http
+            .post(url(network.id))
+            .bearer_auth(&key)
+            .json(&bad)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(
+        http.post(url(network.id))
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // No device holds the model: the run waits for its plan until it is cancelled.
+    let run: TeamRun = http
+        .post(url(network.id))
+        .bearer_auth(&key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut planned = None;
+    for _ in 0..50 {
+        let now: TeamRun = http
+            .get(format!("{}/{}", url(network.id), run.id))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if let Some(step) = now.steps.first() {
+            planned = Some(step.job_id);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let plan_job = planned.expect("the plan's job");
+    let cancelled: TeamRun = http
+        .post(format!("{}/{}/cancel", url(network.id), run.id))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status, TeamStatus::Failed);
+    assert_eq!(
+        cancelled.error.as_deref(),
+        Some(coordinator::team::CANCELLED)
+    );
+    let job: JobSummary = http
+        .get(format!(
+            "http://{addr}/api/networks/{}/jobs/{plan_job}",
+            network.id
+        ))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(job.error.as_deref(), Some(coordinator::db::CANCELLED));
+    // Another network's run is not found.
+    let other = admin.create_network("Lab 5").await;
+    let res = admin
+        .get(&format!("/api/networks/{}/teams/{}", other.id, run.id))
+        .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let listed: Vec<TeamRun> = http
+        .get(url(network.id))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+
+    // A run in progress when the coordinator stops is failed when it starts again.
+    let running: TeamRun = http
+        .post(url(network.id))
+        .bearer_auth(&key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(coordinator::team::fail_interrupted(&db).await.unwrap(), 1);
+    let after = coordinator::team::get(&db, running.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.status, TeamStatus::Failed);
+    assert_eq!(after.error.as_deref(), Some(coordinator::team::INTERRUPTED));
 }

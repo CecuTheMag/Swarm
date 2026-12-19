@@ -236,6 +236,7 @@ async fn main() -> anyhow::Result<()> {
             .as_deref()
             .map(|dir| sim_worker::load_python(dir).map(std::sync::Arc::new))
             .transpose()?,
+        chat: None,
         heal: None,
     };
     let fault = args

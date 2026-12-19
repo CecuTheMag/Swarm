@@ -19,6 +19,7 @@ pub mod openapi;
 pub mod render;
 pub mod schools;
 pub mod state;
+pub mod team;
 pub mod telemetry;
 pub mod templates;
 pub mod tls;
@@ -175,6 +176,16 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/networks/{id}/jobs/{job}/cancel",
             post(networks::cancel_job),
+        )
+        // One agent made of many computers (spec 0035).
+        .route(
+            "/api/networks/{id}/teams",
+            post(team::create).get(team::list_runs),
+        )
+        .route("/api/networks/{id}/teams/{run}", get(team::get_run))
+        .route(
+            "/api/networks/{id}/teams/{run}/cancel",
+            post(team::cancel_run),
         )
         .route(
             "/api/networks/{id}/jobs/{job}/accept-unchecked",

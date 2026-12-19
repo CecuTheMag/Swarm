@@ -82,10 +82,10 @@ mcp_servers:
     url: https://<your coordinator>/v1/mcp
     headers:
       Authorization: "Bearer swk_..."
-    timeout: 300
+    timeout: 900
 ```
 
-`hermes mcp test swarm` should show `run_tests`. Other harnesses that take MCP servers
+`hermes mcp test swarm` should show `run_tests` and `build_module`. Other harnesses that take MCP servers
 over HTTP (OpenHands, Claude Code) are configured the same way: the URL and an
 `Authorization: Bearer` header.
 
@@ -94,3 +94,13 @@ over HTTP (OpenHands, Claude Code) are configured the same way: the URL and an
   about ten seconds with an error the model can read; if the harness hangs up, the job is
   cancelled and the computers stop.
 - Like chat, private networks only: the code runs on the network's own computers.
+
+### `build_module`: one agent made of many computers
+
+The second tool (spec 0035) hands a whole goal to the network: a model plans it in parts,
+the parts are written at the same time on different computers, each checked by two
+others, then merged into one module and tested as a whole, with one repair if the whole
+fails. Give `goal` in words and, if you have them, `tests` the module must pass. It takes
+minutes (set the server's `timeout` to 900 in Hermes); the answer is the module, whether it
+passes, and which computer wrote and checked each part. The same runs can be started and
+followed in the console under „Екипи“, or through `POST /api/networks/{id}/teams`.
