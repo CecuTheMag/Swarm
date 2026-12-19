@@ -22,5 +22,46 @@
         }
       ]
     }
-  ]
+  ],
+  "llama_server": {
+    "build": "b13171",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/{build}/{archive}",
+    "platforms": [
+      {
+        "os": "macos",
+        "arch": "aarch64",
+        "archive": "llama-b13171-bin-macos-arm64.tar.gz",
+        "size": 17281988,
+        "sha256": "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b"
+      },
+      {
+        "os": "linux",
+        "arch": "x86_64",
+        "archive": "llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
+        "size": 36947787,
+        "sha256": "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0"
+      },
+      {
+        "os": "linux",
+        "arch": "aarch64",
+        "archive": "llama-b13171-bin-ubuntu-vulkan-arm64.tar.gz",
+        "size": 29674076,
+        "sha256": "ca976ee4314b0555021d4592864b46f0529731bb13defbcd88d3b035d03c139f"
+      },
+      {
+        "os": "windows",
+        "arch": "x86_64",
+        "archive": "llama-b13171-bin-win-vulkan-x64.zip",
+        "size": 39010051,
+        "sha256": "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd"
+      },
+      {
+        "os": "windows",
+        "arch": "aarch64",
+        "archive": "llama-b13171-bin-win-vulkan-arm64.zip",
+        "size": 26506542,
+        "sha256": "4c2ad3b5f810514ab27c8ff7de22aa9d43df7abda6717867481056d79605c225"
+      }
+    ]
+  }
 }

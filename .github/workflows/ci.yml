@@ -49,6 +49,8 @@ jobs:
         run: test -f ~/python-wasi/python.wasm || sh scripts/fetch-python-wasi.sh ~/python-wasi
       - run: cargo nextest run --workspace --all-features
         env:
+          # The pinned llama-server (spec 0025, phase 5) is fetched and run.
+          SWARM_REAL_LLAMA: "1"
           SWARM_REQUIRE_GPU: "1"
           WGPU_BACKEND: vulkan
           SWARM_PYTHON_WASI: /home/runner/python-wasi
@@ -88,6 +90,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p agent -p worker-core -p tray
+        env:
+          # The pinned llama-server (spec 0025, phase 5) is fetched and run (Windows); an
+          # Intel Mac has no pinned build.
+          SWARM_REAL_LLAMA: "1"
       # The Python sandbox gives the same bytes here as on Linux and the owner's Mac
       # (spec 0025): sandbox's tests compare with tests/same-everywhere.out.json.
       - uses: actions/cache@v4

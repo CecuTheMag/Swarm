@@ -116,7 +116,9 @@ services:
       # The native agent's signed updates (spec 0022), copied by `just deploy-update`.
       SWARM_AGENT_UPDATES: /agent-updates
       # CPython for WebAssembly, for the agents' Python checks (spec 0025):
-      # sh scripts/fetch-python-wasi.sh <tmp> ~/swarm-runtimes.
+      # sh scripts/fetch-python-wasi.sh <tmp> ~/swarm-runtimes. The pinned llama-server
+      # for agents given only a model (spec 0025): sh scripts/fetch-llama-server.sh
+      # ~/swarm-runtimes.
       SWARM_RUNTIMES: /runtimes
       # The public address devices sign their key proofs for (spec 0023, L4): the Caddy in
       # front passes its upstream's address as Host, not this one.

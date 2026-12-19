@@ -99,8 +99,9 @@ struct RunArgs {
     /// in the catalog, checked against its hashes once. Needs llama-server.
     #[arg(long, conflicts_with = "no_python")]
     model: Option<PathBuf>,
-    /// llama-server to run the model with (default: the one beside this program, else
-    /// the one on the PATH).
+    /// llama-server to run the model with (default: the llama.cpp build pinned for this
+    /// computer, fetched once; where there is none, the one beside this program, else the
+    /// one on the PATH).
     #[arg(long, requires = "model")]
     llama_server: Option<PathBuf>,
     /// One more argument for llama-server, e.g. `--llama-arg=--n-cpu-moe --llama-arg=30`
@@ -503,13 +504,27 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     // time); with the sandbox ready, the agent then offers to write code.
     if let Some(path) = args.model.clone() {
         let (state, engine, notify) = (state.clone(), engine.clone(), python_ready.clone());
-        let program = args
-            .llama_server
-            .clone()
-            .unwrap_or_else(default_llama_server);
+        let given = args.llama_server.clone();
+        let (url, ca) = (args.url.clone(), ca_pem.clone());
         let extra = args.llama_arg.clone();
         let context = args.context;
         tokio::spawn(async move {
+            // `--llama-server` if given; else the pinned build for this computer, fetched
+            // once (spec 0025, phase 5); else one beside the agent or on the PATH.
+            let program = match given {
+                Some(program) => program,
+                None => match agent::llama::prepare(&state, &url, ca.as_deref()).await {
+                    Ok(Some(program)) => {
+                        tracing::info!(program = %program.display(), "the pinned llama-server is ready");
+                        program
+                    }
+                    Ok(None) => default_llama_server(),
+                    Err(e) => {
+                        tracing::warn!("not writing code: no llama-server: {e:#}");
+                        return;
+                    }
+                },
+            };
             let log = state.join("llama-server.log");
             let checked = {
                 let state = state.clone();
@@ -812,7 +827,8 @@ fn spread_ms(below: u64) -> u64 {
 }
 
 /// Exits so that the service manager starts the new version.
-/// llama-server beside this program, else the one on the PATH.
+/// llama-server beside this program, else the one on the PATH: for a computer llama.cpp
+/// makes no build for.
 fn default_llama_server() -> PathBuf {
     let name = if cfg!(windows) {
         "llama-server.exe"

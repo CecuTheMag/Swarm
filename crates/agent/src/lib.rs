@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod gpu;
 pub mod heal;
+pub mod llama;
 pub mod model;
 pub mod probe;
 pub mod python;

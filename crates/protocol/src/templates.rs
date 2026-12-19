@@ -924,6 +924,49 @@ pub mod code {
         /// Whether the model thinks before answering (a chat template's `enable_thinking`).
         pub thinking: bool,
         pub models: Vec<Model>,
+        /// The llama.cpp build an agent fetches when it is given no `llama-server` of its
+        /// own (spec 0025, phase 5).
+        pub llama_server: LlamaServer,
+    }
+
+    /// One pinned llama.cpp build: an archive per platform, by size and SHA-256.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeLlamaServer")]
+    pub struct LlamaServer {
+        /// llama.cpp's build tag, e.g. `b13171`.
+        pub build: String,
+        /// Where an archive is when the coordinator does not serve it: `{build}` and
+        /// `{archive}` are filled in.
+        pub url: String,
+        pub platforms: Vec<LlamaPlatform>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "CodeLlamaPlatform")]
+    pub struct LlamaPlatform {
+        /// As Rust names it: `macos`, `linux`, `windows`.
+        pub os: String,
+        /// As Rust names it: `aarch64`, `x86_64`.
+        pub arch: String,
+        /// The archive's file name: `.tar.gz` or `.zip`.
+        pub archive: String,
+        #[ts(type = "number")]
+        pub size: u64,
+        pub sha256: String,
+    }
+
+    impl LlamaServer {
+        /// The build for `os` and `arch`, if llama.cpp makes one.
+        pub fn for_platform(&self, os: &str, arch: &str) -> Option<&LlamaPlatform> {
+            self.platforms.iter().find(|p| p.os == os && p.arch == arch)
+        }
+
+        /// The release address of `platform`'s archive.
+        pub fn release_url(&self, platform: &LlamaPlatform) -> String {
+            self.url
+                .replace("{build}", &self.build)
+                .replace("{archive}", &platform.archive)
+        }
     }
 }
 

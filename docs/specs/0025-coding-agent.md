@@ -165,6 +165,28 @@ platform with SHA-256 digests, so the agent fetches one the way it fetches CPyth
 - Acceptance: a fresh agent with only `--model` writes and checks a task on macOS, Linux
   and Windows; a tampered archive is refused; the archive is fetched once.
 
+**As built (19 December 2026).**
+- Pinned: build `b13171`, the one that loaded Qwen4 on the ThinkPad (Vulkan) on 13
+  December. Five archives, each with its size and the SHA-256 GitHub publishes for it:
+  macOS arm64 (Metal), Linux x64 and arm64 (Vulkan), Windows x64 and arm64 (Vulkan).
+  llama.cpp no longer builds for Intel Macs: there the agent keeps using a
+  `llama-server` beside it or on the PATH, as before.
+- Order: `--llama-server` if given; else the pinned build for this computer, fetched once
+  into `runtimes/llama-<build>/` of the state folder; else (no pinned build for this
+  computer) one beside the agent or on the PATH.
+- Fetched from the coordinator's `/runtimes/<archive>` first, else llama.cpp's release.
+  The download stops at the pinned size; a hash that differs is refused and nothing is
+  installed. `scripts/fetch-llama-server.sh DIR` puts the five archives, checked, where
+  the coordinator serves them.
+- Unpacked into a temporary folder and moved into place whole, with a marker naming the
+  program, so a half-unpacked build is never used. An entry whose path or link leaves
+  the folder, a hard link or a device is refused. The archive's layout is not assumed:
+  the program is the `llama-server` closest to the top.
+- Checked by tests (an archive built in the test: fetched once, tampered refused, the
+  fallback used, unsafe entries refused), and in CI on Linux, Windows and macOS arm64:
+  the real pinned archive is fetched and `llama-server --version` runs. Loading the real
+  model on each system is measured on the owner's machines.
+
 ## Acceptance criteria
 
 1. The sandbox cannot read or write outside its folder, open a socket, read the real
