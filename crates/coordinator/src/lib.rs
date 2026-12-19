@@ -11,6 +11,7 @@ pub mod edits;
 pub mod flags;
 pub mod heal;
 pub mod hours;
+pub mod mcp;
 pub mod models;
 pub mod networks;
 pub mod openai;
@@ -64,6 +65,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/chat/completions",
             post(openai::chat_completions).layer(DefaultBodyLimit::max(4 << 20)),
+        )
+        // The harness's tests on the swarm (spec 0027, layer 2): MCP with JSON answers and
+        // no session, so POST only; GET (a stream) and DELETE (a session) get 405.
+        .route(
+            "/v1/mcp",
+            post(mcp::post).layer(DefaultBodyLimit::max(4 << 20)),
         )
         .route("/api/jobs/{id}", get(api::get_job))
         .route("/api/jobs/{id}/cancel", post(api::cancel_job))

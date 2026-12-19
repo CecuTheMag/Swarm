@@ -43,7 +43,11 @@ pub const NETWORK_HEADER: &str = "x-swarm-network";
 /// The private network the request acts on: its API key's, or, for a session (the
 /// desktop app, spec 0031), the one named in `x-swarm-network`, of which the account is
 /// an admin or owner. Sessions are held to the same CSRF rule as the rest of the API.
-async fn network(state: &AppState, method: &Method, headers: &HeaderMap) -> Result<Uuid, Response> {
+pub(crate) async fn network(
+    state: &AppState,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<Uuid, Response> {
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -184,11 +188,7 @@ pub async fn chat_completions(
     state.publish(network, DashboardEvent::JobUpdated { job: job.clone() });
 
     // Cancelled if the harness hangs up before the answer, so no device answers nobody.
-    let pending = Pending {
-        state: state.clone(),
-        job_id: job.id,
-        armed: true,
-    };
+    let pending = Pending::new(state.clone(), job.id);
     let waiter = Waiter::new(state.clone(), network, needs, job.id);
     if stream {
         return streamed(state, job.id, waiter, pending);
@@ -202,7 +202,7 @@ pub async fn chat_completions(
             None => tokio::time::sleep(POLL).await,
         }
     };
-    pending.armed = false;
+    pending.disarm();
     // The model refused the request (an unsupported setting, too long a prompt): its
     // answer goes back to the harness as it is.
     if let Some(refusal) = answer.get("error") {
@@ -590,12 +590,27 @@ async fn fit_devices(
     .await
 }
 
-/// A chat job still waiting for its answer; cancelled when dropped armed (the harness
-/// hung up, or the wait ended without one).
-struct Pending {
+/// A job a caller is still waiting for (a chat answer, an MCP tool's verdicts);
+/// cancelled when dropped armed (the caller hung up, or the wait ended without it).
+pub(crate) struct Pending {
     state: AppState,
     job_id: Uuid,
     armed: bool,
+}
+
+impl Pending {
+    pub(crate) fn new(state: AppState, job_id: Uuid) -> Self {
+        Self {
+            state,
+            job_id,
+            armed: true,
+        }
+    }
+
+    /// The caller has what it waited for: nothing to cancel.
+    pub(crate) fn disarm(&mut self) {
+        self.armed = false;
+    }
 }
 
 impl Drop for Pending {

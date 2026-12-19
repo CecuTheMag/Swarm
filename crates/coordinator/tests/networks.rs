@@ -2226,3 +2226,283 @@ async fn no_route_of_a_network_answers_an_outsider_or_lets_a_viewer_change_it(db
     }
     assert!(tried > 30, "only {tried} routes tried");
 }
+
+/// One MCP request (spec 0027, layer 2) with `key`, as a harness sends it.
+async fn mcp(addr: &str, key: Option<&str>, body: Value) -> reqwest::Response {
+    let mut req = Client::new()
+        .post(format!("http://{addr}/v1/mcp"))
+        .header("accept", "application/json, text/event-stream")
+        .json(&body);
+    if let Some(k) = key {
+        req = req.bearer_auth(k);
+    }
+    req.send().await.unwrap()
+}
+
+async fn mcp_call(addr: &str, key: &str, method: &str, params: Value) -> Value {
+    let res = mcp(
+        addr,
+        Some(key),
+        json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": params}),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let answer: Value = res.json().await.unwrap();
+    assert_eq!(answer["jsonrpc"], "2.0");
+    assert_eq!(answer["id"], 7);
+    answer
+}
+
+/// A private network and an API key of it.
+async fn network_with_key(addr: &str) -> (NetworkView, String) {
+    let admin = Browser::admin(addr).await;
+    let network = admin.create_network("Lab 4").await;
+    let res = admin
+        .post(
+            &format!("/api/networks/{}/keys", network.id),
+            json!({ "label": "harness" }),
+        )
+        .await;
+    let key: CreatedApiKey = res.json().await.unwrap();
+    (network, key.key)
+}
+
+/// The MCP server speaks the protocol, refuses whom layer 1 refuses and other sites'
+/// pages, and a call that no device can run ends soon and leaves no job behind.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn mcp_speaks_the_protocol_and_refuses_strangers(db: PgPool) {
+    let addr = serve(
+        db.clone(),
+        Config {
+            submit_token: Some("public-token".into()),
+            ..config()
+        },
+    )
+    .await;
+    let (_, key) = network_with_key(&addr).await;
+
+    let init = mcp_call(
+        &addr,
+        &key,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "test", "version": "1"}}),
+    )
+    .await;
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert!(init["result"]["capabilities"]["tools"].is_object());
+    assert_eq!(init["result"]["serverInfo"]["name"], "swarm");
+    let newest = mcp_call(
+        &addr,
+        &key,
+        "initialize",
+        json!({"protocolVersion": "1999-01-01"}),
+    )
+    .await;
+    assert_eq!(newest["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(
+        mcp_call(&addr, &key, "ping", json!({})).await["result"],
+        json!({})
+    );
+    let tools = mcp_call(&addr, &key, "tools/list", json!({})).await;
+    let tools = tools["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["name"], "run_tests");
+    assert_eq!(
+        tools[0]["inputSchema"]["required"],
+        json!(["solutions", "tests"])
+    );
+    let unknown = mcp_call(&addr, &key, "resources/list", json!({})).await;
+    assert_eq!(unknown["error"]["code"], -32601);
+    let no_tool = mcp_call(&addr, &key, "tools/call", json!({"name": "rm"})).await;
+    assert_eq!(no_tool["error"]["code"], -32602);
+
+    // Notifications are acknowledged without a body; a batch and garbage are errors.
+    let note = mcp(
+        &addr,
+        Some(&key),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    )
+    .await;
+    assert_eq!(note.status(), StatusCode::ACCEPTED);
+    assert!(note.text().await.unwrap().is_empty());
+    let batch: Value = mcp(
+        &addr,
+        Some(&key),
+        json!([{"jsonrpc": "2.0", "id": 1, "method": "ping"}]),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(batch["error"]["code"], -32600);
+    let garbage: Value = Client::new()
+        .post(format!("http://{addr}/v1/mcp"))
+        .bearer_auth(&key)
+        .body("{not json")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(garbage["error"]["code"], -32700);
+    let get = Client::new()
+        .get(format!("http://{addr}/v1/mcp"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    // Refused: no key, an unknown key, the public network, another site's page.
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    assert_eq!(
+        mcp(&addr, None, ping.clone()).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        mcp(&addr, Some("swk_nonsense"), ping.clone())
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        mcp(&addr, Some("public-token"), ping.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let foreign = Client::new()
+        .post(format!("http://{addr}/v1/mcp"))
+        .bearer_auth(&key)
+        .header("origin", "http://evil.example")
+        .json(&ping)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+    let own = Client::new()
+        .post(format!("http://{addr}/v1/mcp"))
+        .bearer_auth(&key)
+        .header("origin", format!("http://{addr}"))
+        .json(&ping)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(own.status(), StatusCode::OK);
+
+    // Wrong arguments are the tool's error, for the model to read.
+    let bad = mcp_call(
+        &addr,
+        &key,
+        "tools/call",
+        json!({"name": "run_tests", "arguments": {"tests": "x"}}),
+    )
+    .await;
+    assert_eq!(bad["result"]["isError"], true);
+
+    // No device with the sandbox: a readable error within about ten seconds, and the
+    // job it queued is cancelled.
+    let started = std::time::Instant::now();
+    let none = mcp_call(
+        &addr,
+        &key,
+        "tools/call",
+        json!({"name": "run_tests", "arguments": {
+            "solutions": ["def f():\n    return 1\n"],
+            "tests": "def test_f():\n    assert f() == 1\n"}}),
+    )
+    .await;
+    assert!(started.elapsed() < Duration::from_secs(15));
+    assert_eq!(none["result"]["isError"], true);
+    let text = none["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Python sandbox"), "{text}");
+    let mut cancelled = String::new();
+    for _ in 0..50 {
+        let (status, error): (String, Option<String>) =
+            sqlx::query_as("SELECT status, error FROM jobs WHERE template = 'pytest'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        if status == "failed" {
+            cancelled = error.unwrap_or_default();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(cancelled, coordinator::db::CANCELLED);
+}
+
+/// `run_tests` through MCP: three versions, each decided by two sandboxes that agree;
+/// the wrong ones come back with their failing test's message. Needs CPython for WASI
+/// (`SWARM_PYTHON_WASI`), as the other sandbox tests.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn run_tests_through_mcp_on_two_sandboxes(db: PgPool) {
+    let Some(dir) = std::env::var_os("SWARM_PYTHON_WASI") else {
+        assert!(
+            !std::env::var("SWARM_REQUIRE_SANDBOX").is_ok_and(|v| v == "1"),
+            "SWARM_REQUIRE_SANDBOX=1 but SWARM_PYTHON_WASI is not set"
+        );
+        return;
+    };
+    let python = std::sync::Arc::new(
+        sim_worker::load_python(std::path::Path::new(&dir)).expect("CPython for WASI"),
+    );
+    // This coordinator would let one result decide; the tool still asks for two.
+    let addr = serve(db, config()).await;
+    let (network, key) = network_with_key(&addr).await;
+    let devices: Vec<_> = (0..2)
+        .map(|_| {
+            let mut d = sim(&addr, Some(&network.join_code));
+            d.exit_when_idle = false;
+            d.python = Some(python.clone());
+            tokio::spawn(sim_worker::run(d))
+        })
+        .collect();
+
+    let answer = mcp_call(
+        &addr,
+        &key,
+        "tools/call",
+        json!({"name": "run_tests", "arguments": {
+            "solutions": [
+                "def last(xs):\n    return xs[-1]\n",
+                "def last(xs):\n    return xs[len(xs)]\n",
+                "def last(xs):\n    return xs[0]\n",
+            ],
+            "tests": "def test_three():\n    assert last([1, 2, 3]) == 3\n\ndef test_one():\n    assert last([5]) == 5\n"}}),
+    )
+    .await;
+    for d in devices {
+        d.abort();
+    }
+    let result = &answer["result"];
+    assert_eq!(result["isError"], false, "{answer}");
+    let s = &result["structuredContent"];
+    assert_eq!(s["solved"], 1, "{s}");
+    assert_eq!(s["checked_by"], 2);
+    let versions = s["versions"].as_array().unwrap();
+    assert_eq!(versions[0]["solved"], true);
+    assert_eq!(
+        (
+            versions[1]["passed"].as_u64(),
+            versions[1]["total"].as_u64()
+        ),
+        (Some(0), Some(2))
+    );
+    assert_eq!(
+        (
+            versions[2]["passed"].as_u64(),
+            versions[2]["solved"].as_bool()
+        ),
+        (Some(1), Some(false))
+    );
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("1 of 3 versions pass every test"),
+        "{text}"
+    );
+    assert!(text.contains("IndexError"), "{text}");
+    assert!(text.contains("Version 3: 1/2 tests passed"), "{text}");
+}

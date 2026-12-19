@@ -1,6 +1,6 @@
 # 0027 — Рояк as an agent runtime
 
-Status: spec, layer 1 (13 December 2026)
+Status: layer 1 built 13 December 2026; layer 2 built 19 December 2026
 
 ## Problem
 
@@ -92,8 +92,51 @@ turn, 5–8 s for the next); any other device reads it all again. So:
 Coordinator tests with a simulated device that answers chat units (criteria 1–4); the
 harness live on the owner's machines (criterion 5), in `docs/measurements.md`.
 
+## Layer 2: the harness's tests on the swarm (19 December 2026)
+
+A harness runs its tools on the computer it runs on. What Рояк adds is what one computer
+cannot do: try **several versions at once** and have every result **computed twice and
+compared**. So the tool it offers is the coding loop's slowest and most trusted step,
+running tests.
+
+**How a harness reaches it: MCP.** Hermes Agent, OpenHands, Claude Code and most other
+harnesses take tools from MCP servers. The coordinator is one, at `POST /v1/mcp`
+(Streamable HTTP, JSON answers, no session: each request stands alone), with the same
+keys and the same rule as layer 1: a private network's API key (or a session and
+`x-swarm-network`), never the public network, since the code would run on strangers'
+computers. An `Origin` header that is not the coordinator's own is refused (MCP's rule
+against DNS rebinding). JSON-RPC methods: `initialize`, `ping`, `tools/list`,
+`tools/call`; notifications are acknowledged with 202.
+
+**The tool `run_tests`.**
+- Input: `solutions`, 1 to 16 versions of `solution.py`, and `tests`, a Python source
+  with `test_*` functions that sees the solution's names (as spec 0025's check units).
+- Runs as a `pytest` job of the caller's network, one unit per version: the versions run
+  in parallel on as many of the network's devices with the sandbox, each unit on two
+  devices whose outputs must be equal (the network's quorum; honeypots as for any job).
+- Returns, per version, the tests passed out of all, whether it is solved, and each
+  failing test's message; as text for the model and as structured content.
+- Waits at most 5 minutes; ends at once with an error the model can read when fewer
+  connected devices have the sandbox than the quorum needs (for 10 s); a caller that
+  hangs up cancels the job, and its devices stop (spec 0029).
+- Each call is a job in the network's console, like any other.
+
+Not in this layer: running arbitrary programs for their output (a harness has its own
+terminal, and output cannot be compared as a verdict can), searching, and files other
+than `solution.py`.
+
+## Acceptance criteria (layer 2)
+
+8. `initialize`, `tools/list` and `ping` answer as MCP says; an unknown method is a
+   JSON-RPC error; notifications get 202 with no body.
+9. The public network, a missing or unknown key, and a foreign `Origin` are refused.
+10. `run_tests` with three versions returns each one's verdict, decided by two devices
+    each; a wrong version is reported with its failing test's message.
+11. With no device that has the sandbox, the call ends within about 10 s with a
+    readable error; a caller who leaves cancels the job.
+12. A real harness calls `run_tests` through Рояк and acts on the result.
+
 ## Later layers
 
-2. The harness's tools (running code and tests, searching) as verified units in the
-   sandbox. 3. One agent made of many computers: sub-agents on several machines, checked
+3. One agent made of many computers: sub-agents on several machines, checked
    and merged; the split model (spec 0017) as the brain for models too large for one.

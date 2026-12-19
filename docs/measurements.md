@@ -1119,6 +1119,29 @@ The first turn reads Hermes's 12,400-token instructions (the ThinkPad: 149 s at 
 tokens/s); the later turns, on the computer that already holds them, take seconds. Had a
 later turn gone to the other computer, it would have read them all again.
 
+## The harness's tests through MCP (spec 0027, layer 2), 19 December 2026
+
+MacBook, local coordinator (release build), a private network with two `swarm-agent`s
+(release, CPU, the Python sandbox), each in its own state folder.
+
+- **Hermes Agent** (v0.23.1) as the MCP client: `hermes mcp test swarm` connected in 1.6 s
+  and found `run_tests`. With a stand-in model (`sim-worker --model`, which calls the first
+  tool it is offered), Hermes sent its chat through Рояк, called `mcp__swarm__run_tests`
+  through Рояк's MCP server, and passed the tool's answer back to the model: a full round.
+  Hermes normally offers MCP tools through its own search tool; for the stand-in that was
+  turned off. A round with the real model, which picks real arguments, waits for King.
+- **`run_tests` on the two agents**, four versions of `fib` against two tests, three calls:
+
+| Call | Time | Solved | Checked by |
+|---|---|---|---|
+| 1 | 3.33 s | 1 of 4 | 2 |
+| 2 | 1.46 s | 1 of 4 | 2 |
+| 3 | 1.67 s | 1 of 4 | 2 |
+
+The iterative version passes; the recursive one runs out of time on `fib(90)`; the
+off-by-one and the floating-point versions fail, each with its assertion's line. The first
+call includes the agents compiling the runtime's code.
+
 ## The coding agent in the app on the real model (spec 0032), 14 December 2026
 
 The desktop app (`Рояк.app` 0.1.1 on the MacBook), signed in to a private network whose

@@ -2,7 +2,9 @@
 //! annotations and the `protocol` types, served at `/api/openapi.json`. The web app's
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
-use crate::{accounts, api, catalog, chaos, edits, flags, models, networks, openai, schools, ws};
+use crate::{
+    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, openai, schools, ws,
+};
 use axum::{
     http::header,
     response::{IntoResponse, Response},
@@ -30,6 +32,7 @@ use utoipa::{
         api::healthz,
         openai::models,
         openai::chat_completions,
+        mcp::post,
         accounts::login,
         accounts::logout,
         accounts::current,

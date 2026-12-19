@@ -63,3 +63,34 @@ enough to check that a harness talks to Рояк, not to do work.
 - A request the model refuses comes back at once as its refusal (400). If no connected
   device can run the model, the request ends with 503 within about ten seconds; if the
   harness hangs up, its request is cancelled.
+
+## The harness's tests on the swarm (MCP)
+
+Рояк is also an MCP server, at `https://<your coordinator>/v1/mcp`, with the same key.
+Its one tool, `run_tests`, takes up to 16 versions of `solution.py` and one test file
+(`test_*` functions that see the solution's names). The versions run at the same time on
+the network's computers that have the Python sandbox (`swarm-agent` with Python on),
+and each version's verdict is computed by two of them that must agree. The answer gives,
+per version, the tests passed, whether it is solved and each failing test's message.
+
+Hermes Agent:
+
+```yaml
+# ~/.hermes/config.yaml
+mcp_servers:
+  swarm:
+    url: https://<your coordinator>/v1/mcp
+    headers:
+      Authorization: "Bearer swk_..."
+    timeout: 300
+```
+
+`hermes mcp test swarm` should show `run_tests`. Other harnesses that take MCP servers
+over HTTP (OpenHands, Claude Code) are configured the same way: the URL and an
+`Authorization: Bearer` header.
+
+- Each call is a job in the network's console. A call waits at most 5 minutes.
+- With fewer than two connected computers that have the sandbox, the call ends after
+  about ten seconds with an error the model can read; if the harness hangs up, the job is
+  cancelled and the computers stop.
+- Like chat, private networks only: the code runs on the network's own computers.
