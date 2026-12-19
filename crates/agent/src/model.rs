@@ -56,59 +56,64 @@ pub fn verify(state: &Path, path: &Path) -> anyhow::Result<Verified> {
         );
     };
     let folder = path.parent().unwrap_or(Path::new("."));
-    let memo_path = state.join("models.json");
-    let mut memo: Remembered = std::fs::read(&memo_path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
     for file in &model.files {
-        let p = folder.join(&file.name);
-        let meta = std::fs::metadata(&p).with_context(|| format!("{}", p.display()))?;
-        if meta.len() != file.size {
-            bail!(
-                "{}: {} bytes, the catalog says {}",
-                p.display(),
-                meta.len(),
-                file.size
-            );
-        }
-        let modified_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        let key = std::path::absolute(&p)?.display().to_string();
-        let known = memo
-            .files
-            .get(&key)
-            .filter(|h| h.size == meta.len() && h.modified_ns == modified_ns)
-            .map(|h| h.sha256.clone());
-        let sha256 = match known {
-            Some(sha) => sha,
-            None => {
-                tracing::info!(file = %p.display(), "checking the model's file (once)");
-                let sha = sha256_of(&p)?;
-                memo.files.insert(
-                    key,
-                    Hashed {
-                        size: meta.len(),
-                        modified_ns,
-                        sha256: sha.clone(),
-                    },
-                );
-                std::fs::create_dir_all(state)?;
-                std::fs::write(&memo_path, serde_json::to_vec_pretty(&memo)?)?;
-                sha
-            }
-        };
-        if sha256 != file.sha256 {
-            bail!("{}: SHA-256 {sha256}, not the catalog's", p.display());
-        }
+        check_file(state, &folder.join(&file.name), file.size, &file.sha256)?;
     }
     Ok(Verified {
         model: model.clone(),
         path: folder.join(&model.files[0].name),
     })
+}
+
+/// Checks that `p` has `size` bytes and the SHA-256 `sha256`. The hash of a file is
+/// remembered in the state folder by its size and time, so a big file is read once.
+pub fn check_file(state: &Path, p: &Path, size: u64, sha256: &str) -> anyhow::Result<()> {
+    let memo_path = state.join("models.json");
+    let mut memo: Remembered = std::fs::read(&memo_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let meta = std::fs::metadata(p).with_context(|| format!("{}", p.display()))?;
+    if meta.len() != size {
+        bail!(
+            "{}: {} bytes, the catalog says {size}",
+            p.display(),
+            meta.len()
+        );
+    }
+    let modified_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let key = std::path::absolute(p)?.display().to_string();
+    let known = memo
+        .files
+        .get(&key)
+        .filter(|h| h.size == meta.len() && h.modified_ns == modified_ns)
+        .map(|h| h.sha256.clone());
+    let got = match known {
+        Some(sha) => sha,
+        None => {
+            tracing::info!(file = %p.display(), "checking the model's file (once)");
+            let sha = sha256_of(p)?;
+            memo.files.insert(
+                key,
+                Hashed {
+                    size: meta.len(),
+                    modified_ns,
+                    sha256: sha.clone(),
+                },
+            );
+            std::fs::create_dir_all(state)?;
+            std::fs::write(&memo_path, serde_json::to_vec_pretty(&memo)?)?;
+            sha
+        }
+    };
+    if got != sha256 {
+        bail!("{}: SHA-256 {got}, not the catalog's", p.display());
+    }
+    Ok(())
 }
 
 fn sha256_of(path: &Path) -> anyhow::Result<String> {

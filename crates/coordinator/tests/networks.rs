@@ -2209,7 +2209,8 @@ async fn no_route_of_a_network_answers_an_outsider_or_lets_a_viewer_change_it(db
             .replace("{worker}", &Uuid::new_v4().to_string())
             .replace("{key}", &Uuid::new_v4().to_string())
             .replace("{edit}", &Uuid::new_v4().to_string())
-            .replace("{run}", &run);
+            .replace("{run}", &run)
+            .replace("{index}", "0");
         assert!(
             !path.contains('{'),
             "a parameter the test does not fill: {template}"
@@ -2865,4 +2866,160 @@ async fn team_runs_are_refused_cancelled_and_failed_after_a_restart(db: PgPool) 
         .unwrap();
     assert_eq!(after.status, TeamStatus::Failed);
     assert_eq!(after.error.as_deref(), Some(coordinator::team::INTERRUPTED));
+}
+
+/// Images made by the swarm (spec 0028): every prompt's picture drawn by two devices whose
+/// pictures differ in their last bits and still agree; a device that sends another seed's
+/// picture is outvoted; a device without the model gets nothing; each accepted picture is
+/// served, close to the prompt's own.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn pictures_are_drawn_compared_closely_and_served(db: PgPool) {
+    use coordinator::templates::img::{difference, grey};
+    use protocol::templates::img;
+    let addr = serve(
+        db.clone(),
+        Config {
+            test_models: true,
+            ..config()
+        },
+    )
+    .await;
+    let (network, key) = network_with_key(&addr).await;
+    let http = Client::new();
+    let url = |p: &str| format!("http://{addr}{p}");
+    let prompts: Vec<String> = (0..6)
+        .map(|i| format!("a lighthouse, picture {i}"))
+        .collect();
+    let res = http
+        .post(url(&format!("/api/networks/{}/jobs", network.id)))
+        .bearer_auth(&key)
+        .json(&json!({"template": "img", "quorum": 2,
+                      "params": {"model": "test-sketch", "prompts": prompts, "seed": 5}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED, "{:?}", res.text().await);
+    let job: JobSummary = res.json().await.unwrap();
+
+    // Without the model: nothing for it.
+    let stats = sim_worker::run(sim(&addr, Some(&network.join_code)))
+        .await
+        .unwrap();
+    assert_eq!(stats.completed, 0);
+
+    let device = |cheat| {
+        let mut d = sim(&addr, Some(&network.join_code));
+        d.image_model = Some("test-sketch".into());
+        d.cheat = cheat;
+        d
+    };
+    let mut finished = None;
+    for _ in 0..5 {
+        let runs = [
+            sim_worker::Cheat::Honest,
+            sim_worker::Cheat::Random { rate: 1.0 },
+            sim_worker::Cheat::Honest,
+        ]
+        .map(|c| tokio::spawn(sim_worker::run(device(c))));
+        for r in runs {
+            let _ = r.await.unwrap();
+        }
+        let now: JobSummary = http
+            .get(url(&format!(
+                "/api/networks/{}/jobs/{}",
+                network.id, job.id
+            )))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if now.status != protocol::JobStatus::Running && now.status != protocol::JobStatus::Queued {
+            finished = Some(now);
+            break;
+        }
+    }
+    let done = finished.expect("the job finished");
+    assert_eq!(done.status, protocol::JobStatus::Done, "{:?}", done.error);
+    let result: img::JobResult = serde_json::from_value(done.result.unwrap()).unwrap();
+    assert_eq!(result.images.len(), 6);
+    assert_eq!(result.images[3].prompt, "a lighthouse, picture 3");
+
+    for i in 0..6u32 {
+        let res = http
+            .get(url(&format!(
+                "/api/networks/{}/jobs/{}/pictures/{i}",
+                network.id, job.id
+            )))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "image/png");
+        let png = res.bytes().await.unwrap();
+        // The prompt's own picture, not another seed's.
+        let own = img::UnitParams {
+            model: "test-sketch".into(),
+            index: i,
+            prompt: format!("a lighthouse, picture {i}"),
+            negative: None,
+            width: 256,
+            height: 256,
+            steps: 4,
+            cfg_scale: 1.0,
+            sampler: "euler".into(),
+            seed: 5 + u64::from(i),
+        };
+        let (_, _, served) = grey(&png).unwrap();
+        let (_, _, reference) = grey(&sim_worker::sketch(&own, 0)).unwrap();
+        assert!(difference(&served, &reference) <= 0.03, "picture {i}");
+    }
+    // Two honest pictures of a unit were not the same bytes, and agreed.
+    let differing: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM units u WHERE u.job_id = $1 AND (
+            SELECT count(DISTINCT l.output) FROM leases l
+            WHERE l.unit_id = u.id AND l.verdict = 'agreed') >= 2",
+    )
+    .bind(job.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(differing, 6, "agreement was not by closeness");
+    // Which pictures are decided: all six.
+    let ready: Value = http
+        .get(url(&format!(
+            "/api/networks/{}/jobs/{}/pictures",
+            network.id, job.id
+        )))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ready, json!({"ready": [0, 1, 2, 3, 4, 5]}));
+    // Nothing for a prompt that does not exist.
+    let res = http
+        .get(url(&format!(
+            "/api/networks/{}/jobs/{}/pictures/6",
+            network.id, job.id
+        )))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    // The device that drew other seeds was caught.
+    let banned: i64 = sqlx::query_scalar("SELECT count(*) FROM leases WHERE verdict = 'disagreed'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(
+        banned > 0,
+        "the other seed's pictures were never disagreed with"
+    );
 }

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "sd_server": {
+    "build": "master-1263-a4c03b6",
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/{build}/{archive}",
+    "platforms": [
+      {
+        "os": "macos",
+        "arch": "aarch64",
+        "archive": "sd-master-a4c03b6-bin-Darwin-macOS-26.7.3-arm64.zip",
+        "size": 48729984,
+        "sha256": "814ddf252e2a588e7aed691d3b7cfb41d9025122ca6d839418fdbc3b1ce2cc4e"
+      },
+      {
+        "os": "linux",
+        "arch": "x86_64",
+        "archive": "sd-master-a4c03b6-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+        "size": 46088050,
+        "sha256": "3ee25a7d118376a2ee942bf25354466bd440087a13dd2f8cbf346919a42c18fe"
+      },
+      {
+        "os": "windows",
+        "arch": "x86_64",
+        "archive": "sd-master-a4c03b6-bin-win-vulkan-x64.zip",
+        "size": 32737731,
+        "sha256": "78e87a983ba77c9bf937c90dc495b60bc50e7c8a26a44823b1dca57d08537d5b"
+      }
+    ]
+  },
+  "models": [
+    {
+      "id": "test-sketch",
+      "name": "Test sketches (simulated devices only)",
+      "licence": "none: no weights; simulated devices draw from the prompt and seed",
+      "source": "",
+      "test": true,
+      "files": [],
+      "width": 256,
+      "height": 256,
+      "steps": 4,
+      "cfg_scale": 1.0,
+      "sampler": "euler",
+      "tolerance": 0.03
+    }
+  ]
+}

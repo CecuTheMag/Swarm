@@ -8,6 +8,7 @@
 pub mod ai;
 pub mod chat;
 pub mod code;
+pub mod img;
 pub mod nn;
 mod pi;
 pub mod program;
@@ -99,7 +100,7 @@ pub struct Registered {
 }
 
 static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
-    let all: [&'static dyn Template; 10] = [
+    let all: [&'static dyn Template; 11] = [
         &pi::Pi,
         &pt::Pt,
         &nn::Nn,
@@ -110,6 +111,7 @@ static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
         &pytest::Pytest,
         &code::Code,
         &chat::Chat,
+        &img::Img,
     ];
     all.into_iter()
         .map(|template| Registered {
@@ -136,13 +138,15 @@ mod tests {
 
     #[test]
     fn registry_hashes_are_hex_sha256() {
-        for id in ["pi", "pt", "nn", "tt", "ai", "sw", "pytest", "code", "chat"] {
+        for id in [
+            "pi", "pt", "nn", "tt", "ai", "sw", "pytest", "code", "chat", "img",
+        ] {
             let sha256 = get(id).unwrap().sha256.clone().unwrap();
             assert_eq!(sha256.len(), 64);
             assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
         }
         assert_eq!(get("program").unwrap().sha256, None);
-        assert_eq!(current_hashes().len(), 9);
+        assert_eq!(current_hashes().len(), 10);
     }
 
     #[test]

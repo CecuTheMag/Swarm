@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, chat, code, nn, pi, program, pt, pytest, sw, tt},
+    templates::{ai, chat, code, img, nn, pi, program, pt, pytest, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -73,6 +73,9 @@ pub struct Options {
     /// With `writer`: what the device's model says to a chat request, instead of the
     /// stand-in's echo (for tests of a planner, spec 0035). None falls back to the echo.
     pub chat: Option<Chat>,
+    /// Holds this image model (spec 0028): draws a sketch of each prompt from its seed,
+    /// with this device's own noise in the last bits, as a graphics card would differ.
+    pub image_model: Option<String>,
     /// Self-healing's messages (spec 0034): reports to diagnose and incidents to send.
     pub heal: Option<Arc<worker_core::heal::HealDesk>>,
 }
@@ -125,6 +128,7 @@ impl Default for Options {
             python: None,
             writer: None,
             chat: None,
+            image_model: None,
             heal: None,
         }
     }
@@ -195,6 +199,16 @@ impl Cheat {
                     .collect();
                 Some(json!({ "rgb": pt::encode_rgb(&rgb) }))
             }
+            // A picture of another seed: a plausible image, not this unit's.
+            img::ID => {
+                let mut p: img::UnitParams = serde_json::from_value(params.clone()).ok()?;
+                p.seed = if constant {
+                    0
+                } else {
+                    p.seed + 1 + u64::from(fastrand::u16(..))
+                };
+                Some(json!({ "png": STANDARD.encode(sketch(&p, 0)) }))
+            }
             // Plausible text a liar made up instead of running the model.
             ai::ID => {
                 let tokens: Vec<u32> = if constant {
@@ -233,6 +247,63 @@ struct Simulated {
     python: Option<Arc<sandbox::Python>>,
     writer: Option<Writer>,
     chat: Option<Chat>,
+    image_model: Option<String>,
+    /// This device's noise, as its graphics card's rounding.
+    jitter: u64,
+}
+
+/// A picture of `p` as a simulated image model draws it: shapes and colours from the
+/// prompt and the seed, so another seed or prompt gives another picture, and `jitter`
+/// (a device's own noise, 0 for none) in the last bits of each pixel.
+pub fn sketch(p: &img::UnitParams, jitter: u64) -> Vec<u8> {
+    let h = Sha256::digest(format!("{}\n{}", p.prompt, p.seed).as_bytes());
+    let (w, hh) = (p.width, p.height);
+    let circles: Vec<(i64, i64, i64, [u8; 3])> = (0..4)
+        .map(|i| {
+            let b = &h[i * 6..i * 6 + 6];
+            (
+                i64::from(b[0]) * i64::from(w) / 256,
+                i64::from(b[1]) * i64::from(hh) / 256,
+                i64::from(w / 8) + i64::from(b[2]) * i64::from(w) / 1024,
+                [b[3], b[4], b[5]],
+            )
+        })
+        .collect();
+    let mut noise = jitter.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut data = Vec::with_capacity((w * hh * 3) as usize);
+    for y in 0..hh {
+        for x in 0..w {
+            let mut px = [
+                (u32::from(h[24]) * x / w) as u8,
+                (u32::from(h[25]) * y / hh) as u8,
+                h[26] / 2,
+            ];
+            for (cx, cy, r, c) in &circles {
+                let (dx, dy) = (i64::from(x) - cx, i64::from(y) - cy);
+                if dx * dx + dy * dy < r * r {
+                    px = *c;
+                }
+            }
+            if jitter != 0 {
+                for v in &mut px {
+                    noise ^= noise << 13;
+                    noise ^= noise >> 7;
+                    noise ^= noise << 17;
+                    *v = v.saturating_add((noise % 3) as u8);
+                }
+            }
+            data.extend_from_slice(&px);
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, hh);
+        e.set_color(png::ColorType::Rgb);
+        e.set_depth(png::BitDepth::Eight);
+        let mut writer = e.write_header().expect("a PNG header");
+        writer.write_image_data(&data).expect("PNG data");
+    }
+    out
 }
 
 impl Engine for Simulated {
@@ -245,6 +316,15 @@ impl Engine for Simulated {
         }
         if let Some(fake) = self.cheat.falsify(&unit.template.id, &unit.params) {
             return Outcome::Done(fake);
+        }
+        if unit.template.id == img::ID {
+            let Ok(p) = serde_json::from_value::<img::UnitParams>(unit.params.clone()) else {
+                return Outcome::failed("invalid image params");
+            };
+            if self.image_model.as_deref() != Some(p.model.as_str()) {
+                return Outcome::failed("no such image model on this device");
+            }
+            return Outcome::Done(json!({ "png": STANDARD.encode(sketch(&p, self.jitter)) }));
         }
         if unit.template.id == chat::ID {
             if self.writer.is_none() {
@@ -380,6 +460,9 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     if let Some((model, _)) = &opts.writer {
         capabilities.push(code::needs(model));
     }
+    if let Some(model) = &opts.image_model {
+        capabilities.push(img::needs(model));
+    }
     let engine = Arc::new(Simulated {
         cheat: opts.cheat,
         ai_unfit: opts.ai_unfit,
@@ -388,6 +471,8 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
         python: opts.python,
         writer: opts.writer.map(|(_, w)| w),
         chat: opts.chat,
+        image_model: opts.image_model,
+        jitter: fastrand::u64(1..),
     });
     let mut core = worker_core::Options::new(
         opts.url,

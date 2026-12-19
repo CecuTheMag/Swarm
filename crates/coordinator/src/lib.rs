@@ -196,6 +196,14 @@ pub fn router(state: AppState) -> Router {
             get(networks::job_image),
         )
         .route(
+            "/api/networks/{id}/jobs/{job}/pictures",
+            get(networks::job_pictures),
+        )
+        .route(
+            "/api/networks/{id}/jobs/{job}/pictures/{index}",
+            get(networks::job_picture),
+        )
+        .route(
             "/api/networks/{id}/jobs/{job}/leaderboard",
             get(networks::leaderboard),
         )

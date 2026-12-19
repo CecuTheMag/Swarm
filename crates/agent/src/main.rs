@@ -99,6 +99,11 @@ struct RunArgs {
     /// in the catalog, checked against its hashes once. Needs llama-server.
     #[arg(long, conflicts_with = "no_python")]
     model: Option<PathBuf>,
+    /// Draw pictures (spec 0028) with the image model of templates/img/catalog.json whose
+    /// files are in this folder; they are checked by hash once, and the pinned
+    /// stable-diffusion.cpp server is fetched for this computer.
+    #[arg(long)]
+    image_model: Option<PathBuf>,
     /// llama-server to run the model with (default: the llama.cpp build pinned for this
     /// computer, fetched once; where there is none, the one beside this program, else the
     /// one on the PATH).
@@ -541,6 +546,41 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
                 Ok(Err(e)) => tracing::warn!("not writing code: {e:#}"),
                 Err(e) => tracing::warn!("not writing code: {e}"),
+            }
+        });
+    }
+
+    // Pictures (spec 0028): the image model's files checked, sd-server fetched; then the
+    // connection starts again to say so in `hello`.
+    if let Some(dir) = args.image_model.clone() {
+        let (state, engine, notify) = (state.clone(), engine.clone(), python_ready.clone());
+        let (url, ca) = (args.url.clone(), ca_pem.clone());
+        tokio::spawn(async move {
+            let checked = {
+                let state = state.clone();
+                tokio::task::spawn_blocking(move || agent::painter::verify(&state, &dir)).await
+            };
+            let (model, files) = match checked {
+                Ok(Ok(found)) => found,
+                Ok(Err(e)) => return tracing::warn!("not drawing pictures: {e:#}"),
+                Err(e) => return tracing::warn!("not drawing pictures: {e}"),
+            };
+            let program = match agent::painter::prepare_runtime(&state, &url, ca.as_deref()).await {
+                Ok(Some(p)) => p,
+                Ok(None) => {
+                    return tracing::warn!(
+                        "not drawing pictures: stable-diffusion.cpp has no pinned build for this computer"
+                    );
+                }
+                Err(e) => return tracing::warn!("not drawing pictures: no sd-server: {e:#}"),
+            };
+            match agent::painter::Painter::new(model, program, files, state.join("sd-server.log")) {
+                Ok(p) => {
+                    tracing::info!(model = %model.id, "the image model's files check out; it draws pictures");
+                    let _ = engine.painter.set(Arc::new(p));
+                    notify.notify_waiters();
+                }
+                Err(e) => tracing::warn!("not drawing pictures: {e:#}"),
             }
         });
     }

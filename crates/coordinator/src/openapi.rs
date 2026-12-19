@@ -69,6 +69,8 @@ use utoipa::{
         team::cancel_run,
         networks::accept_unchecked,
         networks::job_image,
+        networks::job_pictures,
+        networks::job_picture,
         networks::leaderboard,
         networks::model,
         networks::alignment,

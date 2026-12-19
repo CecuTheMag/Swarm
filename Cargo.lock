@@ -4585,6 +4585,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "fastrand",
+ "png",
  "protocol",
  "sandbox",
  "serde_json",

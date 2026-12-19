@@ -85,6 +85,10 @@ struct Args {
     /// chat requests an echo, a stand-in for the model, to try harnesses without a GPU.
     #[arg(long)]
     model: Option<String>,
+    /// Hold this image model of templates/img/catalog.json (spec 0028): pictures are
+    /// sketches drawn from each prompt and seed, a stand-in for the model.
+    #[arg(long)]
+    image_model: Option<String>,
     /// Trust only the CA certificates in this PEM file, for a coordinator with a
     /// certificate from `coordinator tls-init` (spec 0023).
     #[arg(long)]
@@ -237,6 +241,7 @@ async fn main() -> anyhow::Result<()> {
             .map(|dir| sim_worker::load_python(dir).map(std::sync::Arc::new))
             .transpose()?,
         chat: None,
+        image_model: args.image_model,
         heal: None,
     };
     let fault = args

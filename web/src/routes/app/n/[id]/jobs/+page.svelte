@@ -26,7 +26,8 @@
 	import type { CodeResult } from '#lib/protocol/CodeResult.ts';
 	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
-	import { aiCatalogText, codeCatalogText } from '#lib/templates.ts';
+	import { aiCatalogText, codeCatalogText, imgCatalogText } from '#lib/templates.ts';
+	import type { ImgCatalog } from '#lib/protocol/ImgCatalog.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 
@@ -44,9 +45,9 @@
 	const jobs = $derived(live ? sortedJobs(live.state) : []);
 
 	// What to compute, in plain terms; the technical fields stay one click away.
-	let template = $state<'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'code' | 'ai'>(
-		'pt'
-	);
+	let template = $state<
+		'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'code' | 'ai' | 'img'
+	>('pt');
 	let quality = $state<'fast' | 'normal' | 'high'>('normal');
 	const QUALITY = {
 		fast: { width: 960, height: 540, spp: 64, passes: 4 },
@@ -322,6 +323,43 @@
 		};
 	}
 
+	// Pictures (spec 0028): one prompt per picture, each drawn whole by one computer that
+	// holds the image model. Test models are listed only when the address asks.
+	const imgModels = $derived(
+		(JSON.parse(imgCatalogText) as ImgCatalog).models.filter(
+			(m) => !m.test || page.url.searchParams.has('test-models')
+		)
+	);
+	let imgModel = $state('');
+	const imgChosen = $derived(imgModels.find((m) => m.id === imgModel) ?? imgModels[0]);
+	$effect(() => {
+		if (!imgModels.some((m) => m.id === untrack(() => imgModel))) imgModel = imgModels[0]?.id ?? '';
+	});
+	let imgText = $state('');
+	let imgSide = $state(0);
+	let imgSeed = $state(1);
+	const imgExample = 'Фар при залез, акварел\nЛисица в зимна гора, детска книжка';
+
+	/** The body of an image job, from the form. */
+	function imgJob() {
+		if (!imgChosen) throw new Error('Няма модел за картини в каталога.');
+		const prompts = imgText
+			.split('\n')
+			.map((l) => l.trim())
+			.filter(Boolean);
+		if (prompts.length === 0) throw new Error('Опишете поне една картина.');
+		return {
+			template: 'img',
+			params: {
+				model: imgChosen.id,
+				prompts,
+				seed: imgSeed,
+				...(imgSide ? { width: imgSide, height: imgSide } : {})
+			},
+			...(network.view?.public ? {} : { quorum })
+		};
+	}
+
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 
@@ -336,40 +374,42 @@
 						? await programJob()
 						: template === 'ai'
 							? await aiJob()
-							: template === 'tt'
-								? await timetableJob()
-								: template === 'sw'
-									? await alignmentJob()
-									: template === 'pytest'
-										? await pytestJob()
-										: template === 'code'
-											? await codeJob()
-											: template === 'pi'
-												? {
-														template,
-														params: { units, samples_per_unit: samples, seed },
-														...checked
-													}
-												: template === 'nn'
+							: template === 'img'
+								? imgJob()
+								: template === 'tt'
+									? await timetableJob()
+									: template === 'sw'
+										? await alignmentJob()
+										: template === 'pytest'
+											? await pytestJob()
+											: template === 'code'
+												? await codeJob()
+												: template === 'pi'
 													? {
 															template,
-															params: {
-																dataset,
-																steps: nnSteps,
-																hidden: list(nnHidden),
-																layers: list(nnLayers),
-																learning_rate: list(nnLr),
-																batch: list(nnBatch),
-																seeds: nnSeeds,
-																seed
-															},
+															params: { units, samples_per_unit: samples, seed },
 															...checked
 														}
-													: {
-															template,
-															params: { width, height, tile, spp, passes, seed },
-															...checked
-														}
+													: template === 'nn'
+														? {
+																template,
+																params: {
+																	dataset,
+																	steps: nnSteps,
+																	hidden: list(nnHidden),
+																	layers: list(nnLayers),
+																	learning_rate: list(nnLr),
+																	batch: list(nnBatch),
+																	seeds: nnSeeds,
+																	seed
+																},
+																...checked
+															}
+														: {
+																template,
+																params: { width, height, tile, spp, passes, seed },
+																...checked
+															}
 			});
 		} catch (e) {
 			error = failureText(e);
@@ -485,6 +525,14 @@
 						data-testid="kind-ai"
 					>
 						<Icon name="chip" size={16} /> Текст с ИИ
+					</button>
+					<button
+						type="button"
+						aria-pressed={template === 'img'}
+						onclick={() => (template = 'img')}
+						data-testid="kind-img"
+					>
+						<Icon name="image" size={16} /> Картини с ИИ
 					</button>
 				{/if}
 				<button
@@ -953,6 +1001,66 @@
 						/>
 					</label>
 				{/if}
+			{:else if template === 'img'}
+				<p class="muted">
+					Модел рисува по една картина за всяко описание. Всеки компютър с модела рисува цели
+					картини, по една наведнъж, и много компютри рисуват едновременно. Две картини на едно
+					описание от различни видеокарти се различават в последните битове, затова се сравняват по
+					близост.
+				</p>
+				{#if imgModels.length === 0}
+					<p class="notice">
+						В каталога още няма модел за картини: модел влиза в него, след като допустимата разлика
+						между видеокартите е измерена.
+					</p>
+				{:else}
+					<div class="fields">
+						<label>
+							Модел
+							<select bind:value={imgModel} data-testid="img-model">
+								{#each imgModels as m (m.id)}
+									<option value={m.id}>{m.name}</option>
+								{/each}
+							</select>
+						</label>
+						<label>
+							Размер
+							<select bind:value={imgSide} data-testid="img-size">
+								<option value={0}>
+									както моделът ({imgChosen?.width}×{imgChosen?.height})
+								</option>
+								<option value={512}>512×512</option>
+								<option value={768}>768×768</option>
+								<option value={1024}>1024×1024</option>
+							</select>
+						</label>
+						<label>
+							Начално семе
+							<input type="number" min="0" bind:value={imgSeed} data-testid="img-seed" />
+						</label>
+						{#if !network.view?.public}
+							<label>
+								Проверка
+								<select bind:value={quorum} data-testid="img-quorum">
+									<option value={1}>1 картина (вярвам на устройствата)</option>
+									<option value={2}>2 близки картини</option>
+									<option value={3}>3 близки картини</option>
+								</select>
+							</label>
+						{/if}
+					</div>
+					<p class="muted small">Лиценз на модела: {imgChosen?.licence}.</p>
+					<label>
+						Описания на картините, по едно на ред
+						<textarea
+							rows="6"
+							bind:value={imgText}
+							required
+							maxlength="200000"
+							placeholder={imgExample}
+							data-testid="img-prompts"></textarea>
+					</label>
+				{/if}
 			{:else if template === 'program'}
 				{#if programs.length === 0}
 					<p class="muted">
@@ -1053,7 +1161,10 @@
 
 			<details
 				bind:open={advanced}
-				hidden={template === 'program' || template === 'tt' || template === 'ai'}
+				hidden={template === 'program' ||
+					template === 'tt' ||
+					template === 'ai' ||
+					template === 'img'}
 			>
 				<summary>Подробни настройки</summary>
 				<div class="fields">
@@ -1211,6 +1322,13 @@
 								data-testid="answers-link"
 							>
 								Отговори
+							</a>
+						{:else if job.template === 'img'}
+							<a
+								href={resolve('/app/n/[id]/jobs/[job]/pictures', { id, job: job.id })}
+								data-testid="pictures-link"
+							>
+								Галерия
 							</a>
 						{:else if job.template === 'program'}
 							{#if job.status === 'done'}

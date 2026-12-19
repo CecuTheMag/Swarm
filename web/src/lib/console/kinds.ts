@@ -11,6 +11,7 @@ const names: Record<string, string> = {
 	pytest: 'Тестове на Python',
 	code: 'Код с ИИ',
 	chat: 'Разговор с модел',
+	img: 'Картини с ИИ',
 	program: 'Програма'
 };
 
@@ -24,7 +25,8 @@ const icons = {
 	ai: 'chip',
 	pytest: 'check',
 	code: 'code',
-	chat: 'chip'
+	chat: 'chip',
+	img: 'image'
 } as const;
 
 /** The job's kind as people call it; a program job, its program's name. */

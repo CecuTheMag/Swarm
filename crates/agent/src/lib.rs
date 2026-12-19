@@ -8,6 +8,7 @@ pub mod gpu;
 pub mod heal;
 pub mod llama;
 pub mod model;
+pub mod painter;
 pub mod probe;
 pub mod python;
 pub mod rules;
@@ -64,6 +65,7 @@ pub struct Pins {
     sw: String,
     pytest: String,
     code: String,
+    img: String,
 }
 
 impl Default for Pins {
@@ -77,6 +79,7 @@ impl Default for Pins {
             sw: hash(include_str!("../../../templates/sw/vectors.json")),
             pytest: hash(sandbox::RUNTIME_JSON),
             code: hash(model::CATALOG_JSON),
+            img: hash(protocol::templates::img::CATALOG),
         }
     }
 }
@@ -91,6 +94,7 @@ impl Pins {
             sw::ID => Some(&self.sw),
             pytest::ID => Some(&self.pytest),
             code::ID | chat::ID => Some(&self.code),
+            protocol::templates::img::ID => Some(&self.img),
             _ => None,
         }
     }
@@ -108,6 +112,9 @@ pub struct Agent {
     pub python: python::Ready,
     /// The owner's model for writing code (spec 0025), once its files are checked.
     pub writer: std::sync::OnceLock<std::sync::Arc<writer::Writer>>,
+    /// The owner's image model (spec 0028), once its files are checked and sd-server is
+    /// here.
+    pub painter: std::sync::OnceLock<std::sync::Arc<painter::Painter>>,
     /// The GPU's recent failures, for self-healing (spec 0034).
     pub gpu_faults: heal::GpuFaults,
 }
@@ -120,6 +127,7 @@ impl Agent {
             fuel: worker_core::DEFAULT_FUEL,
             python: python::Ready::default(),
             writer: std::sync::OnceLock::new(),
+            painter: std::sync::OnceLock::new(),
             gpu_faults: heal::GpuFaults::default(),
         }
     }
@@ -128,6 +136,9 @@ impl Agent {
     pub fn shutdown(&self) {
         if let Some(w) = self.writer.get() {
             w.shutdown();
+        }
+        if let Some(p) = self.painter.get() {
+            p.shutdown();
         }
     }
 
@@ -147,12 +158,18 @@ impl Agent {
             // No language models yet: reporting a GPU buffer would bring their units.
             max_buffer_size: None,
             // Writing needs the sandbox too: the visible tests run there.
-            capabilities: match (self.python.get(), self.writer.get()) {
-                (Some(_), Some(w)) => {
-                    vec![pytest::NEEDS.to_owned(), code::needs(&w.model.model.id)]
+            capabilities: {
+                let mut c = match (self.python.get(), self.writer.get()) {
+                    (Some(_), Some(w)) => {
+                        vec![pytest::NEEDS.to_owned(), code::needs(&w.model.model.id)]
+                    }
+                    (Some(_), None) => vec![pytest::NEEDS.to_owned()],
+                    _ => Vec::new(),
+                };
+                if let Some(p) = self.painter.get() {
+                    c.push(protocol::templates::img::needs(&p.model.id));
                 }
-                (Some(_), None) => vec![pytest::NEEDS.to_owned()],
-                _ => Vec::new(),
+                c
             },
         }
     }
@@ -187,6 +204,12 @@ impl Engine for Agent {
             return writer
                 .answer(&unit.params, unit.partials.as_ref(), &|| unit.is_stopped())
                 .into();
+        }
+        if id == protocol::templates::img::ID {
+            let Some(painter) = self.painter.get() else {
+                return Outcome::failed("no image model on this computer");
+            };
+            return painter.paint(&unit.params, &|| unit.is_stopped()).into();
         }
         if id == code::ID {
             let (Some(python), Some(writer)) = (self.python.get(), self.writer.get()) else {

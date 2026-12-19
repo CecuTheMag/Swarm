@@ -28,9 +28,11 @@ use uuid::Uuid;
 /// Sent to clients banned for wrong results (spec 0004).
 const BLOCKED: &str = "this device is blocked: too many wrong results";
 
-/// The largest worker message is a path-tracer result for the largest tile (base64 of
-/// `MAX_TILE² × 3` f32, about 262 KiB); anything far beyond that is abuse.
-pub const MAX_WORKER_MESSAGE_BYTES: usize = 512 * 1024;
+/// The largest worker message is a picture of the largest size (spec 0028): the largest
+/// PNG a unit may return, in base64, and room for the rest of the message. A path
+/// tracer's largest tile is about 262 KiB. Anything beyond this is abuse.
+pub const MAX_WORKER_MESSAGE_BYTES: usize =
+    protocol::templates::img::MAX_PNG_BYTES.div_ceil(3) * 4 + 64 * 1024;
 
 #[utoipa::path(
     operation_id = "ws_worker",

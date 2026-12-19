@@ -58,7 +58,7 @@ pub async fn prepare(
 }
 
 /// `/runtimes/<archive>` on the coordinator a worker URL names.
-fn coordinator_url(ws_url: &str, archive: &str) -> Option<String> {
+pub(crate) fn coordinator_url(ws_url: &str, archive: &str) -> Option<String> {
     let mut base = reqwest::Url::parse(ws_url).ok()?;
     let scheme = if base.scheme() == "wss" {
         "https"
@@ -79,6 +79,17 @@ pub async fn install(
     sources: &[String],
     http: &reqwest::Client,
 ) -> anyhow::Result<PathBuf> {
+    install_program(target, platform, sources, http, "llama-server").await
+}
+
+/// As [`install`], for a pinned build whose program is `program` (sd-server, spec 0028).
+pub async fn install_program(
+    target: &Path,
+    platform: &LlamaPlatform,
+    sources: &[String],
+    http: &reqwest::Client,
+    program: &str,
+) -> anyhow::Result<PathBuf> {
     if let Some(program) = installed(target) {
         return Ok(program);
     }
@@ -88,8 +99,11 @@ pub async fn install(
             Ok(bytes) => {
                 tracing::info!(%url, archive = %platform.archive, "fetched llama-server");
                 let (target, archive) = (target.to_path_buf(), platform.archive.clone());
-                return tokio::task::spawn_blocking(move || unpack(&bytes, &archive, &target))
-                    .await?;
+                let program = program.to_owned();
+                return tokio::task::spawn_blocking(move || {
+                    unpack_program(&bytes, &archive, &target, &program)
+                })
+                .await?;
             }
             Err(e) => last = Some(e.context(url.clone())),
         }
@@ -139,6 +153,16 @@ async fn fetch(
 /// Unpacks `bytes` (`.tar.gz` or `.zip`, by `archive`'s name) into `target` and returns
 /// its `llama-server`. The folder appears complete or not at all.
 pub fn unpack(bytes: &[u8], archive: &str, target: &Path) -> anyhow::Result<PathBuf> {
+    unpack_program(bytes, archive, target, "llama-server")
+}
+
+/// As [`unpack`], returning the archive's `program` (without `.exe`).
+pub fn unpack_program(
+    bytes: &[u8],
+    archive: &str,
+    target: &Path,
+    program: &str,
+) -> anyhow::Result<PathBuf> {
     let parent = target.parent().context("the build's folder has a parent")?;
     std::fs::create_dir_all(parent)?;
     let tmp = target.with_extension("new");
@@ -151,7 +175,7 @@ pub fn unpack(bytes: &[u8], archive: &str, target: &Path) -> anyhow::Result<Path
     } else {
         Err(anyhow::anyhow!("{archive}: neither .tar.gz nor .zip"))
     };
-    let program = unpacked.and_then(|()| find_program(&tmp));
+    let program = unpacked.and_then(|()| find_program(&tmp, program));
     let program = match program {
         Ok(p) => p,
         Err(e) => {
@@ -280,12 +304,12 @@ fn unpack_zip(bytes: &[u8], root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The `llama-server` nearest the top of `root`.
-fn find_program(root: &Path) -> anyhow::Result<PathBuf> {
+/// The `program` nearest the top of `root`.
+fn find_program(root: &Path, program: &str) -> anyhow::Result<PathBuf> {
     let name = if cfg!(windows) {
-        "llama-server.exe"
+        format!("{program}.exe")
     } else {
-        "llama-server"
+        program.to_owned()
     };
     let mut level = vec![root.to_path_buf()];
     while !level.is_empty() {
@@ -295,7 +319,7 @@ fn find_program(root: &Path) -> anyhow::Result<PathBuf> {
             entries.sort_by_key(|e| e.file_name());
             for e in entries {
                 let kind = e.file_type()?;
-                if kind.is_file() && e.file_name() == name {
+                if kind.is_file() && e.file_name() == name.as_str() {
                     return Ok(e.path());
                 }
                 if kind.is_dir() {

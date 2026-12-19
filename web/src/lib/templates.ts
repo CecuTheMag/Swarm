@@ -20,4 +20,6 @@ export { default as mnistUrl } from '../../../templates/nn/mnist14.bin?url';
 // every model file is checked against the SHA-256 it lists.
 export { default as aiCatalogText } from '../../../templates/ai/catalog.json?raw';
 export { default as codeCatalogText } from '../../../templates/code/catalog.json?raw';
+// Image models and the pinned sd-server (spec 0028).
+export { default as imgCatalogText } from '../../../templates/img/catalog.json?raw';
 export { kernelsWasmUrl } from './kernels-wasm.ts';

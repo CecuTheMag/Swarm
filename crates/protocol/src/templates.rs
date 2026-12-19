@@ -984,3 +984,174 @@ pub mod chat {
     /// How long the coordinator waits for the answer.
     pub const WAIT_SECONDS: u64 = 600;
 }
+
+pub mod img {
+    //! Images made by the swarm (spec 0028): one unit is one prompt, drawn whole by one
+    //! device with an image model of `templates/img/catalog.json`. Two devices' pictures
+    //! differ in their last bits, so they agree when close enough: a mean difference of
+    //! their 64×64 grey copies at most the model's measured tolerance.
+
+    use serde::{Deserialize, Serialize};
+    use std::sync::LazyLock;
+    use ts_rs::TS;
+
+    pub const ID: &str = "img";
+    pub const VERSION: u32 = 1;
+    pub const CATALOG: &str = include_str!("../../../templates/img/catalog.json");
+
+    pub const MAX_PROMPTS: usize = 500;
+    pub const MAX_PROMPT_BYTES: usize = 2000;
+    pub const MIN_SIDE: u32 = 256;
+    pub const MAX_SIDE: u32 = 1024;
+    pub const MAX_STEPS: u32 = 50;
+    /// The largest image a device may return, PNG bytes.
+    pub const MAX_PNG_BYTES: usize = 3 << 20;
+    /// The side of the grey copies two images are compared by.
+    pub const COMPARE_SIDE: u32 = 64;
+
+    /// The capability a device declares for an image model.
+    pub fn needs(model: &str) -> String {
+        format!("img:{model}")
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgModelFile")]
+    pub struct ModelFile {
+        /// Which of sd-server's model options it is: `diffusion_model`, `vae`, `llm`,
+        /// `clip_l` or `t5xxl`.
+        pub role: String,
+        pub name: String,
+        #[ts(type = "number")]
+        pub size: u64,
+        pub sha256: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgModel")]
+    pub struct Model {
+        pub id: String,
+        pub name: String,
+        pub licence: String,
+        pub source: String,
+        /// Accepted only where test models are switched on (spec 0017).
+        pub test: bool,
+        pub files: Vec<ModelFile>,
+        pub width: u32,
+        pub height: u32,
+        pub steps: u32,
+        pub cfg_scale: f32,
+        pub sampler: String,
+        /// Largest mean difference (0 to 1) of two honest pictures of one unit, as
+        /// measured across graphics cards before the model entered the catalog.
+        pub tolerance: f64,
+    }
+
+    /// The pinned stable-diffusion.cpp build, an archive per platform.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgSdServer")]
+    pub struct SdServer {
+        pub build: String,
+        pub url: String,
+        pub platforms: Vec<super::code::LlamaPlatform>,
+    }
+
+    impl SdServer {
+        pub fn for_platform(&self, os: &str, arch: &str) -> Option<&super::code::LlamaPlatform> {
+            self.platforms.iter().find(|p| p.os == os && p.arch == arch)
+        }
+
+        pub fn release_url(&self, platform: &super::code::LlamaPlatform) -> String {
+            self.url
+                .replace("{build}", &self.build)
+                .replace("{archive}", &platform.archive)
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgCatalog")]
+    pub struct Catalog {
+        pub version: u32,
+        pub sd_server: SdServer,
+        pub models: Vec<Model>,
+    }
+
+    static PARSED: LazyLock<Catalog> = LazyLock::new(|| {
+        serde_json::from_str(CATALOG).expect("templates/img/catalog.json is valid")
+    });
+
+    pub fn catalog() -> &'static Catalog {
+        &PARSED
+    }
+
+    pub fn model(id: &str) -> Option<&'static Model> {
+        catalog().models.iter().find(|m| m.id == id)
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "ImgJobParams")]
+    pub struct JobParams {
+        pub model: String,
+        pub prompts: Vec<String>,
+        /// What the pictures should not show.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub negative: Option<String>,
+        /// The model's size and steps when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub width: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub height: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub steps: Option<u32>,
+        /// The first prompt's seed; each next prompt's is one more.
+        #[serde(default)]
+        pub seed: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "ImgUnitParams")]
+    pub struct UnitParams {
+        pub model: String,
+        pub index: u32,
+        pub prompt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub negative: Option<String>,
+        pub width: u32,
+        pub height: u32,
+        pub steps: u32,
+        pub cfg_scale: f32,
+        pub sampler: String,
+        #[ts(type = "number")]
+        pub seed: u64,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "ImgUnitOutput")]
+    pub struct UnitOutput {
+        /// The picture, PNG, base64 (standard alphabet, padded).
+        pub png: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgImage")]
+    pub struct Image {
+        pub index: u32,
+        pub prompt: String,
+        /// SHA-256 of the accepted PNG.
+        pub sha256: String,
+        pub bytes: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "ImgResult")]
+    pub struct JobResult {
+        pub images: Vec<Image>,
+    }
+}

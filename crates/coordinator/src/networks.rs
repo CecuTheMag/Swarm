@@ -853,6 +853,7 @@ pub async fn start_job(
     // Features that are switched off are refused before anything else (spec 0020).
     if body.template == protocol::templates::ai::ID
         || body.template == protocol::templates::code::ID
+        || body.template == protocol::templates::img::ID
     {
         crate::flags::require(&state.db, crate::flags::AI_JOBS, "language-model jobs").await?;
     }
@@ -1035,6 +1036,87 @@ pub async fn job_image(
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
     job_in(&state, id, job_id).await?;
     crate::api::image(&state, job_id).await
+}
+
+/// Which prompts of an image job have their picture decided (spec 0028).
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct Pictures {
+    /// Indexes of the prompts whose picture is decided, ascending.
+    pub ready: Vec<u32>,
+}
+
+#[utoipa::path(
+    operation_id = "networks_job_pictures",
+    get,
+    path = "/api/networks/{id}/jobs/{job}/pictures",
+    tag = "jobs",
+    params(("id" = uuid::Uuid, Path, description = "Network"), ("job" = uuid::Uuid, Path, description = "Job")),
+    responses((status = 200, description = "The prompts whose picture is decided", body = Pictures), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 404, description = "Not found, not an image job, or not visible to the caller", body = protocol::ApiError)),
+    security(("session" = []), ("api_key" = []))
+)]
+pub async fn job_pictures(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Path((id, job_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Pictures>, AppError> {
+    auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    let job = job_in(&state, id, job_id).await?;
+    if job.template != protocol::templates::img::ID {
+        return Err(AppError::NotFound);
+    }
+    let ready: Vec<i32> = sqlx::query_scalar(
+        "SELECT seq FROM units WHERE job_id = $1 AND status = 'done' ORDER BY seq",
+    )
+    .bind(job_id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(Pictures {
+        ready: ready.into_iter().map(|s| s as u32).collect(),
+    }))
+}
+
+#[utoipa::path(
+    operation_id = "networks_job_picture",
+    get,
+    path = "/api/networks/{id}/jobs/{job}/pictures/{index}",
+    tag = "jobs",
+    params(("id" = uuid::Uuid, Path, description = "Network"), ("job" = uuid::Uuid, Path, description = "Job"), ("index" = u32, Path, description = "The prompt's index, from 0")),
+    responses((status = 200, description = "The accepted picture of an image job's prompt (spec 0028)", body = Vec<u8>, content_type = "image/png"), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 404, description = "Not found, not decided yet, or not visible to the caller", body = protocol::ApiError)),
+    security(("session" = []), ("api_key" = []))
+)]
+pub async fn job_picture(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Path((id, job_id, index)): Path<(Uuid, Uuid, u32)>,
+) -> Result<axum::response::Response, AppError> {
+    auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    let job = job_in(&state, id, job_id).await?;
+    if job.template != protocol::templates::img::ID {
+        return Err(AppError::NotFound);
+    }
+    let output: Option<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
+        "SELECT output FROM units WHERE job_id = $1 AND seq = $2 AND status = 'done'",
+    )
+    .bind(job_id)
+    .bind(index as i32)
+    .fetch_optional(&state.db)
+    .await?
+    .flatten();
+    let png = output
+        .and_then(|o| crate::templates::img::png_of(&o.0).ok())
+        .ok_or(AppError::NotFound)?;
+    use axum::response::IntoResponse;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "image/png"),
+            // A decided picture never changes.
+            (axum::http::header::CACHE_CONTROL, "private, max-age=86400"),
+        ],
+        png,
+    )
+        .into_response())
 }
 
 /// `GET /api/join/{code}`: what a device sees before it joins.

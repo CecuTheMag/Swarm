@@ -1,6 +1,6 @@
 # 0028 — Images made by the swarm
 
-Status: spec (19 December 2026); after spec 0027
+Status: phase 1 built with simulated devices (19 December 2026); the tolerance and the real models wait for the owner's machines
 
 ## Problem
 
@@ -30,8 +30,8 @@ the whole picture at every step, so tiles made on different devices would not jo
   SHA-256; release `master-1263-a4c03b6` has macOS arm64, Linux x64 with Vulkan and
   Windows x64 with Vulkan). The model's GGUF files are pinned in the catalog by hash, as
   the code catalog's are; an agent offers `img:<model>` when it holds them
-  (`--image-model DIR`). Noise is made on the CPU (`--rng std_default`), so the same prompt,
-  seed and model give nearly the same picture on any graphics card.
+  (`--image-model DIR`). Whether the same prompt, seed and model give nearly the same
+  picture on any graphics card is what the measurement of T below finds out.
 - Phase 2, **browsers**: SD-Turbo through ONNX Runtime Web on WebGPU, where the device's
   memory allows (measured per device first; many phones will not have it).
 
@@ -48,6 +48,34 @@ they cannot be compared exactly; they can be compared closely:
   largest honest difference and the smallest dishonest one; if they overlap, phase 1 runs
   with quorum 1 and says so, instead of a check that does not hold.
 - Honeypots: units whose images were decided before, compared the same way.
+
+## As built (19 December 2026)
+
+- `templates/img/catalog.json` pins sd-server `master-1263-a4c03b6` (macOS arm64, Linux
+  x64 Vulkan, Windows x64 Vulkan: size and the SHA-256 GitHub publishes) and holds one model
+  so far, `test-sketch`: no weights, accepted only where test models are on, drawn by
+  simulated devices. A real model enters the catalog with its files' hashes **and its
+  measured T**, never before.
+- The coordinator's template checks each picture (base64 PNG, at most 3 MB, exactly the
+  size asked, decoded within a memory bound fixed by the largest size) and compares two by
+  their 64×64 grey copies against the model's T. A worker message may now be as large as
+  the largest picture (about 4.1 MB, was 512 KB).
+- `GET …/jobs/{job}/pictures` lists the prompts whose picture is decided;
+  `GET …/jobs/{job}/pictures/{index}` serves one. The console has „Картини с ИИ“ in the
+  job form (when language-model jobs are on) and a gallery that fills as pictures are
+  decided.
+- The agent: `--image-model DIR` checks the model's files (hashes remembered, as for the
+  code model), fetches the pinned sd-server as llama-server is, starts it at the first
+  unit with each file under its option (`--diffusion-model`, `--vae`, `--llm`,
+  `--clip_l`, `--t5xxl`), waits for `/sdcpp/v1/models/status`, and asks
+  `POST /sdapi/v1/txt2img` (prompt, negative_prompt, size, steps, cfg_scale, seed,
+  sampler_name); the base64 PNG it answers is the unit's output. It stops after 5 minutes
+  without work, and a unit called off (spec 0029) drops its request.
+- `sim-worker --image-model test-sketch` draws a picture from the prompt and seed with its
+  own noise in the last bits (as another graphics card would), so agreement goes through
+  the tolerance, never through equal bytes.
+- Not checked yet: the agent with the real sd-server and a real model (King), the zip's
+  layout on macOS (CI has no Apple-silicon runner), and T itself.
 
 ## Acceptance criteria
 
