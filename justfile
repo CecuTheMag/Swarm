@@ -187,6 +187,26 @@ backup-check server=env_var_or_default("SWARM_SERVER", "") key="~/.config/swarm/
     @test -n "{{server}}" || { echo "usage: just backup-check user@host (or set SWARM_SERVER)"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore-check.sh' < {{key}}
 
+# Brings the server's latest backup back to life on this machine and says how long it took
+# (spec 0040). The server is only read; everything decrypted is deleted at the end.
+restore-drill from=env_var_or_default("SWARM_SERVER", ""):
+    @test -n "{{from}}" || { echo "usage: just restore-drill user@host (or a dump file)"; exit 1; }
+    scripts/restore-drill.sh {{from}}
+
+# Copies the server's latest dump, still encrypted, to this machine: the server's own
+# copies are lost with its disk. Keeps the newest three here.
+backup-fetch server=env_var_or_default("SWARM_SERVER", "") to="~/swarm-server-backups":
+    @test -n "{{server}}" || { echo "usage: just backup-fetch user@host (or set SWARM_SERVER)"; exit 1; }
+    bash scripts/backup-fetch.sh {{server}} {{to}}
+
+# Puts the server's latest dump (or another in its ~/swarm-backups) in place of its
+# database: docs/restore.md. The database that was there is kept under another name.
+[confirm("Replace the server's database with a backup? The site stops for some minutes. (y/N)")]
+restore server dump="latest.dump.age" key="~/.config/swarm/backup.key":
+    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml stop coordinator'
+    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore.sh /backups/{{dump}}' < {{key}}; \
+      status=$?; ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml start coordinator'; exit $status
+
 # The releases come from the "Agent packages" workflow, which builds all three systems.
 # swarm-agent's installers for this machine, into dist/ (packaging/, spec 0022).
 package:
