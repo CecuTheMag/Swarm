@@ -78,7 +78,7 @@
 	const proof: { value: number; unit?: string; label: string }[] = [
 		{ value: 1000, label: 'устройства наведнъж в натоварващите тестове' },
 		{ value: 3, unit: 'с', label: 'до хванат измамник на живо' },
-		{ value: 0, label: 'инсталации и лични данни' },
+		{ value: 0, label: 'инсталации и профили за доброволеца' },
 		{ value: 1, label: 'докосване, за да се включите' }
 	];
 
@@ -100,26 +100,35 @@
 		}
 	];
 
-	const uses: { kind: 'render' | 'pi' | 'nn'; title: string; text: string; soon?: boolean }[] = [
+	// What people use it for today, the two that save a school the most work first.
+	const uses: { kind: 'week' | 'speech' | 'text' | 'nn' | 'dna'; title: string; text: string }[] = [
 		{
-			kind: 'render',
-			title: 'Реалистични изображения',
-			text: 'Проследяване на лъчи: всяко устройство изчислява парче от кадъра, а залата гледа как картината изплува.'
+			kind: 'week',
+			title: 'Седмично разписание на училището',
+			text: 'Въвеждате учители, паралелки, стаи и отсъствия. Устройствата търсят заедно вариант без застъпвания и с малко дупки, а вие местите часове на ръка и печатате готовото.'
 		},
 		{
-			kind: 'pi',
-			title: 'Научни симулации',
-			text: 'Метод Монте Карло с точен, повторим резултат: от числото π до физични модели.'
+			kind: 'speech',
+			title: 'Запис в текст',
+			text: 'Урок, интервю или събрание става текст или субтитри. Записът се обработва само от компютрите на вашата мрежа и се изтрива от сървъра, щом текстът е готов.'
+		},
+		{
+			kind: 'text',
+			title: 'Текстове с ИИ',
+			text: 'Езиков модел преразказва, редактира и превежда много текстове наведнъж, направо на вашите компютри.'
 		},
 		{
 			kind: 'nn',
 			title: 'Обучение на невронни мрежи',
-			text: 'Търсене на най-добрите настройки за малки модели, по едно обучение на устройство.',
-			soon: true
+			text: 'Десетки обучения с различни настройки наведнъж, с класация на живо. Най-добрият модел се изтегля.'
+		},
+		{
+			kind: 'dna',
+			title: 'Гени и белтъци',
+			text: 'Търсене на най-близките последователности в голяма база с точния алгоритъм на Смит и Уотърман.'
 		}
 	];
 
-	// The Monte Carlo card: points from a fixed seed, and the estimate they really give.
 	function mulberry(seed: number) {
 		return () => {
 			seed |= 0;
@@ -129,21 +138,19 @@
 			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 		};
 	}
-	const rnd = mulberry(42);
-	const dots = Array.from({ length: 160 }, () => {
-		const x = rnd();
-		const y = rnd();
-		return { x, y, inside: x * x + y * y <= 1 };
+	// The timetable card: five days of six lessons that find their places one by one.
+	const lessons = Array.from({ length: 30 }, (_, i) => {
+		const r = mulberry(i + 3);
+		return { i, tone: Math.floor(r() * 4), at: Math.floor(r() * 2600), free: i > 24 && r() < 0.6 };
 	});
-	const piEstimate = ((4 * dots.filter((d) => d.inside).length) / dots.length).toLocaleString(
-		'bg-BG',
-		{ minimumFractionDigits: 2, maximumFractionDigits: 2 }
-	);
-	// The render card: tiles of the frame, in the order a swarm happens to finish them.
-	const tiles = Array.from({ length: 40 }, (_, i) => ({
-		i,
-		at: Math.floor(mulberry(i + 7)() * 2400)
-	}));
+	const days = ['пн', 'вт', 'ср', 'чт', 'пт'];
+	// The speech card: a voice's loudness, louder in the middle of each phrase.
+	const voice = Array.from({ length: 44 }, (_, i) => {
+		const phrase = Math.abs(Math.sin((i / 44) * Math.PI * 3));
+		return { i, h: 8 + phrase * (34 + mulberry(i + 11)() * 50) };
+	});
+	// The alignment card: two sequences, one letter apart in two places.
+	const strands = ['GATTACAGCTTA', 'GATCACAGC-TA'].map((s) => [...s]);
 
 	const features: { icon: IconName; title: string; text: string }[] = [
 		{
@@ -257,8 +264,9 @@
 				Суперкомпютър от устройствата <span class="serif honey-text accent">около нас</span>.
 			</h1>
 			<p class="lead">
-				Рояк събира свободната мощ на телефони и компютри направо в браузъра и я превръща в
-				изчисления за училища и учени. Включвате се с едно докосване, без инсталиране.
+				Рояк събира свободната мощ на телефони и компютри. С нея едно училище прави седмичното си
+				разписание, превръща записи в текст и обучава невронни мрежи. Включвате се с едно докосване,
+				без инсталиране.
 			</p>
 			<div class="actions">
 				<a class="button lg primary" href={resolve('/worker')} use:magnetic>
@@ -363,28 +371,41 @@
 			{#each uses as u, i (u.title)}
 				<article class="card spot use" use:reveal={i * 80} use:inview>
 					<div class="art kind-{u.kind}" aria-hidden="true">
-						{#if u.kind === 'render'}
-							<div class="frame">
-								<div class="sphere"></div>
-								{#each tiles as t (t.i)}
-									<span class="tile" style:--d="{t.at}ms"></span>
+						{#if u.kind === 'week'}
+							<div class="week mono">
+								{#each days as d (d)}<span class="day">{d}</span>{/each}
+								{#each lessons as l (l.i)}
+									<span class="lesson t{l.tone}" class:free={l.free} style:--d="{l.at}ms"></span>
 								{/each}
 							</div>
-						{:else if u.kind === 'pi'}
-							<svg viewBox="0 0 100 100" class="mc">
-								<rect x="0.5" y="0.5" width="99" height="99" class="sq" />
-								<path d="M0 100 A100 100 0 0 0 100 0" class="arc" transform="translate(0 0)" />
-								{#each dots as d, k (k)}
-									<circle
-										cx={d.x * 100}
-										cy={100 - d.y * 100}
-										r="1.5"
-										class:in={d.inside}
-										style:--d="{k * 14}ms"
-									/>
+						{:else if u.kind === 'speech'}
+							<div class="speech">
+								<div class="voice">
+									{#each voice as v (v.i)}
+										<i style:height="{v.h}%" style:--d="{v.i * 70}ms"></i>
+									{/each}
+								</div>
+								<p class="line" style:--d="0ms"><b class="mono">00:04</b> Днес ще говорим за</p>
+								<p class="line" style:--d="1100ms">
+									<b class="mono">00:07</b> светлината и цветовете.
+								</p>
+							</div>
+						{:else if u.kind === 'text'}
+							<div class="pages">
+								{#each [0, 1, 2] as k (k)}
+									<div class="sheet" style:--d="{k * 450}ms"><i></i><i></i><i></i><i></i></div>
 								{/each}
-							</svg>
-							<span class="estimate mono">π ≈ {piEstimate}</span>
+							</div>
+						{:else if u.kind === 'dna'}
+							<div class="dna mono">
+								{#each strands as strand, row (row)}
+									{#each strand as base, k (k)}
+										<span class:same={strands[0][k] === strands[1][k]} style:--d="{k * 160}ms">
+											{base}
+										</span>
+									{/each}
+								{/each}
+							</div>
 						{:else}
 							<svg viewBox="0 0 120 80" class="nn">
 								{#each [20, 40, 60] as y1 (y1)}
@@ -409,14 +430,17 @@
 							</svg>
 						{/if}
 					</div>
-					<h3>
-						{u.title}
-						{#if u.soon}<span class="badge">скоро</span>{/if}
-					</h3>
+					<h3>{u.title}</h3>
 					<p class="muted">{u.text}</p>
 				</article>
 			{/each}
 		</div>
+		<p class="more-uses muted" use:reveal>
+			И още: код, проверен с тестове, ваши собствени програми, реалистични изображения и числото π.
+			<a class="more-link" href={resolve('/guide#jobs')}>
+				Всички задачи <Icon name="arrow" size={16} />
+			</a>
+		</p>
 	</section>
 
 	<!-- ============ Safety ============ -->
@@ -547,9 +571,13 @@
 				<span class="eyebrow">06 · Училища</span>
 				<h2>Компютърният кабинет работи и след последния час.</h2>
 				<p class="muted">
-					Хиляди училищни компютри стоят изключени по-голямата част от денонощието. Рояк ги превръща
-					в обща изчислителна мрежа без администраторски права и без да се инсталира нищо.
+					Училищните компютри стоят без работа по-голямата част от денонощието. С приложението Рояк
+					те смятат, докато никой не ги ползва, и спират, щом някой седне пред тях. На Windows се
+					инсталира без администраторски права, а където и това не може, стига отворена страница.
 				</p>
+				<a class="more-link" href={resolve('/guide#app')}>
+					Как се добавя кабинет <Icon name="arrow" size={16} />
+				</a>
 			</div>
 			<div
 				class="lab"
@@ -1009,8 +1037,21 @@
 	/* ---- Uses: cards with a small working picture each ---- */
 	.uses {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		gap: var(--s-4);
+	}
+	/* Two wide cards, then three. */
+	.use {
+		grid-column: span 2;
+	}
+	.use:nth-child(-n + 2) {
+		grid-column: span 3;
+	}
+	.more-uses {
+		margin: var(--s-5) 0 0;
+	}
+	.more-uses .more-link {
+		margin: 0 0 0 var(--s-2);
 	}
 	.use {
 		display: grid;
@@ -1061,119 +1102,182 @@
 		display: grid;
 		place-items: center;
 	}
-	/* Render: a sphere under tiles that clear in the order the swarm finishes them. */
-	.frame {
+	/* Timetable: lessons land in the week, a colour a subject. */
+	.week {
 		position: absolute;
-		inset: 0;
+		inset: 9% 12%;
 		display: grid;
-		grid-template-columns: repeat(8, 1fr);
-		grid-template-rows: repeat(5, 1fr);
+		grid-template-columns: repeat(5, 1fr);
+		grid-template-rows: auto repeat(6, 1fr);
+		gap: 5px;
 	}
-	.sphere {
-		position: absolute;
-		inset: 0;
-		background:
-			radial-gradient(
-				28% 44% at 38% 40%,
-				#fff6dc 0%,
-				#ffc14d 18%,
-				#e07b00 45%,
-				#5a2a00 75%,
-				transparent 77%
-			),
-			radial-gradient(60% 18% at 50% 88%, rgb(0 0 0 / 0.45), transparent 70%),
-			linear-gradient(180deg, #2a1d0e 0%, #3a2610 60%, #1c1309 61%, #120c06 100%);
+	.day {
+		font-size: 0.7rem;
+		color: var(--muted);
+		text-align: center;
 	}
-	.tile {
-		position: relative;
-		background: var(--surface-2);
-		border: 0.5px solid var(--border);
-		opacity: 1;
+	.lesson {
+		border-radius: 5px;
+		background: color-mix(in srgb, var(--brand) var(--tone), var(--surface-2));
+		border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
 	}
-	.use:global(.inview) .tile {
-		animation: clear 5.5s var(--ease) var(--d) infinite;
+	.lesson.t0 {
+		--tone: 14%;
 	}
-	@keyframes clear {
-		0% {
-			opacity: 1;
-			background: var(--surface-2);
-		}
-		4% {
-			opacity: 1;
-			background: color-mix(in srgb, var(--brand) 60%, transparent);
-		}
-		12%,
-		78% {
-			opacity: 0;
-		}
-		92%,
-		100% {
-			opacity: 1;
-			background: var(--surface-2);
-		}
+	.lesson.t1 {
+		--tone: 34%;
 	}
-	/* Monte Carlo: dots land; inside the quarter circle they are honey. */
-	/* The drawings sit in the frame's box, so their height is the frame's, not their own. */
-	.mc,
-	.nn {
-		position: absolute;
-		inset: 0;
-		margin: auto;
+	.lesson.t2 {
+		--tone: 58%;
 	}
-	.mc {
-		height: 82%;
-		width: auto;
-		overflow: visible;
+	.lesson.t3 {
+		--tone: 82%;
 	}
-	.mc .sq {
-		fill: none;
-		stroke: var(--border-strong);
+	.lesson.free {
+		background: transparent;
+		border: 1px dashed var(--border-strong);
 	}
-	.mc .arc {
-		fill: color-mix(in srgb, var(--brand) 7%, transparent);
-		stroke: var(--brand);
-		stroke-width: 0.8;
-	}
-	.mc circle {
-		fill: var(--faint);
-		opacity: 0;
-	}
-	.mc circle.in {
-		fill: var(--brand);
-	}
-	.use:global(.inview) .mc circle {
-		animation: land 6s var(--ease) var(--d) infinite;
+	.use:global(.inview) .lesson:not(.free) {
+		animation: land 7s var(--ease) var(--d) infinite backwards;
 	}
 	@keyframes land {
 		0% {
 			opacity: 0;
-			transform: scale(2);
+			transform: translateY(-10px) scale(0.9);
 		}
 		6%,
-		80% {
-			opacity: 0.9;
+		88% {
+			opacity: 1;
 			transform: none;
 		}
+		96%,
 		100% {
 			opacity: 0;
 		}
 	}
-	.mc circle {
-		transform-box: fill-box;
-		transform-origin: center;
-	}
-	.estimate {
+	/* Speech: a voice, and the words it becomes. */
+	.speech {
 		position: absolute;
-		right: 12px;
-		bottom: 10px;
-		padding: 3px 9px;
-		border-radius: var(--pill);
-		background: var(--glass-strong);
+		inset: 10% 10%;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto auto;
+		gap: 6px;
+	}
+	.voice {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.voice i {
+		flex: 1;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--brand) 70%, transparent);
+	}
+	.use:global(.inview) .voice i {
+		animation: speak 3.1s ease-in-out var(--d) infinite;
+	}
+	@keyframes speak {
+		0%,
+		30%,
+		100% {
+			opacity: 0.35;
+		}
+		12% {
+			opacity: 1;
+		}
+	}
+	.use .line {
+		padding: 5px 10px;
+		border-radius: 8px;
+		background: var(--bg-elevated);
+		border: 1px solid var(--border);
+		font-size: 0.8125rem;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.line b {
+		margin-right: 6px;
+		font-size: 0.72rem;
+		font-weight: 500;
 		color: var(--brand-ink);
-		font-size: 0.75rem;
+	}
+	.use:global(.inview) .line {
+		animation: land 7s var(--ease) var(--d) infinite backwards;
+	}
+	/* Texts: sheets written line by line. */
+	.pages {
+		display: flex;
+		gap: 10px;
+		height: 66%;
+	}
+	.sheet {
+		display: grid;
+		align-content: center;
+		gap: 8px;
+		width: 62px;
+		padding: 10px;
+		border-radius: 8px;
+		background: var(--bg-elevated);
+		border: 1px solid var(--border-strong);
+	}
+	.sheet i {
+		height: 4px;
+		border-radius: 2px;
+		background: var(--brand);
+		transform-origin: left;
+	}
+	.sheet i:nth-child(3n) {
+		width: 70%;
+	}
+	.use:global(.inview) .sheet i {
+		animation: write 5s var(--ease) var(--d) infinite backwards;
+	}
+	@keyframes write {
+		0% {
+			transform: scaleX(0);
+		}
+		22%,
+		100% {
+			transform: none;
+		}
+	}
+	/* Sequences: letters that match light up. */
+	.dna {
+		display: grid;
+		grid-template-columns: repeat(12, 1fr);
+		gap: 6px 2px;
+		width: 88%;
+		font-size: 0.875rem;
+		text-align: center;
+	}
+	.dna span {
+		padding: 4px 0;
+		border-radius: 5px;
+		color: var(--muted);
+	}
+	.dna .same {
+		color: var(--brand-ink);
+		background: color-mix(in srgb, var(--brand) 16%, transparent);
+	}
+	.use:global(.inview) .dna .same {
+		animation: match 4s var(--ease) var(--d) infinite;
+	}
+	@keyframes match {
+		0%,
+		100% {
+			background: transparent;
+		}
+		15%,
+		85% {
+			background: color-mix(in srgb, var(--brand) 16%, transparent);
+		}
 	}
 	/* A small network: signals run along its edges. */
 	.nn {
+		position: absolute;
+		inset: 0;
+		margin: auto;
 		width: 78%;
 		height: 82%;
 	}

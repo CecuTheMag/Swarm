@@ -62,3 +62,29 @@ for (const width of [320, 375]) {
 		}
 	});
 }
+
+// Spec 0037: the home page leads with what a school uses, and promises nothing to come.
+test('the home page names the timetable and speech first, and leads to the guide', async ({
+	page
+}) => {
+	await page.goto('/');
+	const uses = page.locator('.uses h3');
+	await expect(uses.nth(0)).toContainText('разписание');
+	await expect(uses.nth(1)).toContainText('Запис в текст');
+	await expect(page.locator('main')).not.toContainText('скоро');
+	await page.getByRole('link', { name: 'Как се добавя кабинет' }).click();
+	await expect(page).toHaveURL('/guide#app');
+	await expect(page.locator('#app')).toBeInViewport();
+});
+
+test('the guide adds a lab with the app, and keeps the command line folded away', async ({
+	page
+}) => {
+	await page.goto('/guide');
+	const app = page.locator('#app');
+	await expect(app.locator('ol > li').first()).toContainText('страницата за изтегляне');
+	const command = app.getByText('swarm-agent install --join КОД');
+	await expect(command).toBeHidden();
+	await app.locator('summary').click();
+	await expect(command).toBeVisible();
+});
