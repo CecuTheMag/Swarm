@@ -117,7 +117,9 @@ test('a deputy director imports the plan, corrects it, searches and prints', asy
 	await page.getByTestId('school-name').fill('Моето име');
 	await page.getByTestId('school-name').press('Tab');
 	await page.getByTestId('save-school').click();
-	await expect(page.getByTestId('school-error')).toContainText('version 3');
+	await expect(page.getByTestId('school-error')).toContainText(
+		'Междувременно училището е променено от '
+	);
 	await page.reload();
 	await expect(page.getByTestId('school-name')).toHaveValue('ПМГ, I срок');
 

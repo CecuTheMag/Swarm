@@ -3,6 +3,7 @@
 	import { authHeaders, loadPassword } from '#lib/password.ts';
 	import { deviceLabel, type Totals } from '#lib/dashboard/state.ts';
 	import type { AddCheaters } from '#lib/protocol/AddCheaters.ts';
+	import { ApiFailure, failureText } from '#lib/api.ts';
 	import type { ApiError } from '#lib/protocol/ApiError.ts';
 	import type { WorkerSummary } from '#lib/protocol/WorkerSummary.ts';
 
@@ -59,10 +60,13 @@
 							: 'Сесията изтече. Влезте отново.'
 						: res.status === 404
 							? 'Устройството вече не е свързано.'
-							: ((await res.json()) as ApiError).error
+							: failureText(new ApiFailure(res.status, ((await res.json()) as ApiError).error))
 			};
 		} catch (e) {
-			message = { bad: true, text: e instanceof Error ? e.message : String(e) };
+			message = {
+				bad: true,
+				text: failureText(e instanceof TypeError ? new ApiFailure(0, e.message) : e)
+			};
 		} finally {
 			busy = false;
 		}
