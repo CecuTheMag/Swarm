@@ -1,6 +1,6 @@
 # 0028 — Images made by the swarm
 
-Status: phase 1 built with simulated devices (19 December 2026); the tolerance and the real models wait for the owner's machines
+Status: phase 1 built with simulated devices (19 December 2026); the tolerance measured on three graphics cards (26 December 2026): it does not hold as designed, so no real model is in the catalog yet
 
 ## Problem
 
@@ -76,6 +76,28 @@ they cannot be compared exactly; they can be compared closely:
   the tolerance, never through equal bytes.
 - Not checked yet: the agent with the real sd-server and a real model (King), the zip's
   layout on macOS (CI has no Apple-silicon runner), and T itself.
+
+## The tolerance, measured (26 December 2026)
+
+FLUX.2 Klein 4B (Apache-2.0, 4 steps, 512×512) with the pinned sd-server drew 12 prompts on
+King's RTX 4060, the ThinkPad's Radeon and the MacBook's M1 Max
+([measurements](../measurements.md#images-on-three-graphics-cards-spec-0028)). Honest pictures of one
+unit differ by up to 0.109. A picture of another prompt differs by at least 0.177, but
+another seed by as little as 0.024 and one step fewer by 0.005. **They overlap**: one T
+catches a picture of something else, not another seed or skipped steps. By the rule above
+the check does not hold, and criterion 2 is not met.
+
+Why honest pictures part: sd-server picks its attention and convolution code by a speed
+probe on each card, and computes in 16 bits where it can. With the choices fixed
+(`--attn-type off --linear-type raw`, `GGML_VK_DISABLE_F16=1`) the largest honest
+difference on four prompts fell to 0.039, still above the least of another seed: a yellow
+flower on white hardly changes with the seed. Divided by the picture's own contrast the two
+sides part (honest at most 0.21, another seed at least 0.28), but that measure was picked
+on these same pictures, so it needs new ones before it is believed.
+
+Next: the fixed choices and the contrast measure on new prompts. If they part there too,
+the model enters the catalog with that T; if not, with quorum 1, and the console says that
+pictures are not checked. Skipped steps stay uncaught either way.
 
 ## Acceptance criteria
 
