@@ -184,6 +184,12 @@ export function apply(state: DashboardState, event: DashboardEvent, now: number)
 		case 'job_updated':
 			return { ...s, jobs: { ...s.jobs, [event.job.id]: event.job } };
 
+		case 'job_removed': {
+			const jobs = { ...s.jobs };
+			delete jobs[event.job_id];
+			return { ...s, jobs };
+		}
+
 		case 'units_completed': {
 			// One batch per fraction of a second: copying the maps here is cheap, unlike
 			// once per unit with a thousand devices.

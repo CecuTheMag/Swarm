@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { api, failureText } from '#lib/api.ts';
+	import { api, failureText, isMissing } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { OUTCOME_TEXT } from '#lib/console/pytest.ts';
 	import {
@@ -31,7 +31,7 @@
 			run = await api<TeamRun>(base);
 			error = null;
 		} catch (e) {
-			if (failureText(e) === 'not found') missing = true;
+			if (isMissing(e)) missing = true;
 			else error = failureText(e);
 		}
 	}

@@ -33,6 +33,9 @@ export async function api<T = unknown>(
 	return data as T;
 }
 
+/** Whether a call failed because there is no such thing (or it is not ours to see). */
+export const isMissing = (e: unknown) => e instanceof ApiFailure && e.status === 404;
+
 /** A failure said plainly for the console. */
 export function failureText(e: unknown): string {
 	if (e instanceof ApiFailure) {

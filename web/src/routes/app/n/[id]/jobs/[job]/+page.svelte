@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { api, failureText } from '#lib/api.ts';
+	import { api, failureText, isMissing } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import SweepCurves from '#lib/console/SweepCurves.svelte';
 	import SweepHeatmap from '#lib/console/SweepHeatmap.svelte';
@@ -39,7 +39,7 @@
 			]);
 			error = null;
 		} catch (e) {
-			if (failureText(e) === 'not found') missing = true;
+			if (isMissing(e)) missing = true;
 			else error = failureText(e);
 		}
 	}

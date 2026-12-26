@@ -198,6 +198,15 @@ pub struct UpdateNetwork {
     pub new_join_code: Option<bool>,
 }
 
+/// `PATCH /api/networks/{id}/jobs/{job}` (spec 0038).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct UpdateJob {
+    /// Puts a finished job away, or back in the list.
+    pub hidden: bool,
+}
+
 /// Tells a missing field (leave as is) from `null` (clear).
 mod serde_with_double_option {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};

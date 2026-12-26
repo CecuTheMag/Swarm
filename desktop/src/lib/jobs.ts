@@ -1,6 +1,7 @@
 // New jobs from the app and their results in words (spec 0031): the console's own
 // shapes (web/src/lib/protocol), fewer knobs. Tested in jobs.spec.ts.
 
+import { jobError } from '$web/lib/console/job-error';
 import type { JobSummary } from '$web/lib/protocol/JobSummary';
 import type { PiResult } from '$web/lib/protocol/PiResult';
 import type { AiResult } from '$web/lib/protocol/AiResult';
@@ -131,7 +132,7 @@ export const STATUS: Record<JobSummary['status'], string> = {
 /** A job's result in one line, or null before there is one. */
 export function summary(job: JobSummary): string | null {
 	const r = job.result as unknown;
-	if (!r) return job.error ? `Грешка: ${job.error}` : null;
+	if (!r) return job.error === 'cancelled' ? 'Спряна' : jobError(job);
 	switch (job.template) {
 		case 'pi': {
 			const p = r as PiResult;

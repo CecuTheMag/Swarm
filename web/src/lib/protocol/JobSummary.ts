@@ -15,4 +15,8 @@ quorum: number,
  * The network that submitted it, when it runs on the public network for another
  * network (spec 0012).
  */
-owner_network_id: string | null, created_at: number, finished_at: number | null, };
+owner_network_id: string | null, created_at: number, finished_at: number | null, 
+/**
+ * Put away by its network (spec 0038): left out of the list of jobs.
+ */
+hidden: boolean, };

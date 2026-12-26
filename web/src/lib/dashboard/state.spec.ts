@@ -30,7 +30,8 @@ const job = (id: string, created_at: number, units_done = 0): JobSummary => ({
 	owner_network_id: null,
 	result: null,
 	created_at,
-	finished_at: null
+	finished_at: null,
+	hidden: false
 });
 
 const worker = (id: string): WorkerSummary => ({

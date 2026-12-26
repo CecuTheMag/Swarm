@@ -202,6 +202,10 @@ impl Template for Sw {
         Some(p.database.into_bytes())
     }
 
+    fn blob_field(&self) -> Option<&'static str> {
+        Some("database")
+    }
+
     fn stored_params(&self, params: &Value) -> Value {
         let Ok(p) = parse::<JobParams>(params, "params") else {
             return params.clone();

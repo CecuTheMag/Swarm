@@ -201,6 +201,20 @@ async fn device(addr: &str, join_code: Option<&str>, client: Uuid) -> (Ws, Devic
     }
 }
 
+/// The live view of `network` as the platform admin sees it.
+async fn live_view(addr: &str, network: Uuid) -> Ws {
+    let login = Browser::new(addr).login(ADMIN.0, ADMIN.1).await;
+    let cookie = login.headers()["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().parse().unwrap();
+    let mut request =
+        tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(format!(
+            "ws://{addr}/ws/networks/{network}/live"
+        ))
+        .unwrap();
+    request.headers_mut().insert("cookie", cookie);
+    connect_async(request).await.unwrap().0
+}
+
 async fn request_work(ws: &mut Ws) -> CoordinatorMessage {
     ws.send(Message::text(r#"{"type":"request_work"}"#))
         .await
@@ -2163,6 +2177,200 @@ async fn devices_diagnose_each_other_and_the_network_sees_its_health(db: PgPool)
     for r in running {
         r.abort();
     }
+}
+
+/// Old jobs (spec 0038): an admin puts finished ones away and takes them back, an owner
+/// deletes them with what only they used, and nobody touches a running one.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn finished_jobs_are_put_away_or_deleted_by_who_may(db: PgPool) {
+    use reqwest::Method;
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let lab = owner.create_network("Lab 38").await;
+    let other = owner.create_network("Other 38").await;
+    let admin = owner.invite_member(lab.id, "admin", "admin38@x.bg").await;
+    let viewer = owner.invite_member(lab.id, "viewer", "viewer38@x.bg").await;
+    let key: CreatedApiKey = owner
+        .post(
+            &format!("/api/networks/{}/keys", lab.id),
+            json!({ "label": "script" }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let path = |job: Uuid| format!("/api/networks/{}/jobs/{job}", lab.id);
+    let list = async |query: &str| -> Vec<Uuid> {
+        let jobs: Vec<JobSummary> = viewer
+            .get(&format!("/api/networks/{}/jobs{query}", lab.id))
+            .await
+            .json()
+            .await
+            .unwrap();
+        jobs.iter().map(|j| j.id).collect()
+    };
+
+    let job = owner.pi_job(lab.id, 2).await;
+    let hide = json!({ "hidden": true });
+    // Running: stopped first.
+    for (method, body) in [(Method::PATCH, hide.clone()), (Method::DELETE, json!({}))] {
+        let res = owner.send(method, &path(job.id), body).await;
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+    sim_worker::run(sim(&addr, Some(&lab.join_code)))
+        .await
+        .unwrap();
+    let newer = owner.pi_job(lab.id, 1).await;
+
+    let mut live = live_view(&addr, lab.id).await;
+    assert!(next_text(&mut live).await.contains("snapshot"));
+    let status = |res: reqwest::Response| res.status();
+    assert_eq!(
+        status(viewer.patch(&path(job.id), hide.clone()).await),
+        StatusCode::FORBIDDEN
+    );
+    let res = admin.patch(&path(job.id), hide.clone()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.json::<JobSummary>().await.unwrap().hidden);
+    let gone: DashboardEvent = serde_json::from_str(&next_text(&mut live).await).unwrap();
+    assert_eq!(gone, DashboardEvent::JobRemoved { job_id: job.id });
+    assert_eq!(list("").await, [newer.id]);
+    assert_eq!(list("?hidden=true").await, [job.id]);
+    // Its results are still there, and it comes back whole.
+    assert!(owner.job(lab.id, job.id).await.result.is_some());
+    let back = admin.patch(&path(job.id), json!({ "hidden": false })).await;
+    assert_eq!(back.status(), StatusCode::OK);
+    assert_eq!(list("").await, [newer.id, job.id]);
+    let until = |j: &JobSummary| format!("?until={}", j.created_at);
+    assert_eq!(list(&until(&newer)).await, [newer.id, job.id]);
+    assert_eq!(list(&until(&job)).await, [job.id]);
+
+    // Deleting is the owner's: no admin, no script, not through another network.
+    assert_eq!(
+        status(admin.send(Method::DELETE, &path(job.id), json!({})).await),
+        StatusCode::FORBIDDEN
+    );
+    let script = Client::new()
+        .delete(format!("http://{addr}{}", path(job.id)))
+        .bearer_auth(&key.key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(script.status(), StatusCode::FORBIDDEN);
+    let elsewhere = format!("/api/networks/{}/jobs/{}", other.id, job.id);
+    assert_eq!(
+        status(owner.send(Method::DELETE, &elsewhere, json!({})).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        status(owner.send(Method::DELETE, &path(job.id), json!({})).await),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        status(owner.get(&path(job.id)).await),
+        StatusCode::NOT_FOUND
+    );
+    let (units, leases): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM units WHERE job_id = $1), (SELECT count(*) FROM leases)",
+    )
+    .bind(job.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((units, leases), (0, 0));
+    assert_eq!(list("").await, [newer.id]);
+}
+
+/// A deleted job takes its stored inputs with it only when no other job uses them, and a
+/// model's code takes the job that tested it (spec 0038).
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_deleted_job_takes_only_what_nothing_else_uses(db: PgPool) {
+    use reqwest::Method;
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let lab = owner.create_network("Lab 39").await;
+    let jobs = format!("/api/networks/{}/jobs", lab.id);
+    let school: Value = owner
+        .get("/api/timetables/example?classes=4")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let mut made = Vec::new();
+    for seed in [1, 2] {
+        let res = owner
+            .post(
+                &jobs,
+                json!({"template": "tt", "params": {
+                    "school": school, "searches": 1, "iterations": 10_000, "seed": seed}}),
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::CREATED, "{:?}", res.text().await);
+        let job: JobSummary = res.json().await.unwrap();
+        owner
+            .post(&format!("{jobs}/{}/cancel", job.id), json!({}))
+            .await;
+        made.push(job.id);
+    }
+    let blobs = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM blobs")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let delete = async |job: Uuid| {
+        owner
+            .send(Method::DELETE, &format!("{jobs}/{job}"), json!({}))
+            .await
+            .status()
+    };
+    assert_eq!(blobs().await, 1, "both searches share the school");
+    assert_eq!(delete(made[0]).await, StatusCode::NO_CONTENT);
+    assert_eq!(blobs().await, 1, "the other search still needs it");
+    assert_eq!(delete(made[1]).await, StatusCode::NO_CONTENT);
+    assert_eq!(blobs().await, 0);
+
+    let (code, check) = (
+        owner.pi_job(lab.id, 1).await.id,
+        owner.pi_job(lab.id, 1).await.id,
+    );
+    sqlx::query("UPDATE jobs SET status = 'done', finished_at = now(), result = $2 WHERE id = $1")
+        .bind(code)
+        .bind(json!({ "check_job": check }))
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        delete(code).await,
+        StatusCode::CONFLICT,
+        "still being tested"
+    );
+    owner
+        .post(&format!("{jobs}/{check}/cancel"), json!({}))
+        .await;
+    // Part of a team's work that goes on (spec 0035).
+    let run = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO team_runs (id, network_id, model, goal, steps) VALUES ($1, $2, 'm', 'g', $3)",
+    )
+    .bind(run)
+    .bind(lab.id)
+    .bind(json!([{ "job_id": check }]))
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(delete(code).await, StatusCode::CONFLICT);
+    sqlx::query("UPDATE team_runs SET status = 'done' WHERE id = $1")
+        .bind(run)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(delete(code).await, StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 /// Every route of a network, as the API description lists it, tried by someone of another

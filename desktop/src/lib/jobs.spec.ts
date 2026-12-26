@@ -57,7 +57,8 @@ describe('summary', () => {
 		quorum: 2,
 		owner_network_id: null,
 		created_at: 0,
-		finished_at: 0
+		finished_at: 0,
+		hidden: false
 	});
 
 	it('says each kind’s result in one line', () => {
@@ -66,7 +67,8 @@ describe('summary', () => {
 		);
 		expect(summary(job('pytest', { solved: 2, tasks: [{}, {}, {}] }))).toBe('2 от 3 задачи решени');
 		expect(summary(job('pi', null))).toBeNull();
-		expect(summary({ ...job('pi', null), error: 'boom' })).toBe('Грешка: boom');
+		expect(summary({ ...job('pi', null), error: 'boom' })).toBe('Не завърши: boom');
+		expect(summary({ ...job('pi', null), error: 'cancelled' })).toBe('Спряна');
 		expect(jobName(job('program', null))).toBe('Програма');
 		expect(jobName(job('nn', null))).toBe('Невронна мрежа');
 	});

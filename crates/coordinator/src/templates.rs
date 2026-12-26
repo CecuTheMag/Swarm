@@ -62,6 +62,10 @@ pub trait Template: Send + Sync {
     fn load_blob(&self, _sha256: &str, _bytes: &[u8]) -> Result<(), String> {
         Ok(())
     }
+    /// The field of a unit's parameters with the SHA-256 of [`Template::blob`].
+    fn blob_field(&self) -> Option<&'static str> {
+        None
+    }
     /// The largest GPU buffer a device needs for this job's units, or none when any device
     /// can compute them: a language model's weights (spec 0017).
     fn min_gpu_buffer(&self, _params: &Value) -> Option<u64> {

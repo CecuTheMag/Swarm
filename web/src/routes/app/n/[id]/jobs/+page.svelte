@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { kindIcon, kindName } from '#lib/console/kinds.ts';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -7,24 +6,16 @@
 	import { sortedJobs } from '#lib/dashboard/state.ts';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
+	import JobList from '#lib/console/JobList.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
-	import type { JobStatus } from '#lib/protocol/JobStatus.ts';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
-	import type { PiResult } from '#lib/protocol/PiResult.ts';
-	import type { PtResult } from '#lib/protocol/PtResult.ts';
-	import type { NnResult } from '#lib/protocol/NnResult.ts';
 	import type { ProgramSummary } from '#lib/protocol/ProgramSummary.ts';
-	import type { TtResult } from '#lib/protocol/TtResult.ts';
 	import type { TtSchool } from '#lib/protocol/TtSchool.ts';
-	import type { SwResult } from '#lib/protocol/SwResult.ts';
 	import { parseQueries } from '#lib/sw.ts';
 	import { EXAMPLE_TEXT as pyExample, parseTasks } from '#lib/console/pytest.ts';
-	import type { PytestResult } from '#lib/protocol/PytestResult.ts';
 	import { EXAMPLE_TEXT as codeExample, parseCodeTasks } from '#lib/console/code.ts';
 	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
-	import type { CodeResult } from '#lib/protocol/CodeResult.ts';
-	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
+	import { encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
 	import {
 		aiCatalogText,
@@ -469,49 +460,6 @@
 			error = failureText(e);
 		} finally {
 			busy = false;
-		}
-	}
-
-	/** The owner takes the results that wait for a second device as they are (spec 0018). */
-	async function acceptUnchecked(job: string) {
-		error = null;
-		try {
-			await api(`/api/networks/${id}/jobs/${job}/accept-unchecked`, { body: {} });
-		} catch (e) {
-			error = failureText(e);
-		}
-	}
-
-	async function stop(job: string) {
-		error = null;
-		try {
-			await api(`/api/networks/${id}/jobs/${job}/cancel`, { body: {} });
-		} catch (e) {
-			error = failureText(e);
-		}
-	}
-
-	const statusText: Record<JobStatus, string> = {
-		queued: 'чака',
-		running: 'изчислява се',
-		done: 'готова',
-		failed: 'неуспешна'
-	};
-	const piResult = (r: unknown) => r as PiResult;
-	const ptResult = (r: unknown) => r as PtResult;
-	const nnResult = (r: unknown) => r as NnResult;
-
-	const ttResult = (r: unknown) => r as TtResult;
-	const swResult = (r: unknown) => r as SwResult;
-	/** A program job shows its program's name. */
-	const jobName = (job: JobSummary) => kindName(job);
-
-	async function download(job: string) {
-		error = null;
-		try {
-			await downloadOutputs(id, job);
-		} catch (e) {
-			error = failureText(e);
 		}
 	}
 </script>
@@ -1327,189 +1275,9 @@
 	</section>
 {/if}
 
-<section class="card">
-	<h2>Задачи</h2>
-	{#if jobs.length === 0}
-		<p class="muted">Още няма задачи{admin ? '. Пуснете първата отгоре.' : '.'}</p>
-	{:else}
-		<ul class="jobs">
-			{#each jobs as job (job.id)}
-				<li class="job" data-testid="job" data-job-id={job.id} data-status={job.status}>
-					<div class="main">
-						<span class="kind">
-							<Icon name={kindIcon(job.template)} size={18} />
-							{jobName(job)}
-						</span>
-						{#if job.owner_network_id}<span class="badge">на общата мрежа</span>{/if}
-						<span
-							class="badge"
-							class:ok={job.status === 'done'}
-							class:bad={job.status === 'failed'}
-							class:live={job.status === 'running'}
-						>
-							{job.error === 'cancelled' ? 'спряна' : statusText[job.status]}
-						</span>
-					</div>
-					<div class="prog">
-						<div class="progress">
-							<div style:width="{(100 * job.units_done) / job.units_total}%"></div>
-						</div>
-						<span class="muted count">{job.units_done}/{job.units_total}</span>
-					</div>
-					<div class="result">
-						{#if job.template === 'pt'}
-							<a href="{resolve('/app/n/[id]/live', { id })}?job={job.id}">На живо</a>
-							{#if job.result}
-								<span class="muted">
-									{ptResult(job.result).width}×{ptResult(job.result).height}
-								</span>
-							{/if}
-						{:else if job.template === 'nn'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]', { id, job: job.id })}
-								data-testid="sweep-link"
-							>
-								Класация
-							</a>
-							{#if job.result && nnResult(job.result).rows.length > 0}
-								<span class="muted">
-									най-добра: {(nnResult(job.result).rows[0].accuracy * 100).toFixed(1)} %
-								</span>
-							{/if}
-						{:else if job.template === 'tt'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/timetable', { id, job: job.id })}
-								data-testid="timetable-link"
-							>
-								Разписание
-							</a>
-							{#if job.result}
-								<span class="muted">
-									{ttResult(job.result).cost.hard === 0 ? 'валидно' : 'с нарушения'} · оценка {ttResult(
-										job.result
-									).cost.total}
-								</span>
-							{/if}
-						{:else if job.template === 'sw'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/alignment', { id, job: job.id })}
-								data-testid="alignment-link"
-							>
-								Попадения
-							</a>
-							{#if job.result && swResult(job.result).queries[0]?.hits[0]}
-								<span class="muted">
-									най-близо: {swResult(job.result).queries[0].hits[0].name}
-								</span>
-							{/if}
-						{:else if job.template === 'pytest'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/tests', { id, job: job.id })}
-								data-testid="tests-link"
-							>
-								Тестове
-							</a>
-							{#if job.result}
-								<span class="muted">
-									решени {(job.result as unknown as PytestResult).solved} от {(
-										job.result as unknown as PytestResult
-									).tasks.length}
-								</span>
-							{/if}
-						{:else if job.template === 'code'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/code', { id, job: job.id })}
-								data-testid="code-link"
-							>
-								Решения
-							</a>
-							{#if job.result}
-								{@const check = jobs.find(
-									(j) => j.id === (job.result as unknown as CodeResult).check_job
-								)}
-								<span class="muted">
-									{check?.result
-										? `решени ${(check.result as unknown as PytestResult).solved} от ${(job.result as unknown as CodeResult).tasks.length}`
-										: 'проверява се'}
-								</span>
-							{/if}
-						{:else if job.template === 'ai'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/answers', { id, job: job.id })}
-								data-testid="answers-link"
-							>
-								Отговори
-							</a>
-						{:else if job.template === 'asr'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/transcript', { id, job: job.id })}
-								data-testid="transcript-link"
-							>
-								Препис
-							</a>
-						{:else if job.template === 'img'}
-							<a
-								href={resolve('/app/n/[id]/jobs/[job]/pictures', { id, job: job.id })}
-								data-testid="pictures-link"
-							>
-								Галерия
-							</a>
-						{:else if job.template === 'program'}
-							{#if job.status === 'done'}
-								<button
-									class="secondary sm"
-									data-testid="download"
-									onclick={() => download(job.id)}
-								>
-									Изтегли резултатите
-								</button>
-							{/if}
-						{:else if job.template === 'chat'}
-							<!-- An agent's request through Рояк (spec 0027), a diagnosis or a summary
-							     of self-healing (spec 0034): the answer went back to whoever asked. -->
-							<span class="muted small">отговорът отиде при този, който пита</span>
-						{:else if job.template === 'pi' && job.result}
-							<span>π ≈ <strong>{piResult(job.result).pi.toFixed(6)}</strong></span>
-						{/if}
-						{#if job.error && job.error !== 'cancelled'}
-							<span class="muted small">{job.error}</span>
-						{/if}
-					</div>
-					{#if admin && (job.status === 'queued' || job.status === 'running')}
-						<ConfirmButton
-							label="Спри"
-							confirm="Да се спре ли задачата?"
-							onconfirm={() => stop(job.id)}
-							testid="stop-job"
-						/>
-					{/if}
-					{#if (job.status === 'queued' || job.status === 'running') && !network.view?.public && job.quorum > (network.view?.devices_online ?? 0)}
-						<div class="needs-more" data-testid="needs-more" role="status">
-							<p class="muted small">
-								Всяка част се проверява от {job.quorum} устройства, а на линия има {network.view
-									?.devices_online ?? 0}. Включете още едно устройство или приемете получените
-								резултати без втора проверка.
-							</p>
-							{#if admin}
-								<ConfirmButton
-									label="Приеми без втора проверка"
-									confirm="Да се приемат ли резултатите?"
-									onconfirm={() => acceptUnchecked(job.id)}
-									testid="accept-unchecked"
-								/>
-							{/if}
-						</div>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+<JobList {jobs} />
 
 <style>
-	section + section {
-		margin-top: var(--s-4);
-	}
 	h2 {
 		font-size: var(--text-lg);
 		margin: 0 0 var(--s-3);
@@ -1560,64 +1328,6 @@
 	.new button[type='submit'] {
 		justify-self: start;
 	}
-	.jobs {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	.job {
-		display: grid;
-		grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(0, 1.2fr) auto;
-		gap: var(--s-4);
-		align-items: center;
-		padding: 14px 0;
-		border-bottom: 1px solid var(--border);
-		font-size: var(--text-sm);
-	}
-	.needs-more {
-		grid-column: 1 / -1;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--s-3);
-	}
-	.needs-more p {
-		margin: 0;
-		flex: 1 1 260px;
-	}
-	.job:last-child {
-		border-bottom: 0;
-	}
-	.main {
-		display: flex;
-		gap: var(--s-3);
-		align-items: center;
-		flex-wrap: wrap;
-	}
-	.kind {
-		display: inline-flex;
-		gap: 8px;
-		align-items: center;
-		font-weight: 600;
-	}
-	.prog {
-		display: flex;
-		gap: var(--s-3);
-		align-items: center;
-	}
-	.prog .progress {
-		flex: 1;
-	}
-	.count {
-		font-size: var(--text-xs);
-		font-variant-numeric: tabular-nums;
-	}
-	.result {
-		display: grid;
-		gap: 2px;
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
 	.small {
 		font-size: var(--text-xs);
 	}
@@ -1625,16 +1335,6 @@
 	@media (max-width: 480px) {
 		.stack-sm {
 			grid-auto-flow: row;
-		}
-	}
-	@media (max-width: 800px) {
-		.job {
-			grid-template-columns: minmax(0, 1fr) auto;
-			gap: var(--s-2) var(--s-3);
-		}
-		.prog,
-		.result {
-			grid-column: 1 / -1;
 		}
 	}
 

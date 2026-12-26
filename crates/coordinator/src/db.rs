@@ -55,6 +55,7 @@ struct JobRow {
     owner_network_id: Option<Uuid>,
     created_at: OffsetDateTime,
     finished_at: Option<OffsetDateTime>,
+    hidden: bool,
 }
 
 impl From<JobRow> for JobSummary {
@@ -74,6 +75,7 @@ impl From<JobRow> for JobSummary {
             owner_network_id: r.owner_network_id,
             created_at: unix_ms(r.created_at),
             finished_at: r.finished_at.map(unix_ms),
+            hidden: r.hidden,
         }
     }
 }
@@ -82,7 +84,7 @@ impl From<JobRow> for JobSummary {
 macro_rules! job_columns {
     () => {
         "id, network_id, template, status, params, units_total, units_done, result, error, quorum,
-         owner_network_id, created_at, finished_at"
+         owner_network_id, created_at, finished_at, hidden_at IS NOT NULL AS hidden"
     };
 }
 
@@ -307,10 +309,37 @@ pub async fn recent_jobs(
     let rows: Vec<JobRow> = sqlx::query_as(concat!(
         "SELECT ",
         job_columns!(),
-        " FROM jobs WHERE network_id = $1 OR owner_network_id = $1
-          ORDER BY created_at DESC LIMIT $2"
+        " FROM jobs WHERE (network_id = $1 OR owner_network_id = $1)
+            AND (hidden_at IS NULL OR status IN ('queued', 'running'))
+          ORDER BY created_at DESC, id DESC LIMIT $2"
     ))
     .bind(network_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+/// The jobs created up to `until` (Unix milliseconds, that one included), newest first:
+/// those listed, or those put away (spec 0038).
+pub async fn older_jobs(
+    db: &PgPool,
+    network_id: Uuid,
+    hidden: bool,
+    until: Option<i64>,
+    limit: i64,
+) -> sqlx::Result<Vec<JobSummary>> {
+    let rows: Vec<JobRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        job_columns!(),
+        " FROM jobs WHERE (network_id = $1 OR owner_network_id = $1)
+            AND (hidden_at IS NOT NULL AND status IN ('done', 'failed')) = $2
+            AND ($3::bigint IS NULL OR created_at < to_timestamp(($3 + 1) / 1000.0))
+          ORDER BY created_at DESC, id DESC LIMIT $4"
+    ))
+    .bind(network_id)
+    .bind(hidden)
+    .bind(until)
     .bind(limit)
     .fetch_all(db)
     .await?;

@@ -14,6 +14,7 @@ pub mod hours;
 pub mod mcp;
 pub mod models;
 pub mod networks;
+pub mod old_jobs;
 pub mod openai;
 pub mod openapi;
 pub mod render;
@@ -168,7 +169,12 @@ pub fn router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(3 << 20)),
         )
         .route("/api/timetables/example", get(api::example_school))
-        .route("/api/networks/{id}/jobs/{job}", get(networks::get_job))
+        .route(
+            "/api/networks/{id}/jobs/{job}",
+            get(networks::get_job)
+                .patch(old_jobs::update)
+                .delete(old_jobs::delete),
+        )
         // A found timetable as a person edited it (spec 0015).
         .route(
             "/api/networks/{id}/jobs/{job}/timetable",

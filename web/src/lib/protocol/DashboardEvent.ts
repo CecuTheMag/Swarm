@@ -27,4 +27,4 @@ units_redone: number, } | { "type": "units_completed",
 /**
  * Units decided in this batch.
  */
-units: number, jobs: Array<JobProgress>, workers: Array<WorkerProgress>, } | { "type": "job_updated", job: JobSummary, };
+units: number, jobs: Array<JobProgress>, workers: Array<WorkerProgress>, } | { "type": "job_updated", job: JobSummary, } | { "type": "job_removed", job_id: string, };

@@ -97,6 +97,10 @@ impl Template for Tt {
         Some(school_bytes(&p.school))
     }
 
+    fn blob_field(&self) -> Option<&'static str> {
+        Some("school")
+    }
+
     fn validate_output(&self, _unit_params: &Value, output: &Value) -> Result<(), String> {
         let o: UnitOutput = parse(output, "output")?;
         decode_slots(&o.slots).map(|_| ())

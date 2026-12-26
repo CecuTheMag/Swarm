@@ -398,6 +398,9 @@ pub struct JobSummary {
     pub created_at: i64,
     #[ts(type = "number | null")]
     pub finished_at: Option<i64>,
+    /// Put away by its network (spec 0038): left out of the list of jobs.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -466,6 +469,10 @@ pub enum DashboardEvent {
     },
     JobUpdated {
         job: JobSummary,
+    },
+    /// A job its network put away or deleted (spec 0038).
+    JobRemoved {
+        job_id: Uuid,
     },
 }
 

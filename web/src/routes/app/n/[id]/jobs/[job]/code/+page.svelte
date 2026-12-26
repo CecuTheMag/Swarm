@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { api, failureText } from '#lib/api.ts';
+	import { api, failureText, isMissing } from '#lib/api.ts';
+	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { ENDED_TEXT, OUTCOME_TEXT } from '#lib/console/pytest.ts';
 	import { codeCatalogText } from '#lib/templates.ts';
@@ -25,6 +26,7 @@
 	let check = $state<JobSummary | null>(null);
 	let error = $state<string | null>(null);
 	let missing = $state(false);
+	let checkGone = $state(false);
 
 	const base = $derived(`/api/networks/${id}/jobs/${jobId}`);
 	const unfinished = (j: JobSummary | null) =>
@@ -33,10 +35,18 @@
 		try {
 			job = await api<JobSummary>(base);
 			const checkId = (job.result as unknown as CodeResult | null)?.check_job;
-			if (checkId) check = await api<JobSummary>(`/api/networks/${id}/jobs/${checkId}`);
+			if (checkId && !checkGone) {
+				try {
+					check = await api<JobSummary>(`/api/networks/${id}/jobs/${checkId}`);
+				} catch (e) {
+					// Its tests' job was deleted (spec 0038); the solutions are still here.
+					if (!isMissing(e)) throw e;
+					checkGone = true;
+				}
+			}
 			error = null;
 		} catch (e) {
-			if (failureText(e) === 'not found') missing = true;
+			if (isMissing(e)) missing = true;
 			else error = failureText(e);
 		}
 	}
@@ -44,7 +54,8 @@
 	$effect(() => {
 		void load();
 		const timer = setInterval(() => {
-			if (unfinished(job) || (job?.status === 'done' && unfinished(check))) void load();
+			if (unfinished(job) || (job?.status === 'done' && !checkGone && unfinished(check)))
+				void load();
 		}, 2000);
 		return () => clearInterval(timer);
 	});
@@ -62,7 +73,7 @@
 		if (job.error === 'cancelled' || check?.error === 'cancelled') return 'спряна';
 		if (job.status === 'failed' || check?.status === 'failed') return 'неуспешна';
 		if (job.status !== 'done') return job.status === 'queued' ? 'чака модел' : 'пише се';
-		return checked ? 'готова' : 'проверява се';
+		return checked || checkGone ? 'готова' : 'проверява се';
 	});
 	const firstRound = $derived(written ? written.tasks.filter((t) => t.rounds === 1).length : 0);
 
@@ -128,8 +139,8 @@
 				<ConfirmButton label="Спри" confirm="Да се спре ли задачата?" onconfirm={stop} />
 			</div>
 		{/if}
-		{#if job.error && job.error !== 'cancelled'}<p class="notice bad">{job.error}</p>{/if}
-		{#if check?.error && check.error !== 'cancelled'}<p class="notice bad">{check.error}</p>{/if}
+		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
+		{#if check && jobError(check)}<p class="notice bad">{jobError(check)}</p>{/if}
 	</section>
 
 	{#if error}<p class="notice bad" role="alert">{error}</p>{/if}

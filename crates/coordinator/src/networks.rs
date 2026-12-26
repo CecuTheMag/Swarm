@@ -12,7 +12,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, Method, StatusCode},
 };
 use jiff::Timestamp;
@@ -829,8 +829,8 @@ pub async fn revoke_api_key(
     get,
     path = "/api/networks/{id}/jobs",
     tag = "jobs",
-    params(("id" = uuid::Uuid, Path, description = "Network")),
-    responses((status = 200, description = "The network's latest jobs", body = Vec<protocol::JobSummary>), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
+    params(("id" = uuid::Uuid, Path, description = "Network"), JobsQuery),
+    responses((status = 200, description = "Fifty of the network's jobs, newest first", body = Vec<protocol::JobSummary>), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
     security(("session" = []), ("api_key" = []))
 )]
 pub async fn jobs(
@@ -838,9 +838,24 @@ pub async fn jobs(
     method: Method,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    Query(q): Query<JobsQuery>,
 ) -> Result<Json<Vec<JobSummary>>, AppError> {
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
-    Ok(Json(db::recent_jobs(&state.db, id, 50).await?))
+    Ok(Json(
+        db::older_jobs(&state.db, id, q.hidden, q.until, 50).await?,
+    ))
+}
+
+/// Which of a network's jobs to list (spec 0038).
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct JobsQuery {
+    /// The jobs that were put away instead of the others.
+    #[serde(default)]
+    hidden: bool,
+    /// Only jobs created up to this moment (Unix milliseconds): the last job's
+    /// `created_at` gives the next page, which begins with that job again.
+    until: Option<i64>,
 }
 
 /// Creates a job in a network (the console, an API key, or for the public network the
@@ -913,6 +928,11 @@ pub async fn start_job(
         },
     )
     .await?;
+    // Again, now that the job is there: deleting the last other job with the same inputs
+    // (spec 0038) may have taken them away in between.
+    if let Some(bytes) = template.template.blob(&body.params) {
+        db::put_blob(&state.db, &bytes).await?;
+    }
     tracing::info!(job_id = %job.id, network_id = %job.network_id, template = %job.template, units = job.units_total, "job created");
     state.publish(
         job.network_id,

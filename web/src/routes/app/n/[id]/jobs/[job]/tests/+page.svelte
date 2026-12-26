@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { api, failureText } from '#lib/api.ts';
+	import { api, failureText, isMissing } from '#lib/api.ts';
+	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { ENDED_TEXT, OUTCOME_TEXT } from '#lib/console/pytest.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
@@ -27,7 +28,7 @@
 			job = await api<JobSummary>(base);
 			error = null;
 		} catch (e) {
-			if (failureText(e) === 'not found') missing = true;
+			if (isMissing(e)) missing = true;
 			else error = failureText(e);
 		}
 	}
@@ -108,7 +109,7 @@
 				<ConfirmButton label="Спри" confirm="Да се спре ли проверката?" onconfirm={stop} />
 			</div>
 		{/if}
-		{#if job.error && job.error !== 'cancelled'}<p class="notice bad">{job.error}</p>{/if}
+		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>
 
 	{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
