@@ -11,9 +11,10 @@
 
 use crate::templates::pt::unit_rgb;
 use axum::body::Bytes;
+use futures_util::{TryStreamExt, stream::BoxStream};
 use protocol::templates::pt::{ID, JobParams, UnitParams};
 use serde_json::Value;
-use sqlx::{PgPool, types::Json};
+use sqlx::{PgConnection, PgExecutor, PgPool, types::Json};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use tokio::sync::Mutex;
@@ -120,6 +121,15 @@ impl Renders {
 
     /// The job's current image, or `None` if there is no such path-tracer job.
     pub async fn png(&self, db: &PgPool, job_id: Uuid) -> sqlx::Result<Option<Bytes>> {
+        // Stored when the parts it was drawn from were deleted (spec 0039).
+        let stored: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT png FROM job_images WHERE job_id = $1")
+                .bind(job_id)
+                .fetch_optional(db)
+                .await?;
+        if let Some(png) = stored {
+            return Ok(Some(png.into()));
+        }
         // Copy the pixels under the lock, encode outside it. The image may be dropped
         // between loading and copying (reopened units, or too many images); load again.
         let mut copied = None;
@@ -174,22 +184,54 @@ impl Renders {
             }
             jobs.insert(job_id, Accumulator::new(&params));
         }
-        let units: Vec<(Uuid, Json<Value>, Json<Value>)> = sqlx::query_as(
-            "SELECT id, params, output FROM units WHERE job_id = $1 AND status = 'done'",
-        )
-        .bind(job_id)
-        .fetch_all(db)
-        .await?;
-        if let Some(acc) = self.jobs.lock().await.get_mut(&job_id) {
-            for (unit_id, Json(params), Json(output)) in units {
-                acc.add(unit_id, &params, &output);
+        // One at a time: a large render's units are hundreds of megabytes.
+        let mut units = done_units(db, job_id);
+        while let Some((unit_id, Json(params), Json(output))) = units.try_next().await? {
+            match self.jobs.lock().await.get_mut(&job_id) {
+                Some(acc) => acc.add(unit_id, &params, &output),
+                None => break,
             }
         }
         Ok(true)
     }
 }
 
-async fn job_params(db: &PgPool, job_id: Uuid) -> sqlx::Result<Option<JobParams>> {
+type DoneUnit = (Uuid, Json<Value>, Json<Value>);
+
+fn done_units<'e>(
+    db: impl PgExecutor<'e> + 'e,
+    job_id: Uuid,
+) -> BoxStream<'e, sqlx::Result<DoneUnit>> {
+    sqlx::query_as("SELECT id, params, output FROM units WHERE job_id = $1 AND status = 'done'")
+        .bind(job_id)
+        .fetch(db)
+}
+
+/// A job's image drawn from the database alone, and how many units are in it. `None` if
+/// there is no such path-tracer job.
+pub async fn whole_image(
+    db: &mut PgConnection,
+    job_id: Uuid,
+) -> sqlx::Result<Option<(Bytes, usize)>> {
+    let Some(params) = job_params(&mut *db, job_id).await? else {
+        return Ok(None);
+    };
+    let mut acc = Accumulator::new(&params);
+    let mut units = done_units(db, job_id);
+    while let Some((unit_id, Json(params), Json(output))) = units.try_next().await? {
+        acc.add(unit_id, &params, &output);
+        // Pixels are arithmetic: let other tasks run between units.
+        tokio::task::yield_now().await;
+    }
+    drop(units);
+    let counted = acc.counted.len();
+    let png = tokio::task::spawn_blocking(move || encode_png(acc.width, acc.height, &acc.rgba))
+        .await
+        .expect("PNG encoding does not panic");
+    Ok(Some((png, counted)))
+}
+
+async fn job_params(db: impl PgExecutor<'_>, job_id: Uuid) -> sqlx::Result<Option<JobParams>> {
     let job: Option<(String, Json<Value>)> =
         sqlx::query_as("SELECT template, params FROM jobs WHERE id = $1")
             .bind(job_id)

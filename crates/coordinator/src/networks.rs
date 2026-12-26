@@ -44,6 +44,7 @@ pub struct NetworkRules {
     pub hours: Option<Hours>,
     pub paused: bool,
     pub lend_idle: bool,
+    pub keep_units_days: Option<u32>,
     pub created_at: OffsetDateTime,
 }
 
@@ -57,6 +58,7 @@ struct NetworkRow {
     hours: Option<SqlJson<Hours>>,
     paused: bool,
     lend_idle: bool,
+    keep_units_days: Option<i32>,
     created_at: OffsetDateTime,
 }
 
@@ -75,6 +77,7 @@ impl From<NetworkRow> for NetworkRules {
             hours: r.hours.map(|h| h.0),
             paused: r.paused,
             lend_idle: r.lend_idle,
+            keep_units_days: r.keep_units_days.map(|d| d as u32),
             created_at: r.created_at,
         }
     }
@@ -83,7 +86,8 @@ impl From<NetworkRow> for NetworkRules {
 /// Columns of `NetworkRow`; a macro so queries stay `&'static str`.
 macro_rules! network_columns {
     () => {
-        "id, name, join_code, join_mode, max_power, hours, paused, lend_idle, created_at"
+        "id, name, join_code, join_mode, max_power, hours, paused, lend_idle, keep_units_days,
+         created_at"
     };
 }
 
@@ -173,6 +177,7 @@ async fn view(state: &AppState, rules: NetworkRules, role: Role) -> Result<Netwo
         hours: rules.hours,
         paused: rules.paused,
         lend_idle: rules.lend_idle,
+        keep_units_days: rules.keep_units_days,
         public: rules.id == PUBLIC_NETWORK,
         devices_online: state.online_devices(rules.id).len() as u32,
         devices_total: total as u32,
@@ -323,6 +328,15 @@ pub async fn update(
     if let Some(lend) = body.lend_idle {
         rules.lend_idle = lend && id != PUBLIC_NETWORK;
     }
+    if let Some(days) = body.keep_units_days {
+        if access.role < Role::Owner {
+            return Err(AppError::Forbidden);
+        }
+        if let Some(days) = days {
+            crate::retention::check_days(days)?;
+        }
+        rules.keep_units_days = days;
+    }
     if body.new_join_code == Some(true) {
         if id == PUBLIC_NETWORK {
             return Err(AppError::BadRequest(
@@ -333,7 +347,7 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE networks SET name = $2, join_mode = $3, max_power = $4, hours = $5, paused = $6,
-             lend_idle = $7, join_code = $8
+             lend_idle = $7, join_code = $8, keep_units_days = $9
          WHERE id = $1",
     )
     .bind(id)
@@ -347,6 +361,7 @@ pub async fn update(
     .bind(rules.paused)
     .bind(rules.lend_idle)
     .bind(&rules.join_code)
+    .bind(rules.keep_units_days.map(|d| d as i32))
     .execute(&state.db)
     .await?;
     state.refresh_network(id);
@@ -1187,6 +1202,7 @@ mod tests {
             hours: None,
             paused: false,
             lend_idle: false,
+            keep_units_days: None,
             created_at: OffsetDateTime::now_utc(),
         }
     }
@@ -1290,6 +1306,14 @@ pub async fn leaderboard(
 ) -> Result<Json<protocol::templates::nn::JobResult>, AppError> {
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
     let params = sweep_in(&state, id, job_id).await?;
+    // A finished sweep's result is its leaderboard; most of its units may be gone (spec
+    // 0039).
+    let job = job_in(&state, id, job_id).await?;
+    if job.status == protocol::JobStatus::Done
+        && let Some(board) = job.result.and_then(|r| serde_json::from_value(r).ok())
+    {
+        return Ok(Json(board));
+    }
     let rows: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
         "SELECT params, output FROM units WHERE job_id = $1 AND status = 'done' AND output IS NOT NULL",
     )

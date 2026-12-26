@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, networks, useNetwork } from '#lib/console/networks.svelte.ts';
+	import StorageCard from '#lib/console/StorageCard.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { HoursWindow } from '#lib/protocol/HoursWindow.ts';
@@ -234,6 +235,10 @@
 		{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 	</fieldset>
 </form>
+
+{#if admin}
+	<StorageCard {view} {owner} onsaved={(v) => network.set(v)} />
+{/if}
 
 {#if admin && !view.public}
 	<section class="card danger-zone">

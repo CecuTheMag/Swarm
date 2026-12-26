@@ -18,6 +18,7 @@ pub mod old_jobs;
 pub mod openai;
 pub mod openapi;
 pub mod render;
+pub mod retention;
 pub mod schools;
 pub mod speech;
 pub mod state;
@@ -175,6 +176,7 @@ pub fn router(state: AppState) -> Router {
                 .patch(old_jobs::update)
                 .delete(old_jobs::delete),
         )
+        .route("/api/networks/{id}/storage", get(retention::storage))
         // A found timetable as a person edited it (spec 0015).
         .route(
             "/api/networks/{id}/jobs/{job}/timetable",
@@ -314,7 +316,8 @@ pub fn spawn_reaper(state: AppState) -> tokio::task::JoinHandle<()> {
 /// How long a finished job keeps each device's copy of its results ([`db::compact_finished`]).
 pub const KEEP_COPIES: std::time::Duration = std::time::Duration::from_secs(7 * 86_400);
 
-/// Clears the copies of results of jobs finished over a week ago, hourly: the render
+/// Hourly: thins the finished jobs of networks that chose to ([`retention`]), and clears
+/// the copies of results of jobs finished over a week ago: the render
 /// demos kept every device's copy of every tile (7 GB of a 10 GB database in December).
 pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -326,6 +329,22 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(cleared = n, "cleared finished jobs' copies of results"),
                 Err(e) => tracing::error!(error = %e, "clearing finished jobs' copies failed"),
+            }
+            // Only in networks whose owner asked for it (spec 0039).
+            match retention::thin_finished(&state.db).await {
+                Ok((done, jobs)) => {
+                    for job in jobs {
+                        state.renders.forget(job).await;
+                    }
+                    if done.jobs > 0 {
+                        tracing::info!(
+                            jobs = done.jobs,
+                            units = done.units,
+                            "deleted finished jobs' parts"
+                        );
+                    }
+                }
+                Err(e) => tracing::error!(error = %e, "deleting finished jobs' parts failed"),
             }
         }
     })

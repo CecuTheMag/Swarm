@@ -8,6 +8,11 @@ import type { Role } from "./Role";
  */
 export type NetworkView = { id: string, name: string, join_code: string, role: Role, join_mode: JoinMode, max_power: number, hours: Hours | null, paused: boolean, lend_idle: boolean, 
 /**
+ * Days after which most parts of a finished job are deleted, its result kept (spec
+ * 0039); null: never.
+ */
+keep_units_days: number | null, 
+/**
  * The public volunteer network.
  */
 public: boolean, devices_online: number, devices_total: number, created_at: number, };

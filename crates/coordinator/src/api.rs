@@ -279,8 +279,8 @@ pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, App
             Some(((*id).to_owned(), hash))
         })
         .unzip();
-    let job: Option<(Uuid, String, i32, String, i32)> = sqlx::query_as(concat!(
-        "SELECT id, template, template_version, template_sha256, units_total FROM jobs ",
+    let job: Option<(Uuid, String, i32, String, i32, i32)> = sqlx::query_as(concat!(
+        "SELECT id, template, template_version, template_sha256, units_total, kept_every FROM jobs ",
         "WHERE network_id = $3 AND status = 'done' AND owner_network_id IS NULL ",
         "AND (template, template_sha256) IN (SELECT * FROM unnest($1::text[], $2::text[])) ",
         "ORDER BY random() LIMIT 1"
@@ -290,7 +290,7 @@ pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, App
     .bind(PUBLIC_NETWORK)
     .fetch_optional(&state.db)
     .await?;
-    let Some((job_id, template, version, sha256, units_total)) = job else {
+    let Some((job_id, template, version, sha256, units_total, kept_every)) = job else {
         return Err(AppError::NotFound);
     };
     let unit: Option<(Uuid, serde_json::Value, serde_json::Value)> = sqlx::query_as(concat!(
@@ -299,7 +299,8 @@ pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, App
         "ORDER BY seq LIMIT 1"
     ))
     .bind(job_id)
-    .bind(fastrand::i32(0..units_total.max(1)))
+    // Only every `kept_every`-th unit is left of a thinned job (spec 0039).
+    .bind(fastrand::i32(0..=(units_total.max(1) - 1) / kept_every) * kept_every)
     .fetch_optional(&state.db)
     .await?;
     let Some((unit_id, params, output)) = unit else {

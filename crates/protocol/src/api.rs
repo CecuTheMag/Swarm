@@ -149,6 +149,10 @@ pub struct NetworkView {
     pub hours: Option<Hours>,
     pub paused: bool,
     pub lend_idle: bool,
+    /// Days after which most parts of a finished job are deleted, its result kept (spec
+    /// 0039); null: never.
+    #[serde(default)]
+    pub keep_units_days: Option<u32>,
     /// The public volunteer network.
     pub public: bool,
     pub devices_online: u32,
@@ -192,10 +196,36 @@ pub struct UpdateNetwork {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lend_idle: Option<bool>,
+    /// Owners only, since it deletes; null keeps everything for good.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "serde_with_double_option"
+    )]
+    #[ts(optional = nullable, as = "Option<u32>")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<u32>))]
+    pub keep_units_days: Option<Option<u32>>,
     /// True issues a new join code; links and QR codes with the old one stop working.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub new_join_code: Option<bool>,
+}
+
+/// The room a network's jobs take on the server (spec 0039).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct StorageView {
+    pub jobs: u32,
+    /// Parts kept of them.
+    pub units: u32,
+    #[ts(type = "number")]
+    pub bytes: i64,
+    /// What the asked setting would delete, and from how many jobs.
+    pub free_jobs: u32,
+    pub free_units: u32,
+    #[ts(type = "number")]
+    pub free_bytes: i64,
 }
 
 /// `PATCH /api/networks/{id}/jobs/{job}` (spec 0038).

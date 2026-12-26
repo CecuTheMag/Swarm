@@ -924,7 +924,9 @@ async fn pick_honeypot(
         // condition would be drawn again for every unit of the job, scanning them all and
         // matching none or several.
         "SELECT u.id, u.job_id, u.params
-         FROM (SELECT id, floor(random() * units_total)::int AS seq
+         -- A thinned job (spec 0039) has only every kept_every-th unit left.
+         FROM (SELECT id, floor(random() * ceil(units_total::float8 / kept_every))::int
+                              * kept_every AS seq
                FROM jobs WHERE status = 'done' AND template_sha256 = ANY($3)
                  AND network_id = ANY($4)
                  -- Not language models: an honest device on another kind of GPU may
@@ -1740,8 +1742,8 @@ async fn reopen_after_ban(
     tx: &mut Transaction<'_, Postgres>,
     client_id: Uuid,
 ) -> sqlx::Result<(Vec<Uuid>, u32)> {
-    let units: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT u.id, u.job_id FROM leases l
+    let units: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT DISTINCT u.id, u.job_id, j.thinned_at IS NOT NULL FROM leases l
          JOIN workers w ON w.id = l.worker_id
          JOIN units u ON u.id = l.unit_id
          JOIN jobs j ON j.id = u.job_id
@@ -1759,7 +1761,7 @@ async fn reopen_after_ban(
     if units.is_empty() {
         return Ok((Vec::new(), 0));
     }
-    let unit_ids: Vec<Uuid> = units.iter().map(|(u, _)| *u).collect();
+    let unit_ids: Vec<Uuid> = units.iter().map(|(u, ..)| *u).collect();
 
     // Reverse the other clients' verdicts on these units; their results count again,
     // and their answers to them as known-answer units count neither way. RETURNING
@@ -1800,6 +1802,17 @@ async fn reopen_after_ban(
         .await?;
     }
 
+    // A job whose other parts are deleted (spec 0039) cannot be put together again: its
+    // result stays, and the parts kept as known answers go, since they may be wrong.
+    let (gone, units): (Vec<_>, Vec<_>) = units.into_iter().partition(|(.., thinned)| *thinned);
+    if !gone.is_empty() {
+        sqlx::query("DELETE FROM units WHERE id = ANY($1)")
+            .bind(gone.iter().map(|(u, ..)| *u).collect::<Vec<_>>())
+            .execute(&mut **tx)
+            .await?;
+    }
+    let unit_ids: Vec<Uuid> = units.iter().map(|(u, ..)| *u).collect();
+
     // Back to the queue. The results that count again plus one more are needed, so the
     // next result triggers a fresh decision over all of them.
     sqlx::query(
@@ -1817,7 +1830,7 @@ async fn reopen_after_ban(
     .await?;
 
     let mut per_job: std::collections::BTreeMap<Uuid, i32> = Default::default();
-    for (_, job_id) in &units {
+    for (_, job_id, _) in &units {
         *per_job.entry(*job_id).or_default() += 1;
     }
     // A done job runs again; its result is aggregated anew once the units are decided.

@@ -2179,6 +2179,45 @@ async fn devices_diagnose_each_other_and_the_network_sees_its_health(db: PgPool)
     }
 }
 
+/// Only an owner decides that parts of old jobs are deleted (spec 0039); an admin may see
+/// what the jobs take, and a new network keeps everything.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn only_an_owner_lets_the_parts_of_old_jobs_go(db: PgPool) {
+    let addr = serve(db, config()).await;
+    let owner = Browser::admin(&addr).await;
+    let lab = owner.create_network("Lab 40").await;
+    assert_eq!(lab.keep_units_days, None);
+    let admin = owner.invite_member(lab.id, "admin", "admin40@x.bg").await;
+    let viewer = owner.invite_member(lab.id, "viewer", "viewer40@x.bg").await;
+    owner.pi_job(lab.id, 3).await;
+    let network = format!("/api/networks/{}", lab.id);
+    let storage = format!("{network}/storage?days=30");
+    assert_eq!(viewer.get(&storage).await.status(), StatusCode::FORBIDDEN);
+    let took: Value = admin.get(&storage).await.json().await.unwrap();
+    assert_eq!(
+        (&took["jobs"], &took["units"], &took["free_units"]),
+        (&json!(1), &json!(3), &json!(0))
+    );
+    let short = admin.get(&format!("{network}/storage?days=6")).await;
+    assert_eq!(short.status(), StatusCode::BAD_REQUEST);
+
+    let days = |d: Value| json!({ "keep_units_days": d });
+    let refused = admin.patch(&network, days(json!(30))).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let short = owner.patch(&network, days(json!(6))).await;
+    assert_eq!(short.status(), StatusCode::BAD_REQUEST);
+    let set = owner.patch(&network, days(json!(30))).await;
+    let set: NetworkView = set.json().await.unwrap();
+    assert_eq!(set.keep_units_days, Some(30));
+    // An admin's other changes leave it alone.
+    let renamed = admin.patch(&network, json!({ "name": "Lab 41" })).await;
+    let renamed: NetworkView = renamed.json().await.unwrap();
+    assert_eq!(renamed.keep_units_days, Some(30));
+    let cleared = owner.patch(&network, days(Value::Null)).await;
+    let cleared: NetworkView = cleared.json().await.unwrap();
+    assert_eq!(cleared.keep_units_days, None);
+}
+
 /// Old jobs (spec 0038): an admin puts finished ones away and takes them back, an owner
 /// deletes them with what only they used, and nobody touches a running one.
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]

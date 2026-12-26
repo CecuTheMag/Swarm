@@ -7,6 +7,10 @@ import type { JoinMode } from "./JoinMode";
  */
 export type UpdateNetwork = { name?: string, join_mode?: JoinMode, max_power?: number, hours?: Hours | null, paused?: boolean, lend_idle?: boolean, 
 /**
+ * Owners only, since it deletes; null keeps everything for good.
+ */
+keep_units_days?: number | null, 
+/**
  * True issues a new join code; links and QR codes with the old one stop working.
  */
 new_join_code?: boolean, };
