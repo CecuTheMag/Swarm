@@ -1,5 +1,6 @@
-# Downloads the model files of templates/ai/catalog.json into models/ (spec 0017), each
-# from its pinned revision on Hugging Face, and checks its size and SHA-256.
+# Downloads the model files of templates/ai/catalog.json (spec 0017) and
+# templates/asr/catalog.json (speech, spec 0036) into models/, each from its
+# pinned revision on Hugging Face, and checks its size and SHA-256.
 #
 #   python3 scripts/models.py              every model that is not a test model
 #   python3 scripts/models.py --test       the test models only (CI, browser tests)
@@ -10,7 +11,7 @@
 import hashlib, json, os, sys, tempfile, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATALOG = os.path.join(ROOT, "templates", "ai", "catalog.json")
+CATALOGS = [os.path.join(ROOT, "templates", t, "catalog.json") for t in ("ai", "asr")]
 OUT = os.environ.get("SWARM_MODELS_DIR", os.path.join(ROOT, "models"))
 
 
@@ -45,8 +46,12 @@ def download(url, dest):
 
 def main():
     args = set(sys.argv[1:])
-    fill, test = "--fill" in args, "--test" in args
-    with open(CATALOG, encoding="utf-8") as f:
+    for path in CATALOGS:
+        fetch(path, "--fill" in args, "--test" in args)
+
+
+def fetch(path, fill, test):
+    with open(path, encoding="utf-8") as f:
         catalog = json.load(f)
     changed = False
     for model in catalog["models"]:
@@ -73,7 +78,7 @@ def main():
                 changed = True
                 print(f"  {file['path']}: {size} bytes, {digest}")
     if changed:
-        with open(CATALOG, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(catalog, f, indent=2, ensure_ascii=False)
             f.write("\n")
 

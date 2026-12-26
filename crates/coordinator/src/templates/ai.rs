@@ -35,6 +35,45 @@ pub fn job_model(params: &Value) -> Option<&'static Model> {
     params.get("model")?.as_str().and_then(model)
 }
 
+/// Whether `output` is an answer of 1 to `max` tokens, each with its margin.
+pub fn check_tokens(output: &Value, max: usize) -> Result<(), String> {
+    let o: UnitOutput = parse(output, "output")?;
+    if o.tokens.is_empty() || o.tokens.len() > max {
+        return Err(format!(
+            "{} tokens; a unit generates 1 to {max}",
+            o.tokens.len()
+        ));
+    }
+    if o.margins.len() != o.tokens.len() {
+        return Err("one margin per token is needed".into());
+    }
+    if o.margins.iter().any(|m| !m.is_finite() || *m < 0.0) {
+        return Err("margins must be finite and not negative".into());
+    }
+    if o.text.len() > MAX_TEXT_BYTES {
+        return Err(format!("the text is longer than {MAX_TEXT_BYTES} bytes"));
+    }
+    Ok(())
+}
+
+/// The near-tie rule (see [`Ai::agree`]), for text and for speech.
+pub fn same_answer(a: &Value, b: &Value) -> bool {
+    let (Ok(a), Ok(b)) = (
+        parse::<UnitOutput>(a, "output"),
+        parse::<UnitOutput>(b, "output"),
+    ) else {
+        return false;
+    };
+    if a.tokens == b.tokens {
+        return a.text == b.text;
+    }
+    let Some(i) = a.tokens.iter().zip(&b.tokens).position(|(x, y)| x != y) else {
+        // One is the other cut short: no near-tie to part at.
+        return false;
+    };
+    i > 0 && a.margins[i] < NEAR_TIE && b.margins[i] < NEAR_TIE
+}
+
 impl Template for Ai {
     fn id(&self) -> &'static str {
         ID
@@ -99,24 +138,7 @@ impl Template for Ai {
 
     fn validate_output(&self, unit_params: &Value, output: &Value) -> Result<(), String> {
         let u: UnitParams = parse(unit_params, "unit params")?;
-        let o: UnitOutput = parse(output, "output")?;
-        if o.tokens.is_empty() || o.tokens.len() > u.max_new_tokens as usize {
-            return Err(format!(
-                "{} tokens; a unit generates 1 to {}",
-                o.tokens.len(),
-                u.max_new_tokens
-            ));
-        }
-        if o.margins.len() != o.tokens.len() {
-            return Err("one margin per token is needed".into());
-        }
-        if o.margins.iter().any(|m| !m.is_finite() || *m < 0.0) {
-            return Err("margins must be finite and not negative".into());
-        }
-        if o.text.len() > MAX_TEXT_BYTES {
-            return Err(format!("the text is longer than {MAX_TEXT_BYTES} bytes"));
-        }
-        Ok(())
+        check_tokens(output, u.max_new_tokens as usize)
     }
 
     /// The same tokens and the same text; or the same tokens up to one that both devices
@@ -125,20 +147,7 @@ impl Template for Ai {
     /// answers, so a made-up answer would pass that often, while every measured honest
     /// parting came at token 5 or later. Matching the first token takes running the model.
     fn agree(&self, _unit_params: &Value, a: &Value, b: &Value) -> bool {
-        let (Ok(a), Ok(b)) = (
-            parse::<UnitOutput>(a, "output"),
-            parse::<UnitOutput>(b, "output"),
-        ) else {
-            return false;
-        };
-        if a.tokens == b.tokens {
-            return a.text == b.text;
-        }
-        let Some(i) = a.tokens.iter().zip(&b.tokens).position(|(x, y)| x != y) else {
-            // One is the other cut short: no near-tie to part at.
-            return false;
-        };
-        i > 0 && a.margins[i] < NEAR_TIE && b.margins[i] < NEAR_TIE
+        same_answer(a, b)
     }
 
     fn aggregate(&self, job_params: &Value, outputs: &[Value]) -> Result<Value, String> {

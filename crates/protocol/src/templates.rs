@@ -1155,3 +1155,128 @@ pub mod img {
         pub images: Vec<Image>,
     }
 }
+
+pub mod asr {
+    //! Speech to text on the swarm (spec 0036): a recording cut by the console into
+    //! pieces of at most 30 s, each transcribed by a whole Whisper model in a device's
+    //! browser. The sound is 16 kHz mono, one G.711 μ-law byte a sample, stored by hash
+    //! and deleted once the job ends.
+
+    use super::ai::ModelFile;
+    pub use super::ai::UnitOutput;
+    use serde::{Deserialize, Serialize};
+    use std::sync::LazyLock;
+    use ts_rs::TS;
+
+    pub const ID: &str = "asr";
+    pub const VERSION: u32 = 1;
+    pub const SAMPLE_RATE: u32 = 16_000;
+    /// What Whisper hears at once, in samples (and so in bytes).
+    pub const MAX_CHUNK_BYTES: usize = 30 * SAMPLE_RATE as usize;
+    /// Three hours of speech in pieces of 30 s; shorter pieces allow less.
+    pub const MAX_CHUNKS: usize = 540;
+    /// Whisper's decoder holds 448 tokens, the prompt included.
+    pub const MAX_TOKENS: usize = 444;
+    /// Languages the console offers; the model is told which one it hears.
+    pub const LANGUAGES: [&str; 6] = ["bg", "en", "de", "fr", "es", "ru"];
+
+    pub const CATALOG: &str = include_str!("../../../templates/asr/catalog.json");
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "AsrCatalog")]
+    pub struct Catalog {
+        pub version: u32,
+        pub models: Vec<Model>,
+    }
+
+    /// As a language model of spec 0017's catalog, but its known answer is to a sound.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "AsrModel")]
+    pub struct Model {
+        pub id: String,
+        pub name: String,
+        pub licence: String,
+        pub source: String,
+        pub revision: String,
+        /// Each part's precision, by its ONNX name, as transformers.js names it. The
+        /// encoder computes in 32 bits: in 16 it overflows on NVIDIA (spec 0036).
+        pub dtype: std::collections::BTreeMap<String, String>,
+        pub test: bool,
+        #[ts(type = "number | null")]
+        pub min_gpu_buffer: Option<u64>,
+        pub files: Vec<ModelFile>,
+        pub check: ModelCheck,
+    }
+
+    /// What the model hears in `templates/asr/check.ulaw` on a device known to be right.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "AsrModelCheck")]
+    pub struct ModelCheck {
+        pub language: String,
+        pub tokens: Vec<u32>,
+        pub margins: Vec<f32>,
+    }
+
+    static PARSED: LazyLock<Catalog> = LazyLock::new(|| {
+        serde_json::from_str(CATALOG).expect("templates/asr/catalog.json is valid")
+    });
+
+    pub fn catalog() -> &'static Catalog {
+        &PARSED
+    }
+
+    pub fn model(id: &str) -> Option<&'static Model> {
+        catalog().models.iter().find(|m| m.id == id)
+    }
+
+    /// A piece of the recording: its sound, uploaded before the job, and where it was.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "AsrChunk")]
+    pub struct Chunk {
+        pub sha256: String,
+        pub start_ms: u32,
+        pub ms: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "AsrJobParams")]
+    pub struct JobParams {
+        pub model: String,
+        pub language: String,
+        /// In the recording's order.
+        pub chunks: Vec<Chunk>,
+        /// The recording's name, for the console.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub name: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[serde(deny_unknown_fields)]
+    #[ts(export, rename = "AsrUnitParams")]
+    pub struct UnitParams {
+        pub model: String,
+        pub language: String,
+        /// SHA-256 of the piece's sound, served at `/api/blobs/{sha256}.json`.
+        pub audio: String,
+        pub ms: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "AsrSegment")]
+    pub struct Segment {
+        pub start_ms: u32,
+        pub ms: u32,
+        pub text: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+    #[ts(export, rename = "AsrResult")]
+    pub struct JobResult {
+        pub model: String,
+        pub language: String,
+        pub segments: Vec<Segment>,
+    }
+}

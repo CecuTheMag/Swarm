@@ -27,6 +27,7 @@
 		alert: 'M12 4l9 16H3z M12 10v4 M12 17v.5',
 		bolt: 'M13 3L5 13h6l-1 8 8-10h-6z',
 		code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+		mic: 'M12 4a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3z M6 11a6 6 0 0 0 12 0 M12 17v3M9 20h6',
 		// A double helix: two strands and the rungs between them.
 		dna: 'M7 3c0 5 10 4 10 9s-10 4-10 9 M17 3c0 5-10 4-10 9s10 4 10 9 M8.5 6.5h7 M8.5 17.5h7',
 		// Three layers of a neural network: inputs, hidden units, output.

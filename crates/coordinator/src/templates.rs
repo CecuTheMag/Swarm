@@ -6,6 +6,7 @@
 //! hash; jobs of the other templates carry parameters, never code.
 
 pub mod ai;
+pub mod asr;
 pub mod chat;
 pub mod code;
 pub mod img;
@@ -100,7 +101,7 @@ pub struct Registered {
 }
 
 static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
-    let all: [&'static dyn Template; 11] = [
+    let all: [&'static dyn Template; 12] = [
         &pi::Pi,
         &pt::Pt,
         &nn::Nn,
@@ -112,6 +113,7 @@ static REGISTRY: LazyLock<Vec<Registered>> = LazyLock::new(|| {
         &code::Code,
         &chat::Chat,
         &img::Img,
+        &asr::Asr,
     ];
     all.into_iter()
         .map(|template| Registered {
@@ -139,14 +141,14 @@ mod tests {
     #[test]
     fn registry_hashes_are_hex_sha256() {
         for id in [
-            "pi", "pt", "nn", "tt", "ai", "sw", "pytest", "code", "chat", "img",
+            "pi", "pt", "nn", "tt", "ai", "sw", "pytest", "code", "chat", "img", "asr",
         ] {
             let sha256 = get(id).unwrap().sha256.clone().unwrap();
             assert_eq!(sha256.len(), 64);
             assert!(sha256.chars().all(|c| c.is_ascii_hexdigit()));
         }
         assert_eq!(get("program").unwrap().sha256, None);
-        assert_eq!(current_hashes().len(), 10);
+        assert_eq!(current_hashes().len(), 11);
     }
 
     #[test]

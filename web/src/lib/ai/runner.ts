@@ -1,7 +1,7 @@
 // Runs language-model units (spec 0017) in the compute worker: a whole small model from
 // the catalog, on the GPU (WebGPU) or the CPU (WebAssembly), decoding greedily so two
 // honest devices compute the same tokens. transformers.js and its runtime load only when
-// the first such unit arrives.
+// the first such unit arrives. Speech units (spec 0036) run a whole Whisper the same way.
 
 import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import ortMjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
@@ -11,16 +11,30 @@ import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 import type { AiModel } from '#lib/protocol/AiModel.ts';
 import type { AiUnitOutput } from '#lib/protocol/AiUnitOutput.ts';
 import type { AiUnitParams } from '#lib/protocol/AiUnitParams.ts';
+import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
+import type { AsrModel } from '#lib/protocol/AsrModel.ts';
+import type { AsrUnitParams } from '#lib/protocol/AsrUnitParams.ts';
 
 type Transformers = typeof import('@huggingface/transformers');
 type Loaded = {
 	tokenizer: Awaited<ReturnType<Transformers['AutoTokenizer']['from_pretrained']>>;
 	model: Awaited<ReturnType<Transformers['AutoModelForCausalLM']['from_pretrained']>>;
 };
+type Listening = {
+	tokenizer: Loaded['tokenizer'];
+	processor: Awaited<ReturnType<Transformers['AutoProcessor']['from_pretrained']>>;
+	model: Awaited<ReturnType<Transformers['WhisperForConditionalGeneration']['from_pretrained']>>;
+};
 type Asked = { prompt: string; system?: string | null; max_new_tokens: number };
 
 export interface AiRunner {
 	run(params: AiUnitParams, signal: AbortSignal): Promise<AiUnitOutput>;
+	/** What `sound` (16 kHz mono) says, by a speech model. */
+	transcribe(
+		params: AsrUnitParams,
+		sound: Float32Array,
+		signal: AbortSignal
+	): Promise<AiUnitOutput>;
 }
 
 /** What `onFile` reports: where each model file came from, for the measurements. */
@@ -28,11 +42,13 @@ export type FileSource = (path: string, from: 'cache' | 'network', bytes: number
 
 export function createAiRunner(
 	catalog: AiCatalog,
+	speech: { catalog: AsrCatalog; check: () => Promise<Float32Array> },
 	device: 'webgpu' | 'wasm',
 	onFile?: FileSource
 ): AiRunner {
 	let transformers: Promise<Transformers> | undefined;
 	const models = new Map<string, Promise<Loaded>>();
+	const listeners = new Map<string, Promise<Listening>>();
 	let gpu: Promise<GPUDevice> | undefined;
 
 	// The runtime's own GPU device, without the `subgroups` feature: on the Adreno 642L its
@@ -56,6 +72,7 @@ export function createAiRunner(
 			void device.lost.then(() => {
 				gpu = undefined;
 				models.clear();
+				listeners.clear();
 			});
 			return device;
 		})().catch((e) => {
@@ -86,7 +103,8 @@ export function createAiRunner(
 			env.useWasmCache = false;
 			const onnx = env.backends.onnx as { wasm?: { wasmPaths?: unknown } };
 			if (onnx.wasm) onnx.wasm.wasmPaths = { wasm: ortWasmUrl, mjs: ortMjsUrl };
-			env.fetch = verifiedFetch(catalog, {
+			const files = { models: [...catalog.models, ...speech.catalog.models] };
+			env.fetch = verifiedFetch(files, {
 				fetch: (...args) => fetch(...args),
 				caches: 'caches' in self ? self.caches : undefined,
 				origin: self.location.origin,
@@ -95,31 +113,51 @@ export function createAiRunner(
 			return t;
 		}));
 
-	const load = (model: AiModel): Promise<Loaded> => {
-		let loaded = models.get(model.id);
+	/** One load per model, whoever asks first. */
+	function once<T>(kept: Map<string, Promise<T>>, id: string, load: () => Promise<T>) {
+		let loaded = kept.get(id);
 		if (!loaded) {
-			loaded = (async () => {
-				const t = await runtime();
-				const tokenizer = await t.AutoTokenizer.from_pretrained(model.id);
-				const lm = await t.AutoModelForCausalLM.from_pretrained(model.id, {
-					dtype: model.dtype as 'fp32',
-					device,
-					session_options: (await sessionOptions()) as never
-				});
-				const loaded = { tokenizer, model: lm };
-				const check = model.check;
-				assertCheck(model.name, check, await generate(t, model, loaded, check));
-				return loaded;
-			})();
+			loaded = load();
 			// A failed load (a refused file, a lost GPU) is tried again with the next unit; a
 			// device that computes the model wrongly keeps refusing it.
 			loaded.catch((e) => {
-				if (!(e instanceof UnfitError)) models.delete(model.id);
+				if (!(e instanceof UnfitError)) kept.delete(id);
 			});
-			models.set(model.id, loaded);
+			kept.set(id, loaded);
 		}
 		return loaded;
-	};
+	}
+
+	const load = (model: AiModel) =>
+		once(models, model.id, async () => {
+			const t = await runtime();
+			const tokenizer = await t.AutoTokenizer.from_pretrained(model.id);
+			const lm = await t.AutoModelForCausalLM.from_pretrained(model.id, {
+				dtype: model.dtype as 'fp32',
+				device,
+				session_options: (await sessionOptions()) as never
+			});
+			const loaded = { tokenizer, model: lm };
+			const check = model.check;
+			assertCheck(model.name, check, await generate(t, model, loaded, check));
+			return loaded;
+		});
+
+	const listen = (model: AsrModel) =>
+		once(listeners, model.id, async () => {
+			const t = await runtime();
+			const tokenizer = await t.AutoTokenizer.from_pretrained(model.id);
+			const processor = await t.AutoProcessor.from_pretrained(model.id);
+			const whisper = await t.WhisperForConditionalGeneration.from_pretrained(model.id, {
+				dtype: model.dtype as Record<string, 'fp32'>,
+				device,
+				session_options: (await sessionOptions()) as never
+			});
+			const loaded = { tokenizer, processor, model: whisper };
+			const { language } = model.check;
+			assertCheck(model.name, model.check, await hear(t, loaded, language, await speech.check()));
+			return loaded;
+		});
 
 	return {
 		async run(p, signal) {
@@ -132,8 +170,45 @@ export function createAiRunner(
 			const answer = await generate(t, model, loaded, p, signal);
 			signal.throwIfAborted();
 			return answer;
+		},
+		async transcribe(p, sound, signal) {
+			const model = speech.catalog.models.find((m) => m.id === p.model);
+			if (!model) throw new Error(`model ${p.model} is not in the catalog`);
+			signal.throwIfAborted();
+			const t = await runtime();
+			const loaded = await listen(model);
+			signal.throwIfAborted();
+			const heard = await hear(t, loaded, p.language, sound, signal);
+			signal.throwIfAborted();
+			return heard;
 		}
 	};
+}
+
+/** Whisper's prompt is 4 tokens of its decoder's 448. */
+const MAX_HEARD_TOKENS = 444;
+
+/** What a piece of sound says: greedy decoding, with each token's margin. */
+async function hear(
+	t: Transformers,
+	{ tokenizer, processor, model }: Listening,
+	language: string,
+	sound: Float32Array,
+	signal?: AbortSignal
+): Promise<AiUnitOutput> {
+	const features = (await processor(sound)) as Record<string, unknown>;
+	const { margins, options } = greedy(t, signal);
+	const sequences = (await model.generate({
+		...features,
+		...options,
+		language,
+		task: 'transcribe',
+		max_new_tokens: MAX_HEARD_TOKENS
+	} as unknown as Parameters<typeof model.generate>[0])) as { tolist(): bigint[][] };
+	const all = sequences.tolist()[0].map(Number);
+	// The prompt (language, task) comes back too; the rest was generated, a margin each.
+	const tokens = all.slice(all.length - margins.length);
+	return { text: tokenizer.decode(tokens, { skip_special_tokens: true }), tokens, margins };
 }
 
 /** Greedy decoding, with each token's margin over the runner-up. */
@@ -154,7 +229,20 @@ async function generate(
 			) as Record<string, unknown>)
 		: (tokenizer(p.system ? `${p.system}\n\n${p.prompt}` : p.prompt) as Record<string, unknown>);
 	const promptLength = (inputs.input_ids as { dims: number[] }).dims.at(-1)!;
+	const { margins, options } = greedy(t, signal);
+	const sequences = (await lm.generate({
+		...inputs,
+		...options,
+		max_new_tokens: p.max_new_tokens
+	} as unknown as Parameters<typeof lm.generate>[0])) as { tolist(): bigint[][] };
 
+	const tokens = sequences.tolist()[0].slice(promptLength).map(Number);
+	const text = tokenizer.decode(tokens, { skip_special_tokens: true });
+	return { text, tokens, margins: margins.slice(0, tokens.length) };
+}
+
+/** Options for greedy decoding that `signal` stops, and where the margins go. */
+function greedy(t: Transformers, signal?: AbortSignal) {
 	// For each generated token: the chosen logit minus the runner-up's.
 	const margins: number[] = [];
 	// The list passes each processor's return value on, so it returns the logits
@@ -173,6 +261,8 @@ async function generate(
 					second = s;
 				}
 			}
+			// Overflowed arithmetic leaves no number to choose by: no answer, not a wrong one.
+			if (!Number.isFinite(best)) throw new Error('the model overflowed on this device');
 			margins.push(Number.isFinite(second) ? best - second : 0);
 			return logits;
 		}
@@ -188,18 +278,15 @@ async function generate(
 	const criteria = new t.StoppingCriteriaList();
 	criteria.push(new Stop());
 
-	const sequences = (await lm.generate({
-		...inputs,
-		max_new_tokens: p.max_new_tokens,
-		do_sample: false,
-		num_beams: 1,
-		repetition_penalty: 1,
-		no_repeat_ngram_size: 0,
-		logits_processor: processors,
-		stopping_criteria: criteria
-	} as unknown as Parameters<typeof lm.generate>[0])) as { tolist(): bigint[][] };
-
-	const tokens = sequences.tolist()[0].slice(promptLength).map(Number);
-	const text = tokenizer.decode(tokens, { skip_special_tokens: true });
-	return { text, tokens, margins: margins.slice(0, tokens.length) };
+	return {
+		margins,
+		options: {
+			do_sample: false,
+			num_beams: 1,
+			repetition_penalty: 1,
+			no_repeat_ngram_size: 0,
+			logits_processor: processors,
+			stopping_criteria: criteria
+		}
+	};
 }

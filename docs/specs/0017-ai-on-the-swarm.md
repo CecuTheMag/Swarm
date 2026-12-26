@@ -165,10 +165,29 @@ before it is trusted.
   shows each answer as it is decided and downloads them as CSV or text.
 
 **Found.** SmolLM2-360M does not answer Bulgarian (it repeats the question). A model for
-Bulgarian prompts is still to be chosen. On a Nothing Phone (1) (Adreno 642L) the first
+Bulgarian prompts is still to be chosen *(chosen on 26 December: below)*. On a Nothing Phone (1) (Adreno 642L) the first
 runs gave wrong answers from the first token and lost the GPU; the cause was two
 runtime defaults (above), not the `q4f16` build: with the runner's settings the phone
 answers like the Mac. Measurements: [measurements.md](../measurements.md#language-models-on-the-swarm-spec-0017).
+
+## A model that speaks Bulgarian (26 December 2026)
+
+Four small models with licences that allow redistribution answered eight Bulgarian
+questions: **Apertus 1.5B Instruct** (Swiss AI Initiative, Apache-2.0, built for many
+languages) named three real rivers, knew who Levski was, corrected „искъм… учелище“ and
+added right; Apertus 0.5B, Qwen3.5 0.8B and Qwen3 1.7B invented rivers or lives. It is in
+the catalog as `q4` (1.85 GB).
+
+**32-bit arithmetic, again.** The smaller `q4f16` build (1.24 GB) computed wrong tokens on
+King's NVIDIA card, which the known-answer check caught, and on the M1 Max Chrome and
+WebKit parted outside the near-tie rule on 2 of 20 answers. The `q4` build gives the same
+20 of 20 answers on Chrome, WebKit and King, and is faster (39 tokens/s against 10 on the
+M1 Max, 66 on King). It needs a GPU buffer of 1 GiB.
+
+It still invents facts („Под игото“ е написал Петър Дънов), as models of this size do. The
+console says what it is good for: retelling, editing and translating a given text.
+
+Phase 2, speech, is [spec 0036](0036-speech-to-text.md).
 
 ## Acceptance (phase 1)
 

@@ -3023,3 +3023,192 @@ async fn pictures_are_drawn_compared_closely_and_served(db: PgPool) {
         "the other seed's pictures were never disagreed with"
     );
 }
+
+/// Speech to text (spec 0036): pieces are uploaded to a private network and transcribed
+/// by devices whose GPU holds the model; a liar is outvoted; once the job ends its sound
+/// is deleted, while a piece another job needs, or a fresh upload, stays.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_recording_is_transcribed_and_its_sound_deleted(db: PgPool) {
+    use protocol::{JobStatus, templates::asr};
+    let addr = serve(db.clone(), config()).await;
+    let (network, key) = network_with_key(&addr).await;
+    let http = Client::new();
+    let url = |p: &str| format!("http://{addr}{p}");
+    let upload = async |net: Uuid, bytes: Vec<u8>| {
+        http.post(url(&format!("/api/networks/{net}/recordings")))
+            .bearer_auth(&key)
+            .body(bytes)
+            .send()
+            .await
+            .unwrap()
+    };
+    let start = async |chunks: &Value| {
+        http.post(url(&format!("/api/networks/{}/jobs", network.id)))
+            .bearer_auth(&key)
+            .json(&json!({"template": "asr", "quorum": 2, "params": {
+                "model": asr::catalog().models[0].id, "language": "bg", "chunks": chunks}}))
+            .send()
+            .await
+            .unwrap()
+    };
+
+    // Refused: nothing, more than 30 s, the public network's devices, no key.
+    assert_eq!(
+        upload(network.id, vec![]).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let long = vec![0u8; asr::MAX_CHUNK_BYTES + 1];
+    assert_eq!(
+        upload(network.id, long).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let admin = Browser::admin(&addr).await;
+    let public = admin
+        .http
+        .post(url(&format!("/api/networks/{PUBLIC_NETWORK}/recordings")))
+        .header("origin", admin.origin())
+        .body(vec![1u8; 1600])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(public.status(), StatusCode::FORBIDDEN);
+
+    // Bytes some job keeps for good are not taken for sound, or they would be deleted as
+    // sound; and sound a job then keeps for good is no longer deleted.
+    let kept = b"{\"a\": \"school\"}".to_vec();
+    coordinator::db::put_blob(&db, &kept).await.unwrap();
+    assert_eq!(
+        upload(network.id, kept).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let both = b"[\"another school\"]".to_vec();
+    assert_eq!(
+        upload(network.id, both.clone()).await.status(),
+        StatusCode::CREATED
+    );
+    coordinator::db::put_blob(&db, &both).await.unwrap();
+    let now = Duration::ZERO;
+    assert_eq!(
+        coordinator::speech::delete_unneeded(&db, now)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("DELETE FROM blobs").execute(&db).await.unwrap();
+
+    let mut chunks = Vec::new();
+    for i in 0..4u32 {
+        let res = upload(network.id, vec![i as u8 + 1; 16_000]).await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let up: Value = res.json().await.unwrap();
+        assert_eq!(up["ms"], 1000);
+        chunks.push(json!({"sha256": up["sha256"], "start_ms": i * 1000, "ms": 1000}));
+    }
+    // A piece nobody uploaded.
+    let unknown = json!([{"sha256": "0".repeat(64), "start_ms": 0, "ms": 1000}]);
+    assert_eq!(start(&unknown).await.status(), StatusCode::BAD_REQUEST);
+
+    let res = start(&json!(chunks[..3])).await;
+    assert_eq!(res.status(), StatusCode::CREATED, "{:?}", res.text().await);
+    let job: JobSummary = res.json().await.unwrap();
+    let blobs = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM blobs")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let sound_url = url(&format!(
+        "/api/blobs/{}.json",
+        chunks[0]["sha256"].as_str().unwrap()
+    ));
+    let sound = http.get(&sound_url).send().await.unwrap();
+    assert_eq!(sound.headers()["cache-control"], "no-store");
+    // Needed by a running job, or fresh: nothing is deleted yet.
+    let hour = coordinator::speech::UNUSED_FOR;
+    assert_eq!(
+        coordinator::speech::delete_unneeded(&db, hour)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // A device whose GPU cannot hold the model gets nothing.
+    let stats = sim_worker::run(sim(&addr, Some(&network.join_code)))
+        .await
+        .unwrap();
+    assert_eq!(stats.completed, 0);
+    let device = |cheat| {
+        let mut d = sim(&addr, Some(&network.join_code));
+        d.gpu_buffer = Some(4 << 30);
+        d.cheat = cheat;
+        d
+    };
+    let mut done = job.clone();
+    for _ in 0..6 {
+        let runs = [
+            sim_worker::Cheat::Honest,
+            sim_worker::Cheat::Random { rate: 1.0 },
+            sim_worker::Cheat::Honest,
+        ]
+        .map(|c| tokio::spawn(sim_worker::run(device(c))));
+        for r in runs {
+            let _ = r.await.unwrap();
+        }
+        done = admin.job(network.id, job.id).await;
+        if done.status == JobStatus::Done {
+            break;
+        }
+    }
+    assert_eq!(done.status, JobStatus::Done, "{:?}", done.error);
+    let result: asr::JobResult = serde_json::from_value(done.result.unwrap()).unwrap();
+    assert_eq!(result.segments.len(), 3);
+    assert_eq!(result.segments[2].start_ms, 2000);
+    assert!(
+        result
+            .segments
+            .iter()
+            .all(|s| s.text.starts_with("stand-in answer"))
+    );
+    let wrong: i64 = sqlx::query_scalar("SELECT count(*) FROM leases WHERE verdict = 'disagreed'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(wrong > 0, "the liar was never disagreed with");
+
+    // The transcript is there; its sound goes, but for the piece no job used yet.
+    assert_eq!(blobs().await, 4);
+    assert_eq!(
+        coordinator::speech::delete_unneeded(&db, hour)
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(blobs().await, 1);
+    let sound = http.get(&sound_url).send().await.unwrap();
+    assert_eq!(sound.status(), StatusCode::NOT_FOUND);
+    // Deleted sound cannot start another job; the unused piece goes in its time.
+    assert_eq!(
+        start(&json!(chunks[..3])).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        coordinator::speech::delete_unneeded(&db, now)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(blobs().await, 0);
+
+    // A deleted network leaves no sound behind, however fresh.
+    let res = upload(network.id, vec![9; 16_000]).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    sqlx::query("DELETE FROM networks WHERE id = $1")
+        .bind(network.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(blobs().await, 1);
+    let deleted = coordinator::speech::delete_unneeded(&db, hour).await;
+    assert_eq!(deleted.unwrap(), 1);
+    assert_eq!(blobs().await, 0);
+}

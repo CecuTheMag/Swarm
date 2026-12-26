@@ -1,6 +1,6 @@
 # 0035 — One agent made of many computers
 
-Status: spec (19 December 2026); layer 3 of spec 0027
+Status: built 19 December 2026, run on the real model 26 December; layer 3 of spec 0027
 
 ## Problem
 
@@ -69,7 +69,8 @@ again (its phase jobs are not resumed).
 7. Cancelling a run cancels its phase's job; the public network and outsiders are
    refused.
 8. A real run on the owner's machines with the real model: the module passes the goal's
-   tests, parts written on more than one computer (`docs/measurements.md`).
+   tests, parts written on more than one computer (`docs/measurements.md`). *(26 December:
+   four parts written on King and the ThinkPad, checked on three computers, 217 s.)*
 
 ## How it is verified
 

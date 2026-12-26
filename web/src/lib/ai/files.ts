@@ -3,8 +3,6 @@
 // loaded, each is checked against the catalog's SHA-256 before use, and checked copies are
 // kept in Cache Storage so a device downloads a model once.
 
-import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
-import type { AiModel } from '#lib/protocol/AiModel.ts';
 import type { AiModelFile } from '#lib/protocol/AiModelFile.ts';
 
 /** Where the coordinator serves model files: `/api/models/{model id}/{file}`. */
@@ -13,13 +11,18 @@ export const CACHE_NAME = 'swarm-models-v1';
 
 export class ModelFileError extends Error {}
 
+/** What this file needs of a catalog: language models' (spec 0017) or speech's (0036). */
+export interface ModelFiles {
+	models: { id: string; files: AiModelFile[] }[];
+}
+
 export interface CatalogFile {
-	model: AiModel;
+	model: ModelFiles['models'][number];
 	file: AiModelFile;
 }
 
 /** The catalog entry a URL path names, if any. */
-export function catalogFile(catalog: AiCatalog, pathname: string): CatalogFile | undefined {
+export function catalogFile(catalog: ModelFiles, pathname: string): CatalogFile | undefined {
 	if (!pathname.startsWith(MODELS_PATH)) return undefined;
 	const rest = decodeURIComponent(pathname.slice(MODELS_PATH.length));
 	for (const model of catalog.models) {
@@ -60,7 +63,7 @@ function respond(bytes: ArrayBuffer, path: string): Response {
  * each checked against its SHA-256, from the cache when a checked copy is there. Anything
  * else from another origin is refused, so the runtime cannot reach other sites.
  */
-export function verifiedFetch(catalog: AiCatalog, deps: FetchDeps): typeof fetch {
+export function verifiedFetch(catalog: ModelFiles, deps: FetchDeps): typeof fetch {
 	let cache: Promise<Cache | undefined> | undefined;
 	const openCache = () =>
 		(cache ??= deps.caches

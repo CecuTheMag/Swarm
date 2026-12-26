@@ -2,8 +2,6 @@
 // a GPU or driver that computes the model wrongly gives a wrong answer from the first
 // tokens on, and such a device takes none of the job's units.
 
-import type { AiModelCheck } from '#lib/protocol/AiModelCheck.ts';
-
 /**
  * Two answers that part at a token both devices chose by less than this are the same
  * answer: an honest near-tie. The same as `protocol::templates::ai::NEAR_TIE`.
@@ -37,7 +35,7 @@ export class UnfitError extends Error {
 }
 
 /** Throws `UnfitError` when `got` is not the check's known answer. */
-export function assertCheck(modelName: string, check: AiModelCheck, got: Answer): void {
+export function assertCheck(modelName: string, check: Answer, got: Answer): void {
 	if (agree({ tokens: check.tokens, margins: check.margins }, got)) return;
 	let at = 0;
 	while (at < got.tokens.length && got.tokens[at] === check.tokens[at]) at++;

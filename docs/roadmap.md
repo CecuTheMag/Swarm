@@ -61,8 +61,9 @@ accounts, devices, the school.
    devices with WebGPU, models pinned by hash and cached, the near-tie rule for GPUs that
    round differently, the console's form and answers; a known answer checked whenever a
    device loads a model, so a GPU that computes it wrongly takes none of its units (it
-   found two runtime defaults that break the Adreno 642L). Next: a model that answers
-   Bulgarian, then speech (Whisper, phase 2).
+   found two runtime defaults that break the Adreno 642L). Done 26 December: a model that
+   answers Bulgarian (Apertus 1.5B), and phase 2, speech to text with Whisper
+   ([spec 0036](specs/0036-speech-to-text.md)), run on the MacBook and King.
 7. **More example programs** — a Monte Carlo experiment a physics teacher would run in
    class and a parameter sweep, in `examples/programs`, and a C header for programs not
    written in Rust.
@@ -105,8 +106,8 @@ from it, in build order; each item has its spec first:
    the hands of agent harnesses (Hermes Agent, OpenHands, aider and the like). First an
    OpenAI-compatible endpoint on the coordinator, each request served by a device holding
    the model — **done 13 December** for private networks ([guide](harnesses.md); Hermes
-   Agent ran a full round with tools through it; a run on the real model waits for the
-   writing PCs); then
+   Agent ran a full round with tools through it, and on 26 December wrote and tested a
+   program with the real model); then
    the harness's tool calls (running code and tests, searching) as verified units in the
    sandbox; then one agent made of many computers: an orchestrator splitting a task into
    sub-agents on several machines, their work checked and merged, with the split model
@@ -114,7 +115,7 @@ from it, in build order; each item has its spec first:
    December: harnesses run their tests on the swarm over MCP (`run_tests`). Layer 3 built
    the same day ([spec 0035](specs/0035-team-runs.md)): a team run plans a goal into parts,
    writes them in waves on different computers, checks, merges, tests and repairs; in the
-   console and as the MCP tool `build_module`. Left: a run on the real model.
+   console and as the MCP tool `build_module`; run on the real model 26 December.
 8. **The desktop app „Рояк“** ([spec 0030](specs/0030-desktop-app.md)): a window over
    the agent for people without a terminal: joining a network by code or link, live
    state with pause and power, activity per hour and per day, the computer, settings that
@@ -131,6 +132,9 @@ from it, in build order; each item has its spec first:
    small model in the browser through WebGPU, agents larger ones; the render's live view
    becomes a gallery filling up. Checked by a second device regenerating the same prompt
    and seed and comparing within a tolerance, or by a small vision model.
+   Phase 1 built 19 December with simulated devices; on 26 December FLUX.2 Klein ran on
+   three graphics cards and the tolerance did not separate honest pictures from another
+   seed's, so no real model is offered until the comparison is improved.
 
 ## 1. Defense readiness (before registration, ≤ 25 November 2026)
 

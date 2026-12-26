@@ -1243,3 +1243,92 @@ report reached the model as `/home/~/…`: the user's name was removed. The mode
 had two slips ("изтеклите", "да уверите се"): a 2-bit model's explanation is a draft for a
 person, which is why the console, the app and the status page mark it as the model's.
 
+## Agents on the real model (specs 0027 and 0035), 26 December 2026
+
+Qwen4 35B A3B (UD-IQ2_XXS) on King (RTX 4060) and the ThinkPad, the coordinator on the
+MacBook, both PCs over SSH tunnels; the MacBook's agent checks code but holds no model.
+King fetched the pinned llama-server by itself. King writes 21–30 tokens/s, the ThinkPad
+6.8–7.7.
+
+- **Hermes Agent** was asked for `roman(n)` in two versions, to have both run with
+  `run_tests`, and to save the one that passes. It did: both versions passed 4 of 4 tests,
+  each checked by two computers, and the saved file is right. 753 s; an attempt before it
+  ran into its 560 s limit. **Again with the two fixes below: 140 s**, two versions 5 of 5
+  on two computers each, every answer of the conversation from King (first turn 12,458
+  prompt tokens read in 47 s with the answer; later turns reuse 12,500–15,900 of them).
+- Two placement faults made it slow, both fixed the same day: a device never measured came
+  *last* among equals, so King got nothing while the ThinkPad answered; and of several
+  earlier turns of equal length the *oldest* chose the device, not the newest.
+- **A team run** (spec 0035): four parts planned, three written on King and one on the
+  ThinkPad, each checked by two of the three computers, the goal's tests 3 of 3, no repair:
+  217 s. One part passed 4 of 5 of its own checks and a rewrite was no better; the whole
+  passed all the same.
+
+## Speech to text (spec 0036)
+
+26 December 2026. 40 Bulgarian recordings of the FLEURS test set (CC BY 4.0), people
+reading sentences: 432 s, 928 words. Word error rate: words substituted, left out or added,
+over the words of the reference, without punctuation and case. WebGPU through the console's
+own runner.
+
+| Model | Words wrong |
+|---|---|
+| whisper-base | 62.5 % |
+| whisper-small | 35.8 % |
+| whisper-large-v3-turbo, 16-bit encoder | 10.6 % |
+| **whisper-large-v3-turbo, 4-bit weights, 32-bit encoder** (in the catalog) | **11.1 %** |
+
+**The same answer on different cards?** Each recording on three engines, compared token by
+token with Chrome on the M1 Max:
+
+| | WebKit, M1 Max | Chromium, King (RTX 4060) |
+|---|---|---|
+| 16-bit encoder | 34 of 40 identical, the rest near-ties | 26 of 40 identical, **2 outside the near-tie rule** (one an overflow, „!!!!…“) |
+| 32-bit encoder | 38 of 40 identical, the rest near-ties | 36 of 40 identical, the rest near-ties |
+
+With the 32-bit encoder the margins where answers part are at most 0.094, against the
+rule's 0.5. One recording (10.8 s on average) takes 2.1 s on Chrome, 2.6 s on WebKit and
+1.7 s on King. The ThinkPad's browser did not start under remote control, so AMD is not
+measured.
+
+**The whole path.** The 40 recordings joined into one of 7 min 29 s, given to the console
+as a file, two computers asked for each piece (MacBook and King, both loading the 619 MB
+model first): cut into 19 pieces, uploaded in 0.5 s, done in 106 s. All 38 answers agreed;
+4.2 s a piece on the MacBook, 2.9 s on King. 10.5 % of the words wrong, so cutting in the
+pauses and the 8-bit sound cost nothing measurable. The sound was deleted from the server
+within a minute of the end.
+
+## A language model that answers Bulgarian (spec 0017), 26 December 2026
+
+Apertus 1.5B Instruct, 20 Bulgarian prompts, at most 64 tokens each, through the console's
+own runner. Identical answers against Chrome on the M1 Max:
+
+| Build | Chrome, M1 Max | WebKit, M1 Max | King (RTX 4060) |
+|---|---|---|---|
+| 16-bit (`q4f16`, 1.24 GB) | 10.4 tokens/s | 11 of 20, **2 outside the near-tie rule** | refused: fails the known-answer check |
+| **32-bit (`q4`, 1.85 GB)** (in the catalog) | 39.0 tokens/s | 20 of 20, 30.4 tokens/s | 20 of 20, 66.3 tokens/s |
+
+The first unit, which loads the model, takes 8 s on the MacBook and 38 s on King over the
+SSH tunnel.
+
+## Images on three graphics cards (spec 0028)
+
+26 December 2026. FLUX.2 Klein 4B (Q4_0) with Qwen3 4B (Q4_K_M) as its text encoder,
+sd-server `master-1263-a4c03b6`, 512×512, 4 steps, 12 prompts. Difference: the
+coordinator's, the mean over 64×64 grey copies, 0 to 1.
+
+| Two pictures of | Pairs | Least | Median | Largest |
+|---|---|---|---|---|
+| the same unit, King and the MacBook | 12 | 0.006 | 0.020 | 0.041 |
+| the same unit, all three pairs of cards | 36 | 0.004 | 0.026 | **0.109** |
+| the same prompt, another seed | 12 | **0.024** | 0.194 | 0.431 |
+| the same prompt and seed, 3 steps | 12 | **0.005** | 0.047 | 0.079 |
+| the same prompt and seed, 2 steps | 12 | 0.010 | 0.086 | 0.193 |
+| two prompts | 66 | 0.177 | 0.378 | 0.750 |
+
+With sd-server's per-card choices fixed and 32-bit arithmetic on Vulkan, 4 prompts, 8
+pairs: at most 0.039.
+
+A picture takes 2.2 s on King, 10.2 s on the MacBook and 41 s on the ThinkPad; with the
+fixed choices 12 s on the MacBook and 68 s on the ThinkPad (browser tests ran on the
+MacBook meanwhile).

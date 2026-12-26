@@ -5,7 +5,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, chat, code, img, nn, pi, program, pt, pytest, sw, tt},
+    templates::{ai, asr, chat, code, img, nn, pi, program, pt, pytest, sw, tt},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -210,7 +210,7 @@ impl Cheat {
                 Some(json!({ "png": STANDARD.encode(sketch(&p, 0)) }))
             }
             // Plausible text a liar made up instead of running the model.
-            ai::ID => {
+            ai::ID | asr::ID => {
                 let tokens: Vec<u32> = if constant {
                     vec![42; 3]
                 } else {
@@ -374,6 +374,18 @@ impl Engine for Simulated {
                     Err(e) => Outcome::failed(format!("{e:#}")),
                 },
                 Err(e) => Outcome::failed(e),
+            };
+        }
+        // A stand-in's transcript: a pure function of the piece, as its answers are.
+        if unit.template.id == asr::ID {
+            return match serde_json::from_value::<asr::UnitParams>(unit.params) {
+                Ok(p) => Outcome::Done(json!(stand_in_answer(&ai::UnitParams {
+                    model: p.model,
+                    prompt: format!("{} {}", p.language, p.audio),
+                    system: None,
+                    max_new_tokens: 8,
+                }))),
+                Err(e) => Outcome::failed(format!("invalid unit params: {e}")),
             };
         }
         if unit.template.id == ai::ID {

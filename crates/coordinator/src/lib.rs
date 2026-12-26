@@ -18,6 +18,7 @@ pub mod openai;
 pub mod openapi;
 pub mod render;
 pub mod schools;
+pub mod speech;
 pub mod state;
 pub mod team;
 pub mod telemetry;
@@ -177,6 +178,8 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/jobs/{job}/cancel",
             post(networks::cancel_job),
         )
+        // A piece of a recording for speech to text (spec 0036).
+        .route("/api/networks/{id}/recordings", post(speech::upload))
         // One agent made of many computers (spec 0035).
         .route(
             "/api/networks/{id}/teams",
@@ -317,6 +320,23 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(cleared = n, "cleared finished jobs' copies of results"),
                 Err(e) => tracing::error!(error = %e, "clearing finished jobs' copies failed"),
+            }
+        }
+    })
+}
+
+/// Deletes the sound of finished transcripts within a minute (spec 0036), and of pieces
+/// that no job used for an hour.
+pub fn spawn_recordings_cleaner(state: AppState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match speech::delete_unneeded(&state.db, speech::UNUSED_FOR).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(pieces = n, "deleted recordings no job needs"),
+                Err(e) => tracing::error!(error = %e, "deleting recordings failed"),
             }
         }
     })

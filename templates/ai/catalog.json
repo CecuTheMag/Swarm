@@ -46,6 +46,65 @@
       }
     },
     {
+      "id": "onnx-community/Apertus-v1.1-1.5B-Instruct-QAD-INT4-ONNX",
+      "name": "Apertus 1.5B Instruct",
+      "licence": "Apache-2.0",
+      "source": "https://huggingface.co/onnx-community/Apertus-v1.1-1.5B-Instruct-QAD-INT4-ONNX",
+      "revision": "21f862a28960f152105a7e58a44dfbbe6f9f138b",
+      "dtype": "q4",
+      "chat": true,
+      "test": false,
+      "min_gpu_buffer": 1073741824,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 1454,
+          "sha256": "6db1be0e4addc693624f36ee495baa8a9e2c702935856db5cb3ca6b84c873fd1"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 143,
+          "sha256": "c37b388bb889d8d7caeacfad108e11aac8b6cc02c0c4d854ab43b4c68d97320e"
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 17078368,
+          "sha256": "be12f4375d655cc740864e3a9041bcddd8477942f209d9e7f27f6c8767162638"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 5740,
+          "sha256": "03671df6e13fe176166f43661f4316e0cc97defe31c1267111a8fde69b975b8f"
+        },
+        {
+          "path": "chat_template.jinja",
+          "size": 5250,
+          "sha256": "4afab8361a4bd0c2994404e0b0851dbaad461a06e56bdfdb635aae3977473c19"
+        },
+        {
+          "path": "onnx/model_q4.onnx",
+          "size": 399208,
+          "sha256": "3f2351fcc1dde5f33959aeca2f2cd3f9be51424d331e4ece9380fea0a4e530cf"
+        },
+        {
+          "path": "onnx/model_q4.onnx_data",
+          "size": 1073741824,
+          "sha256": "9e4251bba96ccfce54eb80289609a2d2cd433fad4306fa31c23c07ac6983ab5c"
+        },
+        {
+          "path": "onnx/model_q4.onnx_data_1",
+          "size": 776216576,
+          "sha256": "ce50fce14fa19ea70ff3193f41516c1d1025c1cfc1a9954663109c2daade26ef"
+        }
+      ],
+      "check": {
+        "prompt": "Изброй дните от седмицата, по един на ред.",
+        "max_new_tokens": 28,
+        "tokens": [6253, 16394, 22078, 8599, 1044, 30117, 8599, 1044, 1614, 7045, 2726, 1044, 26203, 50205, 1361, 74432, 1044, 66943, 74432, 1044, 13628, 8204, 1929, 1044, 2843, 68933, 1046, 68],
+        "margins": [0.7473, 1.8778, 2.3635, 3.1759, 2.5517, 2.6265, 5.6095, 5.7443, 1.3771, 6.4914, 4.4382, 5.029, 0.9579, 8.9265, 5.0045, 8.8188, 4.1511, 7.3068, 8.1964, 2.8633, 3.7253, 6.2481, 12.7935, 1.9416, 3.3631, 6.4573, 0.8088, 3.2895]
+      }
+    },
+    {
       "id": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "name": "Tiny random Llama (tests only)",
       "licence": "none stated; random weights, served only where test models are enabled",

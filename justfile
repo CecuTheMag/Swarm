@@ -98,7 +98,7 @@ models *args:
 # restart the coordinator so it sees the new folder.
 deploy-models server=env_var_or_default("SWARM_SERVER", ""):
     @test -n "{{server}}" || { echo "usage: just deploy-models user@host (or set SWARM_SERVER)"; exit 1; }
-    rsync -a --delete --exclude 'hf-internal-testing/' models/ {{server}}:swarm-models/
+    rsync -a --delete --exclude 'hf-internal-testing/' --exclude 'Xenova/' --exclude 'images/' models/ {{server}}:swarm-models/
     ssh {{server}} 'chmod -R a+rX ~/swarm-models'
 
 # Publishes a release's signed agent update (spec 0022, step 7): the release's

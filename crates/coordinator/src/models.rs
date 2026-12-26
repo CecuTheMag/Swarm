@@ -11,14 +11,30 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::stream;
-use protocol::templates::ai::{Model, ModelFile, catalog};
+use protocol::templates::{ai, ai::ModelFile, asr};
 use tokio::io::AsyncReadExt;
 
+/// A model of either catalog, language models' (spec 0017) or speech's (spec 0036), as
+/// far as serving its files goes.
+pub struct Served {
+    pub id: &'static str,
+    pub test: bool,
+}
+
 /// The catalog entry `path` names: `{model id}/{file path}`.
-pub fn lookup(path: &str) -> Option<(&'static Model, &'static ModelFile)> {
-    catalog().models.iter().find_map(|model| {
-        let file = path.strip_prefix(model.id.as_str())?.strip_prefix('/')?;
-        Some((model, model.files.iter().find(|f| f.path == file)?))
+pub fn lookup(path: &str) -> Option<(Served, &'static ModelFile)> {
+    let text = ai::catalog()
+        .models
+        .iter()
+        .map(|m| (&m.id, m.test, &m.files));
+    let speech = asr::catalog()
+        .models
+        .iter()
+        .map(|m| (&m.id, m.test, &m.files));
+    text.chain(speech).find_map(|(id, test, files)| {
+        let file = path.strip_prefix(id.as_str())?.strip_prefix('/')?;
+        let file = files.iter().find(|f| f.path == file)?;
+        Some((Served { id, test }, file))
     })
 }
 
@@ -43,7 +59,7 @@ pub async fn file(
         return Err(AppError::NotFound);
     }
     // Both parts come from the catalog, never from the request.
-    let on_disk = state.config.models_dir.join(&model.id).join(&entry.path);
+    let on_disk = state.config.models_dir.join(model.id).join(&entry.path);
     let Ok(file) = tokio::fs::File::open(&on_disk).await else {
         tracing::warn!(path = %on_disk.display(), "model file missing; run `just models`");
         return Err(AppError::NotFound);

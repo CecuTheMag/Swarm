@@ -22,4 +22,7 @@ export { default as aiCatalogText } from '../../../templates/ai/catalog.json?raw
 export { default as codeCatalogText } from '../../../templates/code/catalog.json?raw';
 // Image models and the pinned sd-server (spec 0028).
 export { default as imgCatalogText } from '../../../templates/img/catalog.json?raw';
+// Speech models (spec 0036) and the sentence whose transcript every device must know.
+export { default as asrCatalogText } from '../../../templates/asr/catalog.json?raw';
+export { default as asrCheckUrl } from '../../../templates/asr/check.ulaw?url';
 export { kernelsWasmUrl } from './kernels-wasm.ts';

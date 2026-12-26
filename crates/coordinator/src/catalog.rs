@@ -490,11 +490,14 @@ pub async fn blob_file(
     let bytes = db::blob(&state.db, sha256)
         .await?
         .ok_or(AppError::NotFound)?;
+    // A voice stays in no cache: its sound is deleted once it is transcribed (spec 0036).
+    let (kind, cache) = if crate::speech::is_recording(&state.db, sha256).await? {
+        ("application/octet-stream", "no-store")
+    } else {
+        ("application/json", "public, max-age=31536000, immutable")
+    };
     Ok((
-        [
-            (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-        ],
+        [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)],
         bytes,
     )
         .into_response())
@@ -525,14 +528,15 @@ pub async fn outputs(
                 .ok()
                 .map(|o| o.output)
         },
-        ai::ID => |o| {
+        // A transcript's pieces have the same output as a language model's answers.
+        ai::ID | protocol::templates::asr::ID => |o| {
             serde_json::from_value::<ai::UnitOutput>(o)
                 .ok()
                 .map(|o| o.text)
         },
         _ => {
             return Err(AppError::BadRequest(
-                "only program and language-model jobs have outputs to download".into(),
+                "only program, language-model and speech jobs have outputs to download".into(),
             ));
         }
     };

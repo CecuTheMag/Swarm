@@ -26,7 +26,15 @@
 	import type { CodeResult } from '#lib/protocol/CodeResult.ts';
 	import { downloadOutputs, encodeArgs, parseInputs } from '#lib/console/programs.ts';
 	import { parsePrompts } from '#lib/console/ai.ts';
-	import { aiCatalogText, codeCatalogText, imgCatalogText } from '#lib/templates.ts';
+	import {
+		aiCatalogText,
+		asrCatalogText,
+		codeCatalogText,
+		imgCatalogText
+	} from '#lib/templates.ts';
+	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
+	import { decodeFile, SAMPLE_RATE } from '#lib/speech.ts';
+	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
 	import type { ImgCatalog } from '#lib/protocol/ImgCatalog.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 	import { flags } from '#lib/flags.svelte.ts';
@@ -46,7 +54,7 @@
 
 	// What to compute, in plain terms; the technical fields stay one click away.
 	let template = $state<
-		'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'code' | 'ai' | 'img'
+		'pt' | 'nn' | 'pi' | 'program' | 'tt' | 'sw' | 'pytest' | 'code' | 'ai' | 'img' | 'asr'
 	>('pt');
 	let quality = $state<'fast' | 'normal' | 'high'>('normal');
 	const QUALITY = {
@@ -360,6 +368,50 @@
 		};
 	}
 
+	// Speech to text (spec 0036): the browser decodes the recording, cuts it in pauses and
+	// uploads the pieces; the network's computers transcribe them.
+	const asrModels = $derived(
+		(JSON.parse(asrCatalogText) as AsrCatalog).models.filter(
+			(m) => !m.test || page.url.searchParams.has('test-models')
+		)
+	);
+	let asrModel = $state('');
+	const asrChosen = $derived(asrModels.find((m) => m.id === asrModel) ?? asrModels[0]);
+	$effect(() => {
+		if (!asrModels.some((m) => m.id === untrack(() => asrModel))) asrModel = asrModels[0]?.id ?? '';
+	});
+	let asrLanguage = $state('bg');
+	let asrFile = $state<File | null>(null);
+	/** What is being done with the recording before the job starts. */
+	let asrStep = $state<string | null>(null);
+
+	async function asrJob() {
+		if (!asrFile) throw new Error('Изберете запис.');
+		try {
+			asrStep = 'Записът се отваря…';
+			let samples: Float32Array;
+			try {
+				samples = await decodeFile(asrFile);
+			} catch {
+				throw new Error('Браузърът не може да отвори този файл. Опитайте с MP3, M4A, WAV или MP4.');
+			}
+			const length = clock((samples.length / SAMPLE_RATE) * 1000);
+			asrStep = `Записът (${length}) се качва…`;
+			const chunks = await uploadRecording(id, samples, (share) => {
+				asrStep = `Записът (${length}) се качва: ${Math.round(100 * share)} %`;
+			});
+			if (chunks.length === 0) throw new Error('В записа няма звук.');
+			const name = asrFile.name.slice(0, 80);
+			return {
+				template: 'asr',
+				params: { model: asrChosen.id, language: asrLanguage, chunks, name },
+				quorum
+			};
+		} finally {
+			asrStep = null;
+		}
+	}
+
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 
@@ -376,40 +428,42 @@
 							? await aiJob()
 							: template === 'img'
 								? imgJob()
-								: template === 'tt'
-									? await timetableJob()
-									: template === 'sw'
-										? await alignmentJob()
-										: template === 'pytest'
-											? await pytestJob()
-											: template === 'code'
-												? await codeJob()
-												: template === 'pi'
-													? {
-															template,
-															params: { units, samples_per_unit: samples, seed },
-															...checked
-														}
-													: template === 'nn'
+								: template === 'asr'
+									? await asrJob()
+									: template === 'tt'
+										? await timetableJob()
+										: template === 'sw'
+											? await alignmentJob()
+											: template === 'pytest'
+												? await pytestJob()
+												: template === 'code'
+													? await codeJob()
+													: template === 'pi'
 														? {
 																template,
-																params: {
-																	dataset,
-																	steps: nnSteps,
-																	hidden: list(nnHidden),
-																	layers: list(nnLayers),
-																	learning_rate: list(nnLr),
-																	batch: list(nnBatch),
-																	seeds: nnSeeds,
-																	seed
-																},
+																params: { units, samples_per_unit: samples, seed },
 																...checked
 															}
-														: {
-																template,
-																params: { width, height, tile, spp, passes, seed },
-																...checked
-															}
+														: template === 'nn'
+															? {
+																	template,
+																	params: {
+																		dataset,
+																		steps: nnSteps,
+																		hidden: list(nnHidden),
+																		layers: list(nnLayers),
+																		learning_rate: list(nnLr),
+																		batch: list(nnBatch),
+																		seeds: nnSeeds,
+																		seed
+																	},
+																	...checked
+																}
+															: {
+																	template,
+																	params: { width, height, tile, spp, passes, seed },
+																	...checked
+																}
 			});
 		} catch (e) {
 			error = failureText(e);
@@ -534,6 +588,16 @@
 					>
 						<Icon name="image" size={16} /> Картини с ИИ
 					</button>
+					{#if !network.view?.public}
+						<button
+							type="button"
+							aria-pressed={template === 'asr'}
+							onclick={() => (template = 'asr')}
+							data-testid="kind-asr"
+						>
+							<Icon name="mic" size={16} /> Реч в текст
+						</button>
+					{/if}
 				{/if}
 				<button
 					type="button"
@@ -956,7 +1020,8 @@
 				</div>
 				<p class="muted small">
 					Устройствата изтеглят модела веднъж ({aiChosen ? aiSize(aiChosen) : 0} MB) и го пазят. Лиценз:
-					{aiChosen?.licence}.
+					{aiChosen?.licence}. Малките модели си измислят факти: добри са за преразказ, редакция и
+					превод, не за справки.
 				</p>
 				<label>
 					Указания към модела
@@ -1061,6 +1126,57 @@
 							data-testid="img-prompts"></textarea>
 					</label>
 				{/if}
+			{:else if template === 'asr'}
+				<p class="muted">
+					Записът на урок или разговор става текст. Браузърът го реже в паузите на части до 28
+					секунди и всеки компютър с видеокарта превръща в текст някои от тях. Записът стига само до
+					компютрите на тази мрежа и се изтрива от сървъра, щом текстът е готов.
+				</p>
+				<div class="fields">
+					<label>
+						Език на записа
+						<select bind:value={asrLanguage} data-testid="asr-language">
+							{#each Object.entries(LANGUAGE_TEXT) as [code, name] (code)}
+								<option value={code}>{name}</option>
+							{/each}
+						</select>
+					</label>
+					<label>
+						Модел
+						<select bind:value={asrModel} data-testid="asr-model">
+							{#each asrModels as m (m.id)}
+								<option value={m.id}>
+									{m.name} ({Math.round(m.files.reduce((n, f) => n + f.size, 0) / 1e6)} MB{m.test
+										? ', само за тестове'
+										: ''})
+								</option>
+							{/each}
+						</select>
+					</label>
+					<label>
+						Проверка
+						<select bind:value={quorum} data-testid="asr-quorum">
+							<option value={1}>1 препис (вярвам на устройствата)</option>
+							<option value={2}>2 еднакви преписа</option>
+							<option value={3}>3 еднакви преписа</option>
+						</select>
+					</label>
+				</div>
+				<label>
+					Запис (звук или видео, до 3 часа)
+					<input
+						type="file"
+						accept="audio/*,video/mp4,video/webm"
+						required
+						data-testid="asr-file"
+						onchange={(e) => (asrFile = e.currentTarget.files?.[0] ?? null)}
+					/>
+				</label>
+				<p class="muted small">
+					Устройствата изтеглят модела веднъж и го пазят. Лиценз: {asrChosen?.licence}. На български
+					моделът греши около една на девет думи: прегледайте текста, преди да го използвате.
+				</p>
+				{#if asrStep}<p class="notice" role="status">{asrStep}</p>{/if}
 			{:else if template === 'program'}
 				{#if programs.length === 0}
 					<p class="muted">
@@ -1164,7 +1280,8 @@
 				hidden={template === 'program' ||
 					template === 'tt' ||
 					template === 'ai' ||
-					template === 'img'}
+					template === 'img' ||
+					template === 'asr'}
 			>
 				<summary>Подробни настройки</summary>
 				<div class="fields">
@@ -1322,6 +1439,13 @@
 								data-testid="answers-link"
 							>
 								Отговори
+							</a>
+						{:else if job.template === 'asr'}
+							<a
+								href={resolve('/app/n/[id]/jobs/[job]/transcript', { id, job: job.id })}
+								data-testid="transcript-link"
+							>
+								Препис
 							</a>
 						{:else if job.template === 'img'}
 							<a

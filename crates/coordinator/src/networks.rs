@@ -854,6 +854,7 @@ pub async fn start_job(
     if body.template == protocol::templates::ai::ID
         || body.template == protocol::templates::code::ID
         || body.template == protocol::templates::img::ID
+        || body.template == protocol::templates::asr::ID
     {
         crate::flags::require(&state.db, crate::flags::AI_JOBS, "language-model jobs").await?;
     }
@@ -882,6 +883,9 @@ pub async fn start_job(
         .split(&body.params)
         .map_err(AppError::BadRequest)?;
     let placement = catalog::place(state, access, body, units.len() as u32).await?;
+    if body.template == protocol::templates::asr::ID {
+        crate::speech::check_job(&state.db, placement.network_id, &body.params).await?;
+    }
     // Inputs the units refer to by hash are stored before any device can ask for them.
     if let Some(bytes) = template.template.blob(&body.params) {
         db::put_blob(&state.db, &bytes).await?;
