@@ -1,0 +1,4 @@
+# The public address of the site, then the former ones that must keep working (apps
+# installed with them, printed QR codes). Change it only with `just public-address NAME`,
+# which writes it everywhere it is needed (spec 0042).
+swarmrelay.duckdns.org

@@ -1,8 +1,8 @@
 # Public HTTPS for Swarm on a host whose ports 80 and 443 already belong to another
 # Caddy (docs/competition/demo-day.md, Plan A). Paste this block into that Caddyfile and restart
 # or reload it: Caddy gets and renews the Let's Encrypt certificate by itself, as long
-# as the name points to the host and port 80 reaches it. Replace the name with yours,
-# and the upstream with the address at which that Caddy reaches Swarm's proxy
+# as the name points to the host and port 80 reaches it. The name comes from
+# deploy/public-address (`just public-address NAME`); replace the upstream with the address at which that Caddy reaches Swarm's proxy
 # (`SWARM_PORT`, 7780 by default, on the Docker host).
 #
 # The hop to Swarm's proxy is HTTPS too (spec 0023): save Swarm's private CA where this
@@ -11,6 +11,8 @@
 # stays the same across deploys. That Caddy runs with `admin off`, so it takes a new
 # Caddyfile only on a restart (`docker restart kant-caddy-1`), not `caddy reload`.
 swarmrelay.duckdns.org {
+	# <former names>
+	# </former names>
 	tls {
 		protocols tls1.3
 	}

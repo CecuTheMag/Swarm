@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      SWARM_URL: https://swarmrelay.duckdns.org
       GH_TOKEN: ${{ github.token }}
       TITLE: The live site does not work as it should
     steps:

@@ -131,6 +131,12 @@ materials:
 test-accounts:
     bash scripts/test-accounts.sh
 
+# The public address, one setting for the site, apps, links, QR code and server
+# (deploy/public-address, spec 0042). `just public-address` prints it, `just public-address
+# NAME` moves everything to NAME; docs/public-address.md says what is left to do by hand.
+public-address *name:
+    @{{ if name == "" { "node scripts/public-address.mjs" } else { "node scripts/public-address.mjs set " + name } }}
+
 # Uses the public site from outside the way people do: pages, every role, a small job of
 # every kind (spec 0041). The same check runs daily in CI.
 live-check *args:

@@ -2,7 +2,7 @@
 # Creates the jury's test accounts, one per role, through the coordinator's own API, and
 # prints them once. Run it against the server the jury will use:
 #
-#   just test-accounts                      # https://swarmrelay.duckdns.org
+#   just test-accounts                      # the address in deploy/public-address
 #   SWARM_URL=http://localhost:7700 just test-accounts
 #
 # It needs a platform admin to sign in as. Make a separate one for the jury first
@@ -10,7 +10,7 @@
 # jury's "platform admin" login, so do not use your own.
 #
 #   ADMIN_EMAIL / ADMIN_PASSWORD   the platform admin (asked for when not set)
-#   SWARM_URL                      the server (default https://swarmrelay.duckdns.org)
+#   SWARM_URL                      the server (default: deploy/public-address)
 #   NETWORK_NAME                   the test network (default „Защита“)
 #   OUT_DIR                        where the logins and the filled documentation go
 #                                  (default ~/rojak-jury, outside the repository)
@@ -25,7 +25,7 @@ set -euo pipefail
 command -v curl >/dev/null || { echo "curl is needed" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is needed (brew install jq)" >&2; exit 1; }
 
-BASE="${SWARM_URL:-https://swarmrelay.duckdns.org}"
+BASE="${SWARM_URL:-https://$(grep -v '^#' "$(dirname "$0")/../deploy/public-address" | head -1)}"
 BASE="${BASE%/}"
 NETWORK_NAME="${NETWORK_NAME:-Защита}"
 OUT_DIR="${OUT_DIR:-$HOME/rojak-jury}"

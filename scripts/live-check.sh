@@ -3,7 +3,7 @@
 # every role, one small job of every kind, and a computer room's worth of connections.
 # Run by .github/workflows/live.yml every day, and by hand before a demo:
 #
-#   bash scripts/live-check.sh                      # https://swarmrelay.duckdns.org
+#   bash scripts/live-check.sh                      # the address in deploy/public-address
 #   SWARM_URL=https://example.org bash scripts/live-check.sh
 #
 # JURY_ACCOUNTS holds one "email password" pair per line; when it is not set and
@@ -13,7 +13,7 @@
 # scripts/fetch-python-wasi.sh; without it the jobs that run Python are skipped.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-export SWARM_URL="${SWARM_URL:-https://swarmrelay.duckdns.org}"
+export SWARM_URL="${SWARM_URL:-https://$(grep -v '^#' "$ROOT/deploy/public-address" | head -1)}"
 if [ -z "${JURY_ACCOUNTS:-}" ]; then
   JURY_ACCOUNTS="$(bash "$ROOT/scripts/jury-accounts.sh" 2>/dev/null || true)"
 fi
