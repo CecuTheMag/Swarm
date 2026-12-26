@@ -21,8 +21,11 @@ pub struct Config {
     /// Heartbeats never extend a lease beyond this age, so a worker that stays
     /// connected but never finishes cannot hold a unit forever (spec 0002).
     pub max_lease_duration: Duration,
-    /// A unit whose leases ended this many times without a result fails its job.
+    /// A unit whose leases ended this many times without a result fails its job, unless a
+    /// connected device that could compute it has not tried yet.
     pub max_releases: u32,
+    /// How long a unit that keeps coming back waits for those other devices.
+    pub give_up_after: Duration,
     /// How often expired leases are returned to the queue.
     pub reap_interval: Duration,
     /// Results from different clients that must agree before a unit counts (spec 0004).
@@ -161,6 +164,7 @@ impl Default for Config {
             lease_ttl: Duration::from_secs(60),
             max_lease_duration: Duration::from_secs(600),
             max_releases: 8,
+            give_up_after: Duration::from_secs(600),
             reap_interval: Duration::from_secs(5),
             redundancy: 2,
             max_extra_results: 3,

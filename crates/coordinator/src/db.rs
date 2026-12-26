@@ -683,11 +683,32 @@ struct PendingUnit {
     quorum: i32,
 }
 
+/// Whether a device of unit `u`'s network is connected that could compute it (job `j`) and
+/// never had it. Only read for units given back at least once (spec 0002).
+macro_rules! untried_device {
+    () => {
+        "EXISTS (
+               SELECT 1 FROM workers ow
+               JOIN devices od ON od.id = ow.device_id AND od.status = 'active' AND NOT od.paused
+               LEFT JOIN clients oc ON oc.id = ow.client_id
+               WHERE ow.network_id = u.network_id AND ow.disconnected_at IS NULL
+                 AND oc.banned_at IS NULL
+                 AND (j.min_gpu_buffer IS NULL OR j.min_gpu_buffer <= ow.max_buffer_size)
+                 AND (j.needs IS NULL OR ow.capabilities @> ARRAY[j.needs])
+                 AND NOT j.id = ANY(ow.unfit_jobs)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM leases tl JOIN workers tw ON tw.id = tl.worker_id
+                     WHERE tl.unit_id = u.id
+                       AND (tl.worker_id = ow.id OR tw.client_id = ow.client_id)))"
+    };
+}
+
 /// Whether the device (`$2`, of client `$1`) may take unit `u` of job `j`; programs and
 /// Python-test units only with `$4`, at most `$5` model units at once.
 macro_rules! device_fits {
     () => {
-        "
+        concat!(
+            "
            -- Code written by others (a network's programs, Python tests: spec 0012,
            -- 0025) only where the device agreed to run it.
            AND ((j.program_id IS NULL AND j.needs IS NULL) OR $4)
@@ -717,7 +738,18 @@ macro_rules! device_fits {
                SELECT 1 FROM leases l JOIN workers w ON w.id = l.worker_id
                WHERE l.unit_id = u.id AND l.released_at IS NULL
                  AND (w.client_id = $1 OR l.worker_id = $2)
-           )"
+           )
+           -- A device that just gave the unit back lets the others try it first (spec
+           -- 0002): one broken device must not use up all of a unit's tries.
+           AND (u.releases = 0 OR NOT EXISTS (
+                   SELECT 1 FROM leases gl JOIN workers gw ON gw.id = gl.worker_id
+                   WHERE gl.unit_id = u.id AND gl.released_at > now() - interval '1 minute'
+                     AND gl.release_reason IN ('failed', 'invalid', 'expired', 'disconnected')
+                     AND (gw.client_id = $1 OR gl.worker_id = $2))
+                OR NOT ",
+            untried_device!(),
+            ")"
+        )
     };
 }
 
@@ -1958,7 +1990,9 @@ pub async fn reap_expired(db: &PgPool, cfg: &Config) -> sqlx::Result<Released> {
 
 /// Marks leases released and returns their units to the queue, unless another lease
 /// already completed them. A unit released `max_releases` times fails instead, and so
-/// does its job: one missing unit makes an exact result impossible.
+/// does its job: one missing unit makes an exact result impossible. It is not given up
+/// while a connected device that could compute it has not tried, for up to
+/// `give_up_after` since it was first given back.
 async fn release_leases(
     tx: &mut Transaction<'_, Postgres>,
     ids: &[Uuid],
@@ -1982,20 +2016,28 @@ async fn release_leases(
         .filter(|(_, honeypot)| !honeypot)
         .map(|(unit, _)| *unit)
         .collect();
-    let exhausted: Vec<(Uuid, i32, i32)> = sqlx::query_as(
-        "UPDATE units
-         SET releases = releases + 1,
-             status = CASE WHEN releases + 1 >= $2 THEN 'failed' ELSE 'pending' END
-         WHERE id = ANY($1) AND status IN ('pending', 'leased')
-         RETURNING job_id, seq, releases",
-    )
+    let returned: Vec<(Uuid, i32, i32, bool)> = sqlx::query_as(concat!(
+        "UPDATE units u
+         SET releases = u.releases + 1,
+             status = CASE WHEN u.releases + 1 >= $2 AND (
+                     (SELECT min(fl.released_at) FROM leases fl WHERE fl.unit_id = u.id)
+                         < now() - make_interval(secs => $3)
+                     OR NOT ",
+        untried_device!(),
+        ") THEN 'failed' ELSE 'pending' END
+         FROM jobs j
+         WHERE u.id = ANY($1) AND u.status IN ('pending', 'leased') AND j.id = u.job_id
+         RETURNING u.job_id, u.seq, u.releases, u.status = 'failed'"
+    ))
     .bind(&units)
     .bind(cfg.max_releases as i32)
+    .bind(cfg.give_up_after.as_secs_f64())
     .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .filter(|(_, _, releases)| *releases >= cfg.max_releases as i32)
-    .collect();
+    .await?;
+    let exhausted = returned
+        .into_iter()
+        .filter(|(_, _, _, failed)| *failed)
+        .map(|(job_id, seq, releases, _)| (job_id, seq, releases));
 
     let mut failed_jobs = Vec::new();
     for (job_id, seq, releases) in exhausted {

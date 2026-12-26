@@ -27,16 +27,29 @@ stayed open:
   (the worker reported an error), `invalid` (the output failed validation) or `expired`.
 - **Releases.** A unit counts how often its leases ended without a result. At
   `max_releases` (8) the unit fails and so does its job, with an error naming the unit
-  and the last reason. Only releases count, not leases: with redundant execution (0004)
+  and the last reason, once the other devices had their chance (below). Only releases count, not leases: with redundant execution (0004)
   a healthy unit is leased several times. The job's remaining units stop being
   handed out, and results still in flight become stale.
+- **The others go first.** One broken (or hostile) device used to be able to take the
+  same unit eight times within a second and end somebody's job. Now a device that gave a
+  unit back does not get it again for a minute while another connected device that could
+  compute it has never had it. And a unit at `max_releases` is given up only when no such
+  device is left, or `give_up_after` (10 minutes) after it was first given back, so a
+  device that is connected but never takes work cannot hold a job open for ever.
+  "Could compute it" means: active, not paused, not banned, a graphics card big enough
+  for the job, what the job needs installed, and the job not marked unfit there.
+  A network with a single device behaves as before.
+- **Said plainly.** The console turns the stored error into a sentence for people
+  (`web/src/lib/console/job-error.ts`); the English original stays in the API and logs.
 
 ## Tests
 
 - Database: heartbeats renew only their own active leases and never past the maximum
   lifetime; expired leases are reaped with reason `expired` and their late results
   ignored; a unit released too often fails its job, stops further claims and makes
-  in-flight results stale.
+  in-flight results stale; one device failing a unit over and over does not end the job
+  while a healthy one is connected; when every device failed it, when ten minutes passed,
+  or when the other device's graphics card is too small, the job does end.
 - End to end, with the reaper running: a worker that keeps sending heartbeats but never
   answers loses its unit to a healthy worker, which completes the job; the hung
   worker's late result is rejected.

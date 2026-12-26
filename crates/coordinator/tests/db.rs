@@ -532,6 +532,102 @@ async fn a_unit_released_too_often_fails_its_job(db: PgPool) {
     );
 }
 
+/// Takes the next unit for `w` and gives it back as failed; the job if that failed it.
+async fn fail_next(
+    db: &PgPool,
+    w: Uuid,
+    cfg: &Config,
+) -> Option<(Uuid, Vec<protocol::JobSummary>)> {
+    let c = db::claim_unit(db, w, PUBLIC_NETWORK, false, cfg)
+        .await
+        .unwrap()?;
+    let r = db::release_lease(db, w, c.lease_id, cfg).await.unwrap();
+    Some((c.unit_id, r.failed_jobs))
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn one_broken_device_does_not_fail_a_job_others_can_compute(db: PgPool) {
+    let (job_id, _) = pi_job(&db, 1, 100, 1).await;
+    let limited = Config {
+        max_releases: 2,
+        ..cfg()
+    };
+    let broken = worker(&db).await;
+    let healthy = worker(&db).await;
+
+    // It fails the only unit and asks again at once: the other device goes first.
+    let (unit, failed) = fail_next(&db, broken, &limited).await.unwrap();
+    assert!(failed.is_empty());
+    assert!(fail_next(&db, broken, &limited).await.is_none());
+
+    // A minute later it may try again, and use up the last try: the job waits for the
+    // device that has not tried.
+    sqlx::query("UPDATE leases SET released_at = released_at - interval '2 minutes'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (again, failed) = fail_next(&db, broken, &limited).await.unwrap();
+    assert_eq!(again, unit);
+    assert!(failed.is_empty(), "given up with a device left to try");
+
+    let c = db::claim_unit(&db, healthy, PUBLIC_NETWORK, false, &limited)
+        .await
+        .unwrap()
+        .unwrap();
+    let out = sim_worker::compute(&c.template.id, c.template.version, &c.params).unwrap();
+    db::complete_lease(&db, healthy, c.lease_id, &out, 1, &limited)
+        .await
+        .unwrap();
+    assert_eq!(
+        db::get_job(&db, job_id).await.unwrap().unwrap().status,
+        JobStatus::Done
+    );
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_unit_every_device_fails_or_nobody_takes_for_long_is_given_up(db: PgPool) {
+    let limited = Config {
+        max_releases: 2,
+        ..cfg()
+    };
+    let (first, second) = (worker(&db).await, worker(&db).await);
+
+    // Both devices fail it: nobody is left to try.
+    let (job_id, _) = pi_job(&db, 1, 100, 1).await;
+    let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert!(failed.is_empty());
+    let (_, failed) = fail_next(&db, second, &limited).await.unwrap();
+    assert_eq!(failed[0].id, job_id);
+
+    // A device that never takes the unit does not keep its job waiting for ever.
+    let (job_id, _) = pi_job(&db, 1, 100, 2).await;
+    let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert!(failed.is_empty());
+    sqlx::query("UPDATE leases SET released_at = released_at - interval '11 minutes'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert_eq!(failed[0].id, job_id);
+
+    // Nor does one that could not compute it: a GPU too small for the job.
+    let (job_id, _) = pi_job(&db, 1, 100, 3).await;
+    sqlx::query("UPDATE jobs SET min_gpu_buffer = 1000 WHERE id = $1")
+        .bind(job_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE workers SET max_buffer_size = 2000 WHERE id = $1")
+        .bind(first)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert!(failed.is_empty());
+    let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert_eq!(failed[0].id, job_id);
+}
+
 // ---- Verification (spec 0004) -------------------------------------------------------
 
 /// Two agreeing results per unit, no random honeypots or spot checks unless a test
