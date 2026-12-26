@@ -73,6 +73,100 @@ pub struct CreatedInvite {
     pub expires_at: i64,
 }
 
+/// What someone without a way in asks for on the sign-in page (spec 0044).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AccessKind {
+    Access,
+    Password,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct AskAccess {
+    pub kind: AccessKind,
+    pub email: String,
+    #[serde(default)]
+    pub name: String,
+    /// Who they are, in their own words: the school, the subject.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A request as the platform admin sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct AccessRequestView {
+    pub id: Uuid,
+    pub kind: AccessKind,
+    pub email: String,
+    pub name: String,
+    pub note: String,
+    /// There is an account with this email: the answer is a link for a new password.
+    pub has_account: bool,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    /// When a link was last made for it.
+    #[ts(type = "number | null")]
+    pub answered_at: Option<i64>,
+}
+
+/// A link the platform admin sends to one person. Shown once; only its hash is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct OneTimeLink {
+    /// `access`: an invitation (`/invite/{token}`); `password`: `/password/{token}`.
+    pub kind: AccessKind,
+    pub token: String,
+    pub email: String,
+    #[ts(type = "number")]
+    pub expires_at: i64,
+}
+
+/// Whose password a link sets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct PasswordLinkInfo {
+    pub email: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct SetPassword {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct ChangePassword {
+    pub current: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct UpdateMe {
+    pub name: String,
+}
+
+/// Deleting an account is confirmed with its password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct DeleteMe {
+    pub password: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]

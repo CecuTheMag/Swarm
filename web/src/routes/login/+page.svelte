@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { api, failureText } from '#lib/api.ts';
 	import { account } from '#lib/account.svelte.ts';
+	import { flags } from '#lib/flags.svelte.ts';
 	import Logo from '#lib/ui/Logo.svelte';
 
 	let email = $state('');
@@ -19,6 +20,7 @@
 	});
 
 	onMount(async () => {
+		void flags.load();
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- `next` is a resolved console path
 		if (await account.check().catch(() => null)) await goto(next, { replaceState: true });
 	});
@@ -33,8 +35,7 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- `next` is a resolved console path
 			await goto(next, { replaceState: true });
 		} catch (e) {
-			error =
-				failureText(e) === 'wrong email or password' ? 'Грешен имейл или парола.' : failureText(e);
+			error = failureText(e);
 		} finally {
 			busy = false;
 		}
@@ -72,10 +73,18 @@
 		</label>
 		{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 		<button type="submit" class="lg" disabled={busy}>Влез</button>
-		<p class="muted small">
-			Достъпът е с покана. Ако организацията ви вече ползва Рояк, помолете администратора ѝ за
-			покана.
-		</p>
+		{#if flags.on('access_requests')}
+			<nav class="ways" aria-label="Без профил или парола">
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+				<a href={`${resolve('/access')}?for=password`}>Забравена парола</a>
+				<a href={resolve('/access')}>Нямам профил, поискай достъп</a>
+			</nav>
+		{:else}
+			<p class="muted small">
+				Достъпът е с покана. Ако организацията ви вече ползва Рояк, помолете администратора ѝ за
+				покана.
+			</p>
+		{/if}
 	</form>
 </main>
 
@@ -95,6 +104,13 @@
 	}
 	.form > p {
 		margin: 0;
+	}
+	.ways {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-4);
+		font-size: var(--text-sm);
 	}
 	.small {
 		font-size: var(--text-xs);

@@ -3,8 +3,8 @@
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
 use crate::{
-    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, old_jobs, openai, ready,
-    retention, schools, speech, team, ws,
+    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, old_jobs, openai,
+    own_account, ready, retention, schools, speech, team, ws,
 };
 use axum::{
     http::header,
@@ -41,6 +41,17 @@ use utoipa::{
         accounts::accept_invite,
         accounts::admin_invite,
         accounts::admin_accounts,
+        own_account::ask,
+        own_account::requests,
+        own_account::answer,
+        own_account::dismiss,
+        own_account::admin_password_link,
+        own_account::password_link_info,
+        own_account::use_password_link,
+        own_account::update,
+        own_account::change_password,
+        own_account::sign_out_others,
+        own_account::delete,
         networks::join_info,
         networks::list,
         networks::create,
@@ -124,7 +135,7 @@ use utoipa::{
     tags(
         (name = "health", description = "Whether the coordinator answers"),
         (name = "openai", description = "An OpenAI-compatible door for agent harnesses, answered by a private network's devices"),
-        (name = "accounts", description = "Signing in and invitations"),
+        (name = "accounts", description = "Signing in, invitations and one's own account"),
         (name = "networks", description = "A school's or team's own network of devices"),
         (name = "devices", description = "The devices in a network"),
         (name = "members", description = "Who may manage a network, and with what role"),

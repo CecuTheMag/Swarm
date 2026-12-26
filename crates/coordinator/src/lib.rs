@@ -17,6 +17,7 @@ pub mod networks;
 pub mod old_jobs;
 pub mod openai;
 pub mod openapi;
+pub mod own_account;
 pub mod ready;
 pub mod render;
 pub mod retention;
@@ -86,7 +87,31 @@ pub fn router(state: AppState) -> Router {
         // Accounts (spec 0010).
         .route("/api/auth/login", post(accounts::login))
         .route("/api/auth/logout", post(accounts::logout))
-        .route("/api/me", get(accounts::current))
+        .route("/api/me", get(accounts::current).patch(own_account::update))
+        .route("/api/me/password", post(own_account::change_password))
+        .route(
+            "/api/me/sign-out-others",
+            post(own_account::sign_out_others),
+        )
+        .route("/api/me/delete", post(own_account::delete))
+        .route("/api/access-requests", post(own_account::ask))
+        .route(
+            "/api/password-links/{token}",
+            get(own_account::password_link_info).post(own_account::use_password_link),
+        )
+        .route("/api/admin/access-requests", get(own_account::requests))
+        .route(
+            "/api/admin/access-requests/{id}",
+            axum::routing::delete(own_account::dismiss),
+        )
+        .route(
+            "/api/admin/access-requests/{id}/link",
+            post(own_account::answer),
+        )
+        .route(
+            "/api/admin/accounts/{id}/password-link",
+            post(own_account::admin_password_link),
+        )
         .route(
             "/api/invites/{token}",
             get(accounts::invite_info).post(accounts::accept_invite),

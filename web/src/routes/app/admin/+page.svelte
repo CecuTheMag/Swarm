@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { account } from '#lib/account.svelte.ts';
 	import CopyField from '#lib/ui/CopyField.svelte';
+	import AccessRequests from '#lib/console/AccessRequests.svelte';
+	import OneTimeLinkNote from '#lib/console/OneTimeLinkNote.svelte';
+	import type { OneTimeLink } from '#lib/protocol/OneTimeLink.ts';
 	import type { AccountView } from '#lib/protocol/AccountView.ts';
 	import type { CreatedInvite } from '#lib/protocol/CreatedInvite.ts';
 	import type { ProgramSummary } from '#lib/protocol/ProgramSummary.ts';
@@ -15,6 +19,19 @@
 	let email = $state('');
 	let link = $state<string | null>(null);
 	let error = $state<string | null>(null);
+
+	/** A link for a new password, made from the list of accounts (spec 0044). */
+	let passwordLink = $state<OneTimeLink | null>(null);
+	async function makePasswordLink(id: string) {
+		error = null;
+		try {
+			passwordLink = await api<OneTimeLink>(`/api/admin/accounts/${id}/password-link`, {
+				body: {}
+			});
+		} catch (e) {
+			error = failureText(e);
+		}
+	}
 
 	// Programs waiting for review before they may run on the public network (spec 0012).
 	let pending = $state<ProgramSummary[]>([]);
@@ -86,13 +103,15 @@
 <header class="page-head">
 	<span class="eyebrow">Администрация</span>
 	<h1>Профили</h1>
-	<p>Профили се създават само с покана. Изпратете връзката на човека; тя важи за един профил.</p>
+	<p>Профил се създава с връзка за един човек: като отговор на молба или с ваша покана.</p>
 </header>
 
 {#if !account.me?.is_admin}
 	<p class="notice bad">Тази страница е за администратора на платформата.</p>
 {:else}
 	{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+	<AccessRequests />
+
 	<section class="card">
 		<h2>Покана за нов профил</h2>
 		<form class="invite" onsubmit={invite}>
@@ -170,9 +189,12 @@
 
 	<section class="card">
 		<h2>Всички профили ({accounts.length})</h2>
-		<div class="table-wrap">
+		{#if passwordLink}<OneTimeLinkNote link={passwordLink} />{/if}
+		<div class="table-wrap" use:rail>
 			<table>
-				<thead><tr><th>Име</th><th>Имейл</th><th>Създаден</th><th>Последен вход</th></tr></thead>
+				<thead>
+					<tr><th>Име</th><th>Имейл</th><th>Създаден</th><th>Последен вход</th><th>Парола</th></tr>
+				</thead>
 				<tbody>
 					{#each accounts as a (a.id)}
 						<tr>
@@ -181,6 +203,16 @@
 							<td>{new Date(a.created_at).toLocaleDateString('bg-BG')}</td>
 							<td class="muted">
 								{a.last_login_at ? new Date(a.last_login_at).toLocaleString('bg-BG') : 'никога'}
+							</td>
+							<td>
+								<button
+									class="secondary sm"
+									onclick={() => makePasswordLink(a.id)}
+									aria-label={`Връзка за нова парола на ${a.name}`}
+									data-testid="make-password-link"
+								>
+									Нова парола
+								</button>
 							</td>
 						</tr>
 					{/each}
@@ -191,7 +223,7 @@
 {/if}
 
 <style>
-	section + section {
+	:global(section) + section {
 		margin-top: var(--s-4);
 	}
 	h2 {

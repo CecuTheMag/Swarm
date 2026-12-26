@@ -11,7 +11,8 @@ use protocol::{
     CoordinatorMessage, DashboardEvent, DeviceControl, JobSummary, NetworkSummary,
     PROTOCOL_VERSION,
     api::{
-        CreatedApiKey, CreatedInvite, DeviceView, FeatureFlag, Me, NetworkView, Obstacle, Ready,
+        AccessKind, AccessRequestView, CreatedApiKey, CreatedInvite, DeviceView, FeatureFlag, Me,
+        NetworkView, Obstacle, OneTimeLink, PasswordLinkInfo, Ready,
     },
 };
 use reqwest::{Client, StatusCode};
@@ -1004,7 +1005,7 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     let states: Value = anyone.get("/api/flags").await.json().await.unwrap();
     assert_eq!(
         states,
-        json!({ "ai_jobs": true, "chaos_panel": true, "public_programs": true })
+        json!({ "access_requests": true, "ai_jobs": true, "chaos_panel": true, "public_programs": true })
     );
 
     let admin = Browser::admin(&addr).await;
@@ -1033,7 +1034,7 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     );
 
     let flags: Vec<FeatureFlag> = admin.get("/api/admin/flags").await.json().await.unwrap();
-    assert_eq!(flags.len(), 3);
+    assert_eq!(flags.len(), 4);
     assert!(flags.iter().all(|f| f.enabled && !f.description.is_empty()));
 
     let res = admin.patch("/api/admin/flags/ai_jobs", off.clone()).await;
@@ -3582,4 +3583,282 @@ async fn a_recording_is_transcribed_and_its_sound_deleted(db: PgPool) {
     let deleted = coordinator::speech::delete_unneeded(&db, hour).await;
     assert_eq!(deleted.unwrap(), 1);
     assert_eq!(blobs().await, 0);
+}
+
+async fn requests(admin: &Browser) -> Vec<AccessRequestView> {
+    let res = admin.get("/api/admin/access-requests").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    res.json().await.unwrap()
+}
+
+/// Spec 0044: someone asks for an account or a new password, and the platform admin
+/// answers with a one-time link.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn asking_for_access_or_a_new_password_is_answered_with_a_link(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let admin = Browser::admin(&addr).await;
+    let teacher = Browser::new(&addr);
+    let ask = |kind: &str, email: &str| {
+        let body = json!({ "kind": kind, "email": email, "name": "Мария", "note": "СУ „Ботев“" });
+        teacher.post("/api/access-requests", body)
+    };
+
+    // Asked twice, it is one request; only the admin sees it.
+    for _ in 0..2 {
+        let res = ask("access", " Maria@School.bg ").await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+    }
+    assert_eq!(
+        teacher.get("/api/admin/access-requests").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let open = requests(&admin).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(
+        (open[0].email.as_str(), open[0].has_account),
+        ("maria@school.bg", false)
+    );
+
+    // The answer is an invitation, which creates the account and signs in.
+    let answer = format!("/api/admin/access-requests/{}/link", open[0].id);
+    assert_eq!(
+        teacher.post(&answer, json!({})).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let link: OneTimeLink = admin.post(&answer, json!({})).await.json().await.unwrap();
+    assert_eq!(link.kind, AccessKind::Access);
+    assert!(requests(&admin).await[0].answered_at.is_some());
+    let account =
+        json!({ "email": "maria@school.bg", "name": "Мария", "password": "first password" });
+    let res = teacher
+        .post(&format!("/api/invites/{}", link.token), account)
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(teacher.get("/api/me").await.status(), StatusCode::OK);
+    assert!(requests(&admin).await.is_empty());
+
+    // The page answers alike for an email with an account and one without.
+    let known = ask("password", "maria@school.bg").await;
+    let unknown = ask("password", "nobody@school.bg").await;
+    assert_eq!(known.status(), unknown.status());
+    assert_eq!(known.text().await.unwrap(), unknown.text().await.unwrap());
+
+    // Now there is an account: the same button makes a link for a new password.
+    let request = requests(&admin)
+        .await
+        .into_iter()
+        .find(|r| r.email == "maria@school.bg")
+        .unwrap();
+    assert!(request.has_account && request.answered_at.is_none());
+    let answer = format!("/api/admin/access-requests/{}/link", request.id);
+    let old: OneTimeLink = admin.post(&answer, json!({})).await.json().await.unwrap();
+    let link: OneTimeLink = admin.post(&answer, json!({})).await.json().await.unwrap();
+    assert_eq!(link.kind, AccessKind::Password);
+    let path = |l: &OneTimeLink| format!("/api/password-links/{}", l.token);
+    let phone = Browser::new(&addr);
+    assert_eq!(
+        phone.get(&path(&old)).await.status(),
+        StatusCode::NOT_FOUND,
+        "a newer link replaces the older one"
+    );
+    let whose: PasswordLinkInfo = phone.get(&path(&link)).await.json().await.unwrap();
+    assert_eq!(whose.email, "maria@school.bg");
+    // A password that is too short does not use the link up.
+    let set = async |password: &str| {
+        let body = json!({ "password": password });
+        phone.post(&path(&link), body).await
+    };
+    assert_eq!(set("short").await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(set("second password").await.status(), StatusCode::OK);
+    assert_eq!(phone.get("/api/me").await.status(), StatusCode::OK);
+    assert_eq!(set("third password").await.status(), StatusCode::NOT_FOUND);
+
+    // The old password and the old session are of no use, and the request is gone.
+    assert_eq!(
+        teacher.get("/api/me").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let old = teacher.login("maria@school.bg", "first password").await;
+    assert_eq!(old.status(), StatusCode::BAD_REQUEST);
+    let new = teacher.login("maria@school.bg", "second password").await;
+    assert_eq!(new.status(), StatusCode::OK);
+    let left = requests(&admin).await;
+    assert_eq!(left.len(), 1, "only the one for the unknown email");
+    let dismiss = format!("/api/admin/access-requests/{}", left[0].id);
+    let res = admin
+        .send(reqwest::Method::DELETE, &dismiss, json!({}))
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    // The admin can make a link without a request; it ends after 48 hours.
+    let me: Me = teacher.get("/api/me").await.json().await.unwrap();
+    let make = format!("/api/admin/accounts/{}/password-link", me.id);
+    assert_eq!(
+        teacher.post(&make, json!({})).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let link: OneTimeLink = admin.post(&make, json!({})).await.json().await.unwrap();
+    assert_eq!(phone.get(&path(&link)).await.status(), StatusCode::OK);
+    sqlx::query("UPDATE password_links SET expires_at = expires_at - interval '48 hours'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        phone.get(&path(&link)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let late = json!({ "password": "a late password" });
+    assert_eq!(
+        phone.post(&path(&link), late).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn requests_for_access_are_bounded_and_can_be_switched_off(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let admin = Browser::admin(&addr).await;
+    let visitor = Browser::new(&addr);
+    let ask = |email: &str| {
+        let body = json!({ "kind": "access", "email": email, "name": "А" });
+        visitor.post("/api/access-requests", body)
+    };
+    sqlx::query(
+        "INSERT INTO access_requests (id, email, name, note, kind)
+         SELECT gen_random_uuid(), 'a' || i || '@flood.bg', 'x', '', 'access'
+         FROM generate_series(1, 200) i",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        ask("one@more.bg").await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // One that is there already can still be asked again.
+    assert_eq!(ask("a7@flood.bg").await.status(), StatusCode::ACCEPTED);
+    // After 30 days they are deleted, which makes room.
+    sqlx::query("UPDATE access_requests SET created_at = now() - interval '31 days'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(ask("one@more.bg").await.status(), StatusCode::ACCEPTED);
+    assert_eq!(requests(&admin).await.len(), 1);
+
+    // Invalid ones, and ones from another site.
+    assert_eq!(ask("not an email").await.status(), StatusCode::BAD_REQUEST);
+    let foreign = visitor
+        .http
+        .post(visitor.url("/api/access-requests"))
+        .header("origin", "https://elsewhere.example")
+        .json(&json!({ "kind": "access", "email": "x@y.bg", "name": "x" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+
+    let off = admin
+        .patch(
+            "/api/admin/flags/access_requests",
+            json!({ "enabled": false }),
+        )
+        .await;
+    assert_eq!(off.status(), StatusCode::OK);
+    assert_eq!(ask("two@more.bg").await.status(), StatusCode::CONFLICT);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn people_change_and_delete_their_own_account(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let admin = Browser::admin(&addr).await;
+    let shared = admin.create_network("Училище").await;
+    let ana = admin
+        .invite_member(shared.id, "admin", "ana@school.bg")
+        .await;
+    let password = "member password";
+
+    let res = ana.patch("/api/me", json!({ "name": " Ана " })).await;
+    let me: Me = res.json().await.unwrap();
+    assert_eq!(me.name, "Ана");
+    let res = ana.patch("/api/me", json!({ "name": "  " })).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // A new password needs the current one, and ends the other sessions only.
+    let laptop = Browser::new(&addr);
+    assert_eq!(
+        laptop.login("ana@school.bg", password).await.status(),
+        StatusCode::OK
+    );
+    let change = |current: &str, new: &str| {
+        ana.post(
+            "/api/me/password",
+            json!({ "current": current, "password": new }),
+        )
+    };
+    let wrong = change("not the password", "a better password").await;
+    assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(laptop.get("/api/me").await.status(), StatusCode::OK);
+    let changed = change(password, "a better password").await;
+    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(ana.get("/api/me").await.status(), StatusCode::OK);
+    assert_eq!(
+        laptop.get("/api/me").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let password = "a better password";
+    assert_eq!(
+        laptop.login("ana@school.bg", password).await.status(),
+        StatusCode::OK
+    );
+    let res = ana.post("/api/me/sign-out-others", json!({})).await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(ana.get("/api/me").await.status(), StatusCode::OK);
+    assert_eq!(
+        laptop.get("/api/me").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // The only owner of a network cannot leave it behind.
+    let own = ana.create_network("Кабинет 5").await;
+    let delete = |password: &str| ana.post("/api/me/delete", json!({ "password": password }));
+    let res = delete(password).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert!(res.text().await.unwrap().contains("Кабинет 5"));
+    let member = ana.invite_member(own.id, "owner", "petar@school.bg").await;
+    assert_eq!(
+        delete("not the password").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let job = ana.pi_job(own.id, 1).await;
+    assert_eq!(delete(password).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(ana.get("/api/me").await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        ana.login("ana@school.bg", password).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    // The network and its jobs stay, for the other owner.
+    assert_eq!(member.job(own.id, job.id).await.id, job.id);
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM accounts WHERE email = 'ana@school.bg')
+              + (SELECT count(*) FROM memberships WHERE account_id = $1)
+              + (SELECT count(*) FROM sessions WHERE account_id = $1)",
+    )
+    .bind(me.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(traces, 0);
+
+    // The only platform admin stays.
+    let res = admin
+        .post("/api/me/delete", json!({ "password": ADMIN.1 }))
+        .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+
+    // Guessing the password from a computer left signed in runs into the sign-in limit.
+    let guess = || member.post("/api/me/delete", json!({ "password": "guess guess" }));
+    for _ in 0..8 {
+        assert_eq!(guess().await.status(), StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(guess().await.status(), StatusCode::TOO_MANY_REQUESTS);
 }

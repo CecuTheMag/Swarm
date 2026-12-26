@@ -13,6 +13,8 @@ use sqlx::PgPool;
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
+/// Asking for an account or a new password on the sign-in page (spec 0044).
+pub const ACCESS_REQUESTS: &str = "access_requests";
 /// Language-model jobs: text (spec 0017) and code (spec 0025).
 pub const AI_JOBS: &str = "ai_jobs";
 /// The chaos panel: switching devices off, cutting them off, adding cheaters (spec 0008).

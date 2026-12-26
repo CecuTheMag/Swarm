@@ -20,7 +20,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-fn me(account: &auth::Account) -> Me {
+pub(crate) fn me(account: &auth::Account) -> Me {
     Me {
         id: account.id,
         email: account.email.clone(),
@@ -29,7 +29,7 @@ fn me(account: &auth::Account) -> Me {
     }
 }
 
-fn normalize_email(email: &str) -> Result<String, AppError> {
+pub(crate) fn normalize_email(email: &str) -> Result<String, AppError> {
     let email = email.trim().to_lowercase();
     let valid = email.len() <= 254
         && email
@@ -42,7 +42,7 @@ fn normalize_email(email: &str) -> Result<String, AppError> {
     }
 }
 
-fn check_password(password: &str) -> Result<(), AppError> {
+pub(crate) fn check_password(password: &str) -> Result<(), AppError> {
     if password.chars().count() < MIN_PASSWORD_LEN || password.len() > 1024 {
         return Err(AppError::BadRequest(format!(
             "a password of at least {MIN_PASSWORD_LEN} characters"
@@ -52,7 +52,7 @@ fn check_password(password: &str) -> Result<(), AppError> {
 }
 
 /// Starts a session for `account_id` and returns the cookie that carries it.
-async fn start_session(
+pub(crate) async fn start_session(
     state: &AppState,
     account_id: Uuid,
     headers: &HeaderMap,
@@ -310,6 +310,11 @@ pub async fn accept_invite(
             .bind(hash)
             .execute(&mut *tx)
             .await?;
+            // What was asked for is there: the request leaves the admin's list.
+            sqlx::query("DELETE FROM access_requests WHERE lower(email) = $1")
+                .bind(&email)
+                .execute(&mut *tx)
+                .await?;
             (id, true)
         }
     };
