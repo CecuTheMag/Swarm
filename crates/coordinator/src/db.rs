@@ -727,7 +727,7 @@ macro_rules! untried_device {
                  AND NOT j.id = ANY(ow.unfit_jobs)
                  AND NOT EXISTS (
                      SELECT 1 FROM leases tl JOIN workers tw ON tw.id = tl.worker_id
-                     WHERE tl.unit_id = u.id
+                     WHERE tl.unit_id = u.id AND NOT tl.honeypot
                        AND (tl.worker_id = ow.id OR tw.client_id = ow.client_id)))"
     };
 }
@@ -763,9 +763,12 @@ macro_rules! device_fits {
                                  AND pw.disconnected_at IS NULL AND NOT pd.paused))
            -- Nor for one that computes the job's model wrongly.
            AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.id = $2 AND j.id = ANY(w.unfit_jobs))
+           -- One answer from each client. An answer given to the unit as a known one decided
+           -- nothing: once a ban reopens the unit, the device may be the only one left.
            AND NOT EXISTS (
                SELECT 1 FROM leases l JOIN workers w ON w.id = l.worker_id
                WHERE l.unit_id = u.id AND l.released_at IS NULL
+                 AND NOT (l.honeypot AND l.completed_at IS NOT NULL)
                  AND (w.client_id = $1 OR l.worker_id = $2)
            )
            -- A device that just gave the unit back lets the others try it first (spec

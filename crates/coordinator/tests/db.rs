@@ -1501,9 +1501,10 @@ async fn a_ban_reopens_a_finished_job_and_withdraws_its_poisoned_known_answers(d
     );
 
     // Honest clients decide the unit anew (the other colluder, not caught yet, still has
-    // its say and is outvoted), and the result is exact.
-    for _ in 0..3 {
-        let x = worker(&db).await;
+    // its say and is outvoted), and the result is exact. The first is the one that was
+    // given the unit as a known answer: in a small network there may be no other.
+    for i in 0..3 {
+        let x = if i == 0 { h } else { worker(&db).await };
         let Some(cx) = db::claim_unit(&db, x, PUBLIC_NETWORK, false, &cfg)
             .await
             .unwrap()
