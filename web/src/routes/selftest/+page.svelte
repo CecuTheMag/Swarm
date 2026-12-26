@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { nnShader, nnVectors, piShader, piVectors, ptShader, ptVectors } from '#lib/templates.ts';
@@ -207,7 +208,7 @@
 		<p class="muted small ua">Браузър: <code>{navigator.userAgent}</code></p>
 
 		<h2>π (Монте Карло)</h2>
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr>
@@ -234,7 +235,7 @@
 		</div>
 
 		<h2>Проследяване на лъчи</h2>
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr><th>Плочка</th><th>Проби</th><th>Средно очаквано</th><th>Получено</th></tr>
@@ -266,7 +267,7 @@
 		</div>
 
 		<h2>Невронна мрежа</h2>
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr><th>Мрежа</th><th>Обучение</th><th>Очаквано</th><th>Получено</th></tr>

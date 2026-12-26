@@ -1,6 +1,7 @@
 <script lang="ts">
 	// What the network's computers found wrong in themselves in the last day and how they
 	// healed it (spec 0034): fixed rules, their own model, another computer's model.
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
@@ -119,7 +120,7 @@
 	{/if}
 
 	<section class="card">
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr>

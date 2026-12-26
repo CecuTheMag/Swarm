@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -165,7 +166,7 @@
 			</section>
 		{/if}
 		<section class="card">
-			<div class="table-wrap">
+			<div class="table-wrap" use:rail>
 				<table data-testid="code-tasks">
 					<thead>
 						<tr>
@@ -216,7 +217,7 @@
 											{params.tasks.find((p) => p.id === t.id)?.statement}
 										</p>
 										<h4>Решение на модела</h4>
-										<pre class="source">{t.solution}</pre>
+										<pre class="source" use:rail>{t.solution}</pre>
 										{#if c}
 											<h4>Проверка (видими и скрити тестове)</h4>
 											<ul class="outcomes">
@@ -230,7 +231,7 @@
 														>
 															{OUTCOME_TEXT[r.outcome] ?? r.outcome}
 														</span>
-														{#if r.message}<pre class="message">{r.message}</pre>{/if}
+														{#if r.message}<pre class="message" use:rail>{r.message}</pre>{/if}
 													</li>
 												{/each}
 											</ul>

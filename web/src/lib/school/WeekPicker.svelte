@@ -4,6 +4,7 @@
 	// a lesson (`pin`, spec 0015), the slots its hours are pinned at: a slot the lesson
 	// cannot have (its teacher away, another pinned hour) is shown with why, and only a
 	// slot pinned already can be cleared there.
+	import { rail } from '#lib/ui/rail.ts';
 	import { DAY_NAMES } from '#lib/console/timetable.ts';
 	import type { TtSlot } from '#lib/protocol/TtSlot.ts';
 
@@ -44,7 +45,7 @@
 	}
 </script>
 
-<div class="table-wrap">
+<div class="table-wrap" use:rail>
 	<table class="picker" class:pins={mode === 'pin'} aria-label={label}>
 		<thead>
 			<tr>

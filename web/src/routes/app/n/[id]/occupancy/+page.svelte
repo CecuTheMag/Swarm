@@ -1,6 +1,7 @@
 <script lang="ts">
 	// How much the network's computers were free during the lab's opening hours, from the
 	// native agents' idle telemetry (spec 0022).
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
@@ -108,7 +109,7 @@
 		</div>
 	</section>
 	<section class="card">
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr>

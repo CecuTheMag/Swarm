@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -135,7 +136,7 @@
 	{#if waves.length > 0}
 		<section class="card">
 			<h3>Части</h3>
-			<div class="table-wrap">
+			<div class="table-wrap" use:rail>
 				<table data-testid="team-parts">
 					<thead>
 						<tr>
@@ -185,7 +186,7 @@
 						<li>
 							<span class="mono">{f.name}</span>
 							<span class="verdict bad">{OUTCOME_TEXT[f.outcome] ?? f.outcome}</span>
-							{#if f.message}<pre class="message">{f.message}</pre>{/if}
+							{#if f.message}<pre class="message" use:rail>{f.message}</pre>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -202,7 +203,10 @@
 					{showModule ? 'Скрий' : 'Покажи'}
 				</button>
 			</div>
-			{#if showModule}<pre class="source" data-testid="team-module">{result.module}</pre>{/if}
+			{#if showModule}<pre
+					class="source"
+					use:rail
+					data-testid="team-module">{result.module}</pre>{/if}
 		</section>
 	{/if}
 {/if}

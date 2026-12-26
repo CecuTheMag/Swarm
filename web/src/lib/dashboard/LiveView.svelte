@@ -180,9 +180,13 @@
 
 <main class="render">
 	{#if missing}
-		<p class="bad">Няма такава задача.</p>
+		<h1>Няма такава задача</h1>
+		<p class="muted">
+			Може да е изтрита или адресът да е непълен. Отворете я от списъка със задачи.
+		</p>
 	{:else if job && !params}
-		<p class="bad">Тази задача не е изображение.</p>
+		<h1>Тази задача не е изображение</h1>
+		<p class="muted">На живо се гледат само задачите, които рисуват.</p>
 	{:else}
 		<div class="stage">
 			<div class="picture">
@@ -211,7 +215,14 @@
 						</div>
 					{/if}
 				</div>
-				<div class="progress" aria-label="Напредък">
+				<div
+					class="progress"
+					role="progressbar"
+					aria-label="Напредък"
+					aria-valuemin="0"
+					aria-valuemax={job?.units_total ?? 0}
+					aria-valuenow={job?.units_done ?? 0}
+				>
 					<div style:width="{job ? (100 * job.units_done) / job.units_total : 0}%"></div>
 				</div>
 			</div>

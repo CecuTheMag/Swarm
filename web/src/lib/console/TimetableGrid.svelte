@@ -2,6 +2,7 @@
 	// One class's or teacher's week: periods down, days across. While a timetable is
 	// edited (spec 0015), an hour is picked with a click and put with another: every cell
 	// then says what putting it there would change.
+	import { rail } from '#lib/ui/rail.ts';
 	import { DAY_NAMES, type Placed } from './timetable.ts';
 
 	/** What putting the picked hour in a cell would change. */
@@ -63,7 +64,7 @@
 	{#if h.room}<span class="muted room">{h.room}</span>{/if}
 {/snippet}
 
-<div class="table-wrap">
+<div class="table-wrap" use:rail>
 	<table class="week" class:editing={edit !== null} data-testid="timetable-grid">
 		<thead>
 			<tr>

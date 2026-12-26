@@ -9,7 +9,12 @@
 
 :root {
 	color-scheme: light dark;
+}
 
+/* Also on .theme-dark: the build writes light-dark() as variables that are worked out where the
+   token is set, so a dark page inside a light one must set them again. */
+:root,
+.theme-dark {
 	/* ---- Brand: honey. Fills carry dark text; text in brand colour uses --brand-ink. ---- */
 	--brand: light-dark(#f4a20a, #ffb22e);
 	--brand-strong: light-dark(#df8c00, #ffc65a);

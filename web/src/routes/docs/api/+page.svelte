@@ -70,6 +70,16 @@
 		padding: var(--s-2) var(--s-4);
 		overflow-x: auto;
 	}
+	/* Its pale blue links and white-on-pale stamps are too faint to read (WCAG 1.4.3). */
+	.sheet :global(.swagger-ui .info :is(a, .url)) {
+		color: #1d5fbf;
+	}
+	.sheet :global(.swagger-ui .info .title small) {
+		background: #4d5461;
+	}
+	.sheet :global(.swagger-ui .info .title small.version-stamp) {
+		background: #3f6212;
+	}
 	.sheet :global(.swagger-ui .scheme-container) {
 		box-shadow: none;
 		padding: var(--s-3) 0;

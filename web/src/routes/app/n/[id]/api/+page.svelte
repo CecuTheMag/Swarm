@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
@@ -110,7 +111,7 @@
 
 <section class="card">
 	<h2>Пример</h2>
-	<pre><code>{example}</code></pre>
+	<pre use:rail><code>{example}</code></pre>
 </section>
 
 <style>

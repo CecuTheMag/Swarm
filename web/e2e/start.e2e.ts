@@ -134,3 +134,32 @@ test('nothing is cut off on a small phone, and the keyboard is enough', async ({
 	await expect(page.getByTestId('timetable-job')).toBeVisible();
 	await deleteNetwork(page, url);
 });
+
+// Spec 0047: whatever goes wrong is said in words, with what to do.
+test('without a connection the page says so, and the work can be sent again', async ({
+	page,
+	context
+}) => {
+	const { url } = await createNetwork(page, 'Без връзка');
+	await page.goto(`${url}/start/timetable`);
+	await page.getByTestId('sample').check();
+	await context.setOffline(true);
+	await page.getByTestId('start').click();
+	await expect(page.getByRole('alert')).toHaveText(
+		'Няма връзка със сървъра. Проверете интернета и опитайте пак.'
+	);
+	await context.setOffline(false);
+	await page.getByTestId('start').click();
+	await expect(page).toHaveURL(/\/timetable$/);
+	await deleteNetwork(page, url);
+});
+
+test('a sample recording is one click away', async ({ page }) => {
+	const { url } = await createNetwork(page, 'Примерен запис');
+	await page.goto(`${url}/start/recording`);
+	await page.getByTestId('example').click();
+	await expect(page.getByTestId('recording-length')).toHaveText(/^Примерен запис · 0:0\d$/);
+	await page.getByTestId('start').click();
+	await expect(page).toHaveURL(/\/transcript$/);
+	await deleteNetwork(page, url);
+});

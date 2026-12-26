@@ -131,8 +131,8 @@
 		place-items: center;
 		min-height: 36px;
 		border-radius: 4px;
-		background: var(--fill);
-		color: #1a1a19;
+		background: light-dark(var(--fill), var(--fill-dark));
+		color: light-dark(#1a1a19, #f0efec);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		transition:
@@ -140,9 +140,10 @@
 			transform var(--fast) var(--ease);
 		outline-offset: 2px;
 	}
-	/* High values are the darkest steps on light, the lightest on dark. */
+	/* High values are the darkest steps on light, the lightest on dark, where low accuracy
+	   recedes into the surface. */
 	.cell.high {
-		color: #fff;
+		color: light-dark(#fff, #1a1a19);
 	}
 	.cell:hover,
 	.cell:focus-visible {
@@ -168,21 +169,14 @@
 		flex: 1;
 		height: 8px;
 		border-radius: 4px;
-		background: linear-gradient(90deg, #cde2fb, #3987e5, #0d366b);
+		background: linear-gradient(
+			90deg,
+			light-dark(#cde2fb, #0d366b),
+			#3987e5,
+			light-dark(#0d366b, #cde2fb)
+		);
 	}
-	@media (prefers-color-scheme: dark) {
-		/* Dark surface: low accuracy recedes into it, high accuracy is the lightest. */
-		.cell {
-			background: var(--fill-dark);
-			color: #f0efec;
-		}
-		.cell.high {
-			color: #1a1a19;
-		}
-		.bar {
-			background: linear-gradient(90deg, #0d366b, #3987e5, #cde2fb);
-		}
-	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.cell {
 			transition: none;

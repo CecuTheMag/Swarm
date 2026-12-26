@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -186,7 +187,7 @@
 		{#if rows.length === 0}
 			<p class="muted">Още няма завършени обучения.</p>
 		{:else}
-			<div class="table-wrap">
+			<div class="table-wrap" use:rail>
 				<table>
 					<thead>
 						<tr>

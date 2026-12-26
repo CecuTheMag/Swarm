@@ -126,22 +126,13 @@
 <style>
 	/* Categorical slots 1–5 of the validated reference palette (dataviz). */
 	.curves {
-		--s1: #2a78d6;
-		--s2: #eb6834;
-		--s3: #1baf7a;
-		--s4: #eda100;
-		--s5: #e87ba4;
+		--s1: light-dark(#2a78d6, #3987e5);
+		--s2: light-dark(#eb6834, #d95926);
+		--s3: light-dark(#1baf7a, #199e70);
+		--s4: light-dark(#eda100, #c98500);
+		--s5: light-dark(#e87ba4, #d55181);
 		display: grid;
 		gap: var(--s-3);
-	}
-	@media (prefers-color-scheme: dark) {
-		.curves {
-			--s1: #3987e5;
-			--s2: #d95926;
-			--s3: #199e70;
-			--s4: #c98500;
-			--s5: #d55181;
-		}
 	}
 	.legend {
 		list-style: none;

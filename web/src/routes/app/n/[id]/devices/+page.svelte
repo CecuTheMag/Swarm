@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
@@ -135,7 +136,7 @@
 	{:else if active.length === 0}
 		<p class="muted">Още няма устройства. Добавете ги от „Начало“ с връзката или QR кода.</p>
 	{:else}
-		<div class="table-wrap">
+		<div class="table-wrap" use:rail>
 			<table>
 				<thead>
 					<tr>

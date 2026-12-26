@@ -132,7 +132,9 @@
 					class="frame"
 					disabled={!ready.has(i)}
 					onclick={() => (open = i)}
-					aria-label="Покажи картина {i + 1} в голям размер"
+					aria-label={ready.has(i)
+						? `Покажи картина ${i + 1} в голям размер`
+						: `Картина ${i + 1}: рисува се…`}
 				>
 					{#if ready.has(i)}
 						<img src={picture(i)} alt={prompt} loading="lazy" />

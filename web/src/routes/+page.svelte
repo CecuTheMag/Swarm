@@ -7,6 +7,7 @@
 	import Logo from '#lib/ui/Logo.svelte';
 	import Num from '#lib/ui/Num.svelte';
 	import Icon, { type IconName } from '#lib/ui/Icon.svelte';
+	import { rail } from '#lib/ui/rail.ts';
 	import { reveal } from '#lib/ui/reveal.ts';
 	import { inview, magnetic, spotlights, tilt } from '#lib/ui/interact.ts';
 	import { rate as rateFormat, total } from '#lib/ui/format.ts';
@@ -325,7 +326,7 @@
 	</section>
 
 	<!-- ============ Proof ============ -->
-	<section class="proof" aria-label="Измерено">
+	<section class="proof" aria-label="Измерено" use:rail>
 		{#each proof as p, i (p.label)}
 			<div class="proof-item" use:reveal={i * 60}>
 				<span class="proof-value">
@@ -346,7 +347,7 @@
 				няколко, изчислява ги и връща резултата.
 			</p>
 		</div>
-		<ol class="steps" use:inview={{ once: true }}>
+		<ol class="steps" use:inview={{ once: true }} use:rail>
 			{#each steps as s, i (s.title)}
 				<li class="step" style:--i={i}>
 					<span class="node" aria-hidden="true">
@@ -367,7 +368,7 @@
 			<span class="eyebrow">02 · Приложения</span>
 			<h2>Истинска работа, а не <span class="serif">демонстрация</span>.</h2>
 		</div>
-		<div class="uses">
+		<div class="uses" use:rail>
 			{#each uses as u, i (u.title)}
 				<article class="card spot use" use:reveal={i * 80} use:inview>
 					<div class="art kind-{u.kind}" aria-hidden="true">

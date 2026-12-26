@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -124,7 +125,7 @@
 		</section>
 	{:else}
 		<section class="card">
-			<div class="table-wrap">
+			<div class="table-wrap" use:rail>
 				<table data-testid="pytest-tasks">
 					<thead>
 						<tr>
@@ -170,15 +171,15 @@
 													>
 														{OUTCOME_TEXT[r.outcome] ?? r.outcome}
 													</span>
-													{#if r.message}<pre class="message">{r.message}</pre>{/if}
+													{#if r.message}<pre class="message" use:rail>{r.message}</pre>{/if}
 												</li>
 											{/each}
 										</ul>
 										{#if sourceOf(t.id)}
 											<h4>Решение</h4>
-											<pre class="source">{sourceOf(t.id)?.solution}</pre>
+											<pre class="source" use:rail>{sourceOf(t.id)?.solution}</pre>
 											<h4>Тестове</h4>
-											<pre class="source">{sourceOf(t.id)?.tests}</pre>
+											<pre class="source" use:rail>{sourceOf(t.id)?.tests}</pre>
 										{/if}
 									</td>
 								</tr>

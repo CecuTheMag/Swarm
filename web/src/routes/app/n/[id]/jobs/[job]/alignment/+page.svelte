@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -153,7 +154,7 @@
 				{#if q.hits.length === 0}
 					<p class="muted">Нищо в базата не прилича на нея.</p>
 				{:else}
-					<div class="table-wrap">
+					<div class="table-wrap" use:rail>
 						<table>
 							<thead>
 								<tr>

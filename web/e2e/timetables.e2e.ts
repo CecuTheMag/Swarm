@@ -1,8 +1,10 @@
 // School timetables (spec 0013) in the browser: a school's devices search for its
 // timetable, and the console shows the best one per class and per teacher.
 
+import { readXlsx } from '../src/lib/files/xlsx.ts';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { check } from './a11y.ts';
 import { createNetwork, deleteNetwork } from './submit.ts';
 import { solveTimetable, type TtExports } from '../src/lib/tt.ts';
 import type { JobSummary } from '../src/lib/protocol/JobSummary.ts';
@@ -75,10 +77,21 @@ test("a school's devices find its timetable and the console shows it", async ({
 	await page.getByTestId('save-csv').click();
 	const file = testInfo.outputPath('timetable.csv');
 	await (await download).saveAs(file);
-	const rows = readFileSync(file, 'utf8').trim().split('\n');
-	expect(rows[0]).toBe('Ден,Час,Паралелка,Предмет,Учител,Стая');
+	const rows = readFileSync(file, 'utf8').trim().split('\r\n');
+	expect(rows[0]).toBe('Ден;Час;Паралелка;Предмет;Учител;Стая');
 	// Five classes of 31 hours each.
 	expect(rows).toHaveLength(1 + 5 * 31);
+
+	// The same for Excel (spec 0045): five classes side by side, then the teachers.
+	const excel = page.waitForEvent('download');
+	await page.getByTestId('save-excel').click();
+	const sheets = await readXlsx(new Uint8Array(readFileSync(await (await excel).path())));
+	expect(sheets.map((x) => x.name)).toEqual(['Паралелки', 'Учители', 'Всички часове']);
+	expect(sheets[0].rows[0].fields).toHaveLength(2 + 5);
+	expect(sheets[2].rows).toHaveLength(1 + 5 * 31);
+
+	// With its result too, the page can be used by everyone (spec 0048).
+	if (testInfo.project.name === 'cpu') expect(await check(page, page.url())).toEqual([]);
 
 	// Clean up: later tests start with an empty network list.
 	await device.context().close();
