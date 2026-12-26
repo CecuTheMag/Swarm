@@ -1598,21 +1598,35 @@ pub const CANCELLED: &str = "cancelled";
 /// still in flight are ignored. Returns the job as it now is, or `None` if there is no
 /// such job; a finished job stays as it was.
 pub async fn cancel_job(db: &PgPool, job_id: Uuid) -> sqlx::Result<Option<JobSummary>> {
-    let mut tx = db.begin().await?;
-    let cancelled = fail_job(&mut tx, job_id, CANCELLED).await?;
-    tx.commit().await?;
+    let cancelled = retrying(|| async {
+        let mut tx = db.begin().await?;
+        let cancelled = fail_job(&mut tx, job_id, CANCELLED).await?;
+        tx.commit().await?;
+        Ok(cancelled)
+    })
+    .await?;
     match cancelled {
         Some(job) => Ok(Some(job)),
         None => get_job(db, job_id).await,
     }
 }
 
-/// Fails a running job and stops handing out its units.
+/// Fails a running job and stops handing out its units. The units come first, as when a
+/// result is recorded: taking the job first would deadlock with a result on its way in.
 async fn fail_job(
     tx: &mut Transaction<'_, Postgres>,
     job_id: Uuid,
     error: &str,
 ) -> sqlx::Result<Option<JobSummary>> {
+    // Results still in flight become stale.
+    sqlx::query(
+        "UPDATE units SET status = 'failed'
+         WHERE job_id = $1 AND status IN ('pending', 'leased')
+           AND EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND status IN ('queued', 'running'))",
+    )
+    .bind(job_id)
+    .execute(&mut **tx)
+    .await?;
     let job: Option<JobRow> = sqlx::query_as(concat!(
         "UPDATE jobs SET status = 'failed', error = $2, finished_at = now()
          WHERE id = $1 AND status IN ('queued', 'running')
@@ -1624,15 +1638,6 @@ async fn fail_job(
     .bind(error)
     .fetch_optional(&mut **tx)
     .await?;
-    if job.is_some() {
-        // Results still in flight become stale.
-        sqlx::query(
-            "UPDATE units SET status = 'failed' WHERE job_id = $1 AND status IN ('pending', 'leased')",
-        )
-        .bind(job_id)
-        .execute(&mut **tx)
-        .await?;
-    }
     Ok(job.map(Into::into))
 }
 
@@ -2087,28 +2092,8 @@ async fn release_leases(
             "unit {seq} was given out {releases} times without a result (last: {})",
             reason.as_str()
         );
-        let job: Option<JobRow> = sqlx::query_as(concat!(
-            "UPDATE jobs SET status = 'failed', error = $2, finished_at = now()
-             WHERE id = $1 AND status IN ('queued', 'running')
-             RETURNING ",
-            job_columns!(),
-            ""
-        ))
-        .bind(job_id)
-        .bind(&error)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if let Some(job) = job {
-            // Nothing else of the job is handed out; results still in flight are stale.
-            sqlx::query(
-                "UPDATE units SET status = 'failed'
-                 WHERE job_id = $1 AND status IN ('pending', 'leased')",
-            )
-            .bind(job_id)
-            .execute(&mut **tx)
-            .await?;
-            failed_jobs.push(job.into());
-        }
+        // Nothing else of the job is handed out; results still in flight are stale.
+        failed_jobs.extend(fail_job(tx, job_id, &error).await?);
     }
     Ok(Released {
         leases: released.len() as u64,

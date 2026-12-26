@@ -137,6 +137,12 @@ pub async fn delete(
 /// Deletes finished jobs with their units, leases and edits, and the stored inputs (a
 /// school, a sequence database) that no other job uses.
 async fn delete_jobs(db: &PgPool, ids: &[Uuid]) -> Result<(), AppError> {
+    // A device may be answering one of their units as a known answer at this moment.
+    crate::db::retrying(|| delete_once(db, ids)).await?
+}
+
+/// The inner result says why the jobs may not be deleted.
+async fn delete_once(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Result<(), AppError>> {
     let mut tx = db.begin().await?;
     let locked: Vec<(String, String)> = sqlx::query_as(
         "SELECT template, status FROM jobs WHERE id = ANY($1) ORDER BY id FOR UPDATE",
@@ -145,7 +151,7 @@ async fn delete_jobs(db: &PgPool, ids: &[Uuid]) -> Result<(), AppError> {
     .fetch_all(&mut *tx)
     .await?;
     if locked.iter().any(|(_, s)| s != "done" && s != "failed") {
-        return Err(AppError::Conflict(UNFINISHED.into()));
+        return Ok(Err(AppError::Conflict(UNFINISHED.into())));
     }
     let in_team_run: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM team_runs r, jsonb_array_elements(r.steps) s
@@ -155,9 +161,9 @@ async fn delete_jobs(db: &PgPool, ids: &[Uuid]) -> Result<(), AppError> {
     .fetch_one(&mut *tx)
     .await?;
     if in_team_run {
-        return Err(AppError::Conflict(
+        return Ok(Err(AppError::Conflict(
             "the job is part of a team's work that has not finished".into(),
-        ));
+        )));
     }
     let mut blobs = Vec::new();
     for field in locked
@@ -183,7 +189,7 @@ async fn delete_jobs(db: &PgPool, ids: &[Uuid]) -> Result<(), AppError> {
         .await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(Ok(()))
 }
 
 async fn blobs_of(

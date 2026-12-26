@@ -1986,6 +1986,57 @@ async fn finished_jobs_lose_their_copies_of_results_after_a_week_but_keep_the_re
     assert!(job.result.is_some());
 }
 
+/// Stopping a job while a device delivers a part of it: the delivery holds its unit and
+/// then updates the job, so stopping must not hold the job while it waits for the unit.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_job_stops_while_a_result_is_being_recorded(db: PgPool) {
+    let (job_id, _) = pi_job(&db, 3, 1000, 7).await;
+    let mut delivery = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM units WHERE job_id = $1 AND seq = 1 FOR UPDATE")
+        .bind(job_id)
+        .execute(&mut *delivery)
+        .await
+        .unwrap();
+    let stop = tokio::spawn({
+        let db = db.clone();
+        async move { db::cancel_job(&db, job_id).await }
+    });
+    // Until stopping waits for the unit the delivery holds.
+    let waiting = "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+                   WHERE NOT l.granted AND a.datname = current_database()";
+    while sqlx::query_scalar::<_, i64>(waiting)
+        .fetch_one(&db)
+        .await
+        .unwrap()
+        == 0
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    sqlx::query("UPDATE units SET status = 'done' WHERE job_id = $1 AND seq = 1")
+        .bind(job_id)
+        .execute(&mut *delivery)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE jobs SET units_done = units_done + 1 WHERE id = $1")
+        .bind(job_id)
+        .execute(&mut *delivery)
+        .await
+        .expect("the delivery is not the one given up");
+    delivery.commit().await.unwrap();
+
+    let job = stop.await.unwrap().expect("stopped at once").unwrap();
+    assert_eq!(job.error.as_deref(), Some(db::CANCELLED));
+    assert_eq!(job.units_done, 1, "the delivered part counts");
+    let open: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM units WHERE job_id = $1 AND status IN ('pending', 'leased')",
+    )
+    .bind(job_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(open, 0, "nothing more is handed out");
+}
+
 /// A copy is called off only while its unit is decided or failed (spec 0029): never one
 /// still needed, such as a unit a ban has reopened, and only once.
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
