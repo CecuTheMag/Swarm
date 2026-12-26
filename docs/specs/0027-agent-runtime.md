@@ -59,11 +59,14 @@ turn, 5–8 s for the next); any other device reads it all again. So:
 - **A conversation stays on its device.** Each chat job keeps a chain hash of its
   messages: h₀ from the model, hᵢ = SHA-256(hᵢ₋₁ ‖ message i). A request whose messages
   begin with an earlier request's (the longest such, within an hour) is a turn of the
-  same conversation, and the device that answered that one is preferred.
+  same conversation, and the device that answered that one is preferred. Of several equally
+  long, the newest counts *(until 26 December the oldest did)*.
 - **A new conversation goes to the least busy device**: of the network's connected
   devices that hold the model and are not unfit for it, the one with the fewest model
-  units out; on a tie the fastest (median tokens per second of its recent answers;
-  unmeasured devices last). Two harnesses at once land on two computers.
+  units out; on a tie one not measured yet, else the fastest (median tokens per second of
+  its recent answers). Two harnesses at once land on two computers. *(Until 26 December
+  unmeasured devices came last: on that day's run the ThinkPad answered first, at 6.8
+  tokens/s, and King, never measured, got nothing.)*
 - **Preferred, not bound.** Other devices may take the request after 10 s, or at once if
   the preferred device is gone; a preference never makes a request wait for a device
   that is not connected.
@@ -134,7 +137,8 @@ than `solution.py`.
     each; a wrong version is reported with its failing test's message.
 11. With no device that has the sandbox, the call ends within about 10 s with a
     readable error; a caller who leaves cancels the job.
-12. A real harness calls `run_tests` through Рояк and acts on the result.
+12. A real harness calls `run_tests` through Рояк and acts on the result. *(26 December:
+    Hermes Agent on Qwen4 wrote two versions, had both run and saved the one it chose.)*
 
 ## Later layers
 

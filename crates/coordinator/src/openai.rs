@@ -462,6 +462,23 @@ struct Candidate {
     speed: Option<f64>,
 }
 
+/// Who answered this conversation's previous turn: of `earlier` answers (newest first) by
+/// connected `devices`, the one to the longest beginning of `chain`; the newest of
+/// several, as the same task given twice begins two conversations alike.
+fn previous_turn(earlier: &[(String, Uuid)], chain: &[String], devices: &[Uuid]) -> Option<Uuid> {
+    let mut best: Option<(usize, Uuid)> = None;
+    for (hash, device) in earlier.iter().filter(|(_, d)| devices.contains(d)) {
+        if let Some(at) = chain.iter().position(|h| h == hash)
+            && best.is_none_or(|(longest, _)| at > longest)
+        {
+            best = Some((at, *device));
+        }
+    }
+    best.map(|(_, device)| device)
+}
+
+/// The least busy; on a tie one not measured yet, so that every device is measured once
+/// (last, a fast one would never be, once a slow one had answered); then the fastest.
 fn least_busy(candidates: &[Candidate]) -> Option<Uuid> {
     candidates
         .iter()
@@ -470,8 +487,8 @@ fn least_busy(candidates: &[Candidate]) -> Option<Uuid> {
                 .cmp(&b.busy)
                 .then_with(|| match (a.speed, b.speed) {
                     (Some(x), Some(y)) => y.total_cmp(&x),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (Some(_), None) => std::cmp::Ordering::Greater,
+                    (None, Some(_)) => std::cmp::Ordering::Less,
                     (None, None) => std::cmp::Ordering::Equal,
                 })
                 .then_with(|| a.device.cmp(&b.device))
@@ -515,12 +532,8 @@ async fn preferred_device(
         .bind(&chain[..chain.len() - 1])
         .fetch_all(&state.db)
         .await?;
-        let longest = earlier
-            .iter()
-            .filter(|(_, device)| devices.contains(device))
-            .max_by_key(|(hash, _)| chain.iter().position(|h| h == hash));
-        if let Some((_, device)) = longest {
-            return Ok(Some(*device));
+        if let Some(device) = previous_turn(&earlier, chain, &devices) {
+            return Ok(Some(device));
         }
     }
     // A new conversation: the least busy device, then the fastest.
@@ -801,9 +814,27 @@ mod tests {
             least_busy(&[c(1, 0, Some(5.0)), c(2, 0, Some(40.0))]),
             Some(d(2))
         );
-        assert_eq!(least_busy(&[c(1, 0, None), c(2, 0, Some(5.0))]), Some(d(2)));
+        // One not measured yet goes first, but not when it is busier.
+        assert_eq!(least_busy(&[c(1, 0, Some(5.0)), c(2, 0, None)]), Some(d(2)));
+        assert_eq!(least_busy(&[c(1, 0, Some(5.0)), c(2, 1, None)]), Some(d(1)));
         assert_eq!(least_busy(&[c(2, 0, None), c(1, 0, None)]), Some(d(1)));
         assert_eq!(least_busy(&[]), None);
+    }
+
+    #[test]
+    fn a_turn_goes_to_the_newest_of_the_longest_earlier_ones() {
+        let d = Uuid::from_u128;
+        let chain: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
+        let e = |h: &str, n| (h.to_owned(), d(n));
+        // Two conversations that began alike: the newer answer's device holds this one.
+        let earlier = [e("b", 1), e("b", 2)];
+        assert_eq!(previous_turn(&earlier, &chain, &[d(1), d(2)]), Some(d(1)));
+        // A longer beginning wins, even an older one.
+        let earlier = [e("b", 1), e("c", 2)];
+        assert_eq!(previous_turn(&earlier, &chain, &[d(1), d(2)]), Some(d(2)));
+        // Unless its device has left.
+        assert_eq!(previous_turn(&earlier, &chain, &[d(1)]), Some(d(1)));
+        assert_eq!(previous_turn(&[e("z", 1)], &chain, &[d(1)]), None);
     }
 
     #[test]
