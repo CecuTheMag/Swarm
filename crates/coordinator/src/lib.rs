@@ -17,6 +17,7 @@ pub mod networks;
 pub mod old_jobs;
 pub mod openai;
 pub mod openapi;
+pub mod ready;
 pub mod render;
 pub mod retention;
 pub mod schools;
@@ -102,6 +103,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(networks::delete),
         )
         .route("/api/networks/{id}/devices", get(networks::devices))
+        .route("/api/networks/{id}/ready", get(ready::ready))
         .route("/api/networks/{id}/telemetry", get(telemetry::report))
         .route("/api/networks/{id}/health", get(heal::health))
         .route("/api/networks/{id}/health/summary", post(heal::summary))

@@ -71,8 +71,10 @@ export default defineConfig(({ command }) => ({
 		proxy: {
 			// The Host header stays the page's, as behind Caddy in production: the coordinator
 			// checks that changes come from this site (Origin = Host, spec 0010).
-			'/api': { target: 'http://localhost:7700', changeOrigin: false },
-			'/ws': { target: 'ws://localhost:7700', ws: true }
+			// By address, not by name: each request would look `localhost` up, and macOS now and
+			// then answers one of two simultaneous lookups only after 5 seconds.
+			'/api': { target: 'http://127.0.0.1:7700', changeOrigin: false },
+			'/ws': { target: 'ws://127.0.0.1:7700', ws: true }
 		}
 	},
 	// The model runtime (spec 0017) loads only with the first language-model unit; bundled

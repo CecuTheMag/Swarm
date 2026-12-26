@@ -9,6 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiFailure, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import PrintSheets from '#lib/console/PrintSheets.svelte';
 	import { scoreKernels } from '#lib/console/score.ts';
 	import TimetableGrid, { type Preview } from '#lib/console/TimetableGrid.svelte';
@@ -367,6 +368,10 @@
 	<section class="card" data-testid="timetable-job" data-job={job.id}>
 		<h2>{school.name}</h2>
 		{#if !result || !slots}
+			<ReadyNote
+				job={job.id}
+				which="Разписание може да търси всеки компютър или телефон с отворена страница на Рояк."
+			/>
 			<p class="muted" data-testid="timetable-progress">
 				Търсене {job.units_done} от {job.units_total}: устройствата на мрежата търсят разписания
 				едновременно; най-доброто се показва, щом всички свършат.

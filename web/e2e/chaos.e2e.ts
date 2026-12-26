@@ -35,6 +35,12 @@ test('the organiser switches a device off and adds a cheater that is caught', as
 		template: 'pt',
 		params: { width: 320, height: 180, tile: 32, spp: 64, passes: 4, seed: 99 }
 	});
+	// Work for afterwards: a fast computer finishes the render in seconds, and a cheater
+	// is caught only by the work it is given.
+	const more = await job({
+		template: 'pt',
+		params: { width: 320, height: 180, tile: 32, spp: 64, passes: 64, seed: 100 }
+	});
 	try {
 		// Without the password the room's view has no controls.
 		await page.goto(`/render/${render.id}`);
@@ -66,7 +72,8 @@ test('the organiser switches a device off and adds a cheater that is caught', as
 		// after a minute (run 42278907355).
 		await expect.poll(() => status(render.id), { timeout: 120_000 }).toBe('done');
 	} finally {
-		await request.post(`/api/jobs/${render.id}/cancel`, { headers: SUBMIT_HEADERS });
+		for (const { id } of [render, more])
+			await request.post(`/api/jobs/${id}/cancel`, { headers: SUBMIT_HEADERS });
 		await worker.getByRole('button', { name: 'Спри' }).click();
 	}
 	// Nothing is left connected for the next test to count.

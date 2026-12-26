@@ -161,6 +161,41 @@ pub struct NetworkView {
     pub created_at: i64,
 }
 
+/// Whether a kind of job can run in a network now (spec 0043).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct Ready {
+    /// Computers connected now, without paused ones.
+    pub connected: u32,
+    /// Those of them that could compute it.
+    pub able: u32,
+    /// How many must agree on each part.
+    pub needed: u32,
+    /// How long one part took lately in this network; null: none was computed yet.
+    pub part_ms: Option<u32>,
+    /// What stands in the way; null: it would start at once.
+    pub obstacle: Option<Obstacle>,
+    /// When the network's hours next begin, if they are what stands in the way.
+    #[ts(type = "number | null")]
+    pub opens_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Obstacle {
+    Paused,
+    /// Outside the network's hours.
+    Closed,
+    NoneConnected,
+    /// Computers are connected, but none that could compute it.
+    NoneAble,
+    /// Fewer than must agree on each part.
+    TooFew,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[ts(export)]

@@ -10,7 +10,9 @@ use futures_util::{SinkExt, StreamExt};
 use protocol::{
     CoordinatorMessage, DashboardEvent, DeviceControl, JobSummary, NetworkSummary,
     PROTOCOL_VERSION,
-    api::{CreatedApiKey, CreatedInvite, DeviceView, FeatureFlag, Me, NetworkView},
+    api::{
+        CreatedApiKey, CreatedInvite, DeviceView, FeatureFlag, Me, NetworkView, Obstacle, Ready,
+    },
 };
 use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
@@ -2176,6 +2178,128 @@ async fn devices_diagnose_each_other_and_the_network_sees_its_health(db: PgPool)
     assert!(summary.text.starts_with("echo: "), "{}", summary.text);
     for r in running {
         r.abort();
+    }
+}
+
+/// Spec 0043: the console says whether a job could run before it is started, and why one
+/// waits.
+#[sqlx::test]
+async fn a_network_says_whether_a_job_can_run_and_how_long_parts_take(db: PgPool) {
+    let addr = serve(
+        db.clone(),
+        Config {
+            redundancy: 2,
+            ..config()
+        },
+    )
+    .await;
+    let admin = Browser::admin(&addr).await;
+    let net = admin.create_network("Кабинет 7").await;
+    let base = format!("/api/networks/{}", net.id);
+    let ready = async |query: &str| -> Ready {
+        let res = admin.get(&format!("{base}/ready?{query}")).await;
+        assert_eq!(res.status(), StatusCode::OK, "{query}");
+        res.json().await.unwrap()
+    };
+
+    let none = ready("template=pi").await;
+    assert_eq!(
+        (
+            none.connected,
+            none.able,
+            none.needed,
+            none.part_ms,
+            none.obstacle
+        ),
+        (0, 0, 2, None, Some(Obstacle::NoneConnected))
+    );
+
+    // Two tabs of one computer are one computer.
+    let client = Uuid::now_v7();
+    let (mut one, _) = device(&addr, Some(&net.join_code), client).await;
+    let (_tab, _) = device(&addr, Some(&net.join_code), client).await;
+    let r = ready("template=pi").await;
+    assert_eq!(
+        (r.connected, r.able, r.obstacle),
+        (1, 1, Some(Obstacle::TooFew))
+    );
+
+    // A job that waits for the second one says the same, until it is there.
+    let job = admin.pi_job(net.id, 1).await;
+    let of_job = format!("job={}", job.id);
+    assert_eq!(ready(&of_job).await.obstacle, Some(Obstacle::TooFew));
+    let (_two, _) = device(&addr, Some(&net.join_code), Uuid::now_v7()).await;
+    let r = ready(&of_job).await;
+    assert_eq!((r.able, r.needed, r.obstacle), (2, 2, None));
+
+    // Neither has a graphics card for a model, nor the program that writes code.
+    for query in [
+        "template=ai&model=HuggingFaceTB/SmolLM2-360M-Instruct",
+        "template=img&model=test-sketch",
+        "template=code&model=anything",
+    ] {
+        let r = ready(query).await;
+        assert_eq!(
+            (r.connected, r.able, r.obstacle),
+            (2, 0, Some(Obstacle::NoneAble)),
+            "{query}"
+        );
+    }
+
+    // The time comes from parts computed here, never from a guess.
+    assert_eq!(ready("template=pi").await.part_ms, None);
+    let CoordinatorMessage::Assign {
+        lease_id, params, ..
+    } = request_work(&mut one).await
+    else {
+        panic!("no work");
+    };
+    let output = sim_worker::compute("pi", 1, &params).unwrap();
+    one.send(Message::text(
+        json!({"type":"result","lease_id":lease_id,"output":output,"elapsed_ms":1234}).to_string(),
+    ))
+    .await
+    .unwrap();
+    next(&mut one).await;
+    assert_eq!(ready("template=pi").await.part_ms, Some(1234));
+    assert_eq!(ready("template=pt").await.part_ms, None);
+
+    // Paused devices do not count; a paused or closed network says so first.
+    sqlx::query("UPDATE devices SET paused = true WHERE network_id = $1")
+        .bind(net.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        ready("template=pi").await.obstacle,
+        Some(Obstacle::NoneConnected)
+    );
+    let closed = json!({"timezone": "UTC", "windows": []});
+    sqlx::query("UPDATE networks SET hours = $2 WHERE id = $1")
+        .bind(net.id)
+        .bind(&closed)
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = ready("template=pi").await;
+    assert_eq!((r.obstacle, r.opens_at), (Some(Obstacle::Closed), None));
+    admin.patch(&base, json!({ "paused": true })).await;
+    assert_eq!(ready("template=pi").await.obstacle, Some(Obstacle::Paused));
+
+    // Members only, and only about their own jobs.
+    let other = admin.create_network("Друга").await;
+    let stranger = admin
+        .invite_member(other.id, "viewer", "viewer@swarm.test")
+        .await;
+    let res = stranger.get(&format!("{base}/ready?template=pi")).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let res = stranger
+        .get(&format!("/api/networks/{}/ready?{of_job}", other.id))
+        .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    for bad in ["", "template=none"] {
+        let res = admin.get(&format!("{base}/ready?{bad}")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
     }
 }
 

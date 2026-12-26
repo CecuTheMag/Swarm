@@ -6,6 +6,7 @@
 	import { sortedJobs } from '#lib/dashboard/state.ts';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
+	import { consoleView } from '#lib/console/view.svelte.ts';
 	import JobList from '#lib/console/JobList.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -468,7 +469,19 @@
 	<title>Задачи · {network.view?.name} · Рояк</title>
 </svelte:head>
 
-{#if admin}
+{#if admin && !consoleView.full}
+	<div class="simple">
+		<a class="button" href={resolve('/app/n/[id]', { id })}>Нова задача</a>
+		<button
+			type="button"
+			class="ghost"
+			onclick={() => consoleView.set(true)}
+			data-testid="all-kinds"
+		>
+			Всички видове задачи
+		</button>
+	</div>
+{:else if admin}
 	<section class="card new">
 		<h2>Нова задача</h2>
 		<form onsubmit={start}>
@@ -1278,6 +1291,12 @@
 <JobList {jobs} />
 
 <style>
+	.simple {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-3);
+		margin-bottom: var(--s-4);
+	}
 	h2 {
 		font-size: var(--text-lg);
 		margin: 0 0 var(--s-3);

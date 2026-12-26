@@ -5,6 +5,7 @@
 	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { answersCsv, answersText, saveFile } from '#lib/console/ai.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { aiCatalogText } from '#lib/templates.ts';
@@ -122,6 +123,12 @@
 				<ConfirmButton label="Спри" confirm="Да се спре ли задачата?" onconfirm={stop} />
 			{/if}
 		</div>
+		{#if running}
+			<ReadyNote
+				job={job.id}
+				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
+			/>
+		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>
 

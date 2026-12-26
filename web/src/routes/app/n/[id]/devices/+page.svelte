@@ -133,7 +133,7 @@
 	{#if devices === null}
 		<p class="muted">Зареждане…</p>
 	{:else if active.length === 0}
-		<p class="muted">Още няма устройства. Добавете ги от „Обзор“ с връзката или QR кода.</p>
+		<p class="muted">Още няма устройства. Добавете ги от „Начало“ с връзката или QR кода.</p>
 	{:else}
 		<div class="table-wrap">
 			<table>

@@ -9,6 +9,7 @@
 	import { caughtDevices, sortedJobs, unitsPerSecond } from '#lib/dashboard/state.ts';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
+	import { flags } from '#lib/flags.svelte.ts';
 	import CopyField from '#lib/ui/CopyField.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { NetworkView } from '#lib/protocol/NetworkView.ts';
@@ -41,6 +42,39 @@
 	);
 	const qr = $derived(renderSVG(joinUrl, { ecc: 'M', border: 2 }));
 
+	// What people come for (spec 0043), each a short page of its own.
+	const wishes = $derived([
+		{
+			href: resolve('/app/n/[id]/start/timetable', { id }),
+			icon: 'school' as const,
+			title: 'Направи разписание',
+			text: 'За цяло училище, без съвпадения',
+			show: true
+		},
+		{
+			href: resolve('/app/n/[id]/start/recording', { id }),
+			icon: 'mic' as const,
+			title: 'Превърни запис в текст',
+			text: 'Урок или среща, с времена и субтитри',
+			show: !view.public && flags.on('ai_jobs')
+		},
+		{
+			href: resolve('/app/n/[id]/start/texts', { id }),
+			icon: 'chip' as const,
+			title: 'Обработи текстове с ИИ',
+			text: 'Обобщение, превод, поправка',
+			show: flags.on('ai_jobs')
+		},
+		{
+			href: '#add',
+			icon: 'phone' as const,
+			title: 'Добави компютри',
+			text: 'С код или връзка, за минута',
+			show: true
+		}
+	]);
+	void flags.load();
+
 	let error = $state<string | null>(null);
 	async function togglePause() {
 		error = null;
@@ -60,6 +94,22 @@
 <svelte:head>
 	<title>{view.name} · Рояк</title>
 </svelte:head>
+
+{#if can(view.role, 'admin')}
+	<nav class="wishes" aria-label="Какво искате да направите?">
+		<h2>Какво искате да направите?</h2>
+		{#each wishes.filter((w) => w.show) as w (w.href)}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above, or a place on this page -->
+			<a class="card wish" href={w.href} data-testid="wish">
+				<span class="tile"><Icon name={w.icon} size={24} /></span>
+				<span>
+					<strong>{w.title}</strong>
+					<span class="muted">{w.text}</span>
+				</span>
+			</a>
+		{/each}
+	</nav>
+{/if}
 
 <div class="grid-2">
 	<section class="card live-card">
@@ -119,8 +169,8 @@
 		{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 	</section>
 
-	<section class="card add">
-		<h2>Добави устройства</h2>
+	<section class="card add" id="add">
+		<h2>Добави компютри и телефони</h2>
 		<p class="muted">
 			Сканирайте кода с телефон или отворете връзката на компютър. Устройството се включва в тази
 			мрежа{view.join_mode === 'approval' ? ' и чака вашето одобрение' : ''}.
@@ -140,6 +190,49 @@
 </div>
 
 <style>
+	.wishes {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+		gap: var(--s-3);
+		margin-bottom: var(--s-5);
+	}
+	.wishes h2 {
+		grid-column: 1 / -1;
+	}
+	.wish {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: var(--s-4);
+		align-items: center;
+		color: var(--text);
+		text-decoration: none;
+		transition: border-color var(--fast) var(--ease);
+	}
+	@media (hover: hover) {
+		.wish:hover {
+			border-color: var(--brand);
+		}
+	}
+	.wish strong,
+	.wish .muted {
+		display: block;
+	}
+	.wish .muted {
+		font-size: var(--text-sm);
+	}
+	.tile {
+		display: inline-grid;
+		place-items: center;
+		width: 48px;
+		height: 55.4px;
+		clip-path: var(--hex);
+		background: var(--brand-soft);
+		color: var(--brand-ink);
+	}
+	/* Reached from „Добави компютри“: below the bar that stays on top. */
+	#add {
+		scroll-margin-top: 130px;
+	}
 	.grid-2 {
 		display: grid;
 		grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);

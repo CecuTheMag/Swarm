@@ -3,7 +3,7 @@
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
 use crate::{
-    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, old_jobs, openai,
+    accounts, api, catalog, chaos, edits, flags, mcp, models, networks, old_jobs, openai, ready,
     retention, schools, speech, team, ws,
 };
 use axum::{
@@ -48,6 +48,7 @@ use utoipa::{
         networks::update,
         networks::delete,
         networks::devices,
+        ready::ready,
         crate::telemetry::report,
         crate::heal::health,
         crate::heal::summary,

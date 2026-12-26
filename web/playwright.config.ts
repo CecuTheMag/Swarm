@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 // The browser tests drive the real system: coordinator + built site + WebGPU.
 // They use their own database so dev data never interferes.
 const DATABASE_URL =
-	process.env.E2E_DATABASE_URL ?? 'postgres://swarm:swarm@localhost:7732/swarm_e2e';
+	process.env.E2E_DATABASE_URL ?? 'postgres://swarm:swarm@127.0.0.1:7732/swarm_e2e';
 
 export default defineConfig({
 	testDir: 'e2e',
@@ -12,7 +12,21 @@ export default defineConfig({
 	// One coordinator serves every test, and the worker test counts connected workers.
 	workers: 1,
 	// A failure on CI keeps its trace (CI uploads test-results).
-	use: { baseURL: 'http://localhost:7702', trace: 'retain-on-failure' },
+	use: {
+		baseURL: 'http://localhost:7702',
+		trace: 'retain-on-failure',
+		// The console's full view (spec 0043): the tests use every section. What a new
+		// person sees is e2e/start.e2e.ts.
+		storageState: {
+			cookies: [],
+			origins: [
+				{
+					origin: 'http://localhost:7702',
+					localStorage: [{ name: 'swarm.console.full', value: '1' }]
+				}
+			]
+		}
+	},
 	projects: [
 		{
 			name: 'webgpu',

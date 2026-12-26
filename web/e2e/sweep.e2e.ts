@@ -47,9 +47,11 @@ test('a neural network sweep trains on a device and is ranked', async ({ page, b
 	// The same network reads a digit drawn on the page, as the pen moves.
 	const pad = page.getByTestId('digit-pad');
 	await expect(pad).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
-	await pad.scrollIntoViewIfNeeded();
-	const box = (await pad.locator('canvas.pad').boundingBox())!;
-	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.15);
+	// `hover` waits until the page has stopped scrolling and the canvas is under the pointer.
+	const canvas = pad.locator('canvas.pad');
+	const size = (await canvas.boundingBox())!;
+	await canvas.hover({ position: { x: size.width * 0.5, y: size.height * 0.15 } });
+	const box = (await canvas.boundingBox())!;
 	await page.mouse.down();
 	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.85, { steps: 12 });
 	await page.mouse.up();

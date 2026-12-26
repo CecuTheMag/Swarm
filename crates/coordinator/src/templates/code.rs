@@ -50,9 +50,7 @@ impl Template for Code {
     }
 
     fn needs(&self, params: &Value) -> Option<String> {
-        parse::<JobParams>(params, "params")
-            .ok()
-            .map(|p| needs(&p.model))
+        params.get("model")?.as_str().map(needs)
     }
 
     fn fixed_quorum(&self) -> Option<u32> {

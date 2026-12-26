@@ -4,6 +4,7 @@
 	import Icon from '#lib/ui/Icon.svelte';
 	import { edgeFade } from '#lib/ui/interact.ts';
 	import { CurrentNetwork, can, provideNetwork } from '#lib/console/networks.svelte.ts';
+	import { consoleView } from '#lib/console/view.svelte.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -32,17 +33,20 @@
 	const tabs = $derived.by(() => {
 		const id = page.params.id!;
 		const role = current.view?.role ?? 'viewer';
-		return [
-			{ href: resolve('/app/n/[id]', { id }), label: 'Обзор', show: true },
-			{ href: resolve('/app/n/[id]/devices', { id }), label: 'Устройства', show: true },
+		const simple = [
+			{ href: resolve('/app/n/[id]', { id }), label: 'Начало', show: true },
+			{ href: resolve('/app/n/[id]/jobs', { id }), label: 'Задачи', show: true },
+			{ href: resolve('/app/n/[id]/devices', { id }), label: 'Компютри', show: true },
+			{ href: resolve('/app/n/[id]/members', { id }), label: 'Хора', show: true }
+		];
+		// Everything else (spec 0043): in the full view, and where an address leads to it.
+		const more = [
 			{ href: resolve('/app/n/[id]/occupancy', { id }), label: 'Заетост', show: true },
 			{ href: resolve('/app/n/[id]/health', { id }), label: 'Здраве', show: !current.view?.public },
-			{ href: resolve('/app/n/[id]/jobs', { id }), label: 'Задачи', show: true },
 			{ href: resolve('/app/n/[id]/teams', { id }), label: 'Екипи', show: !current.view?.public },
 			{ href: resolve('/app/n/[id]/schools', { id }), label: 'Училища', show: true },
 			{ href: resolve('/app/n/[id]/programs', { id }), label: 'Програми', show: true },
 			{ href: resolve('/app/n/[id]/rules', { id }), label: 'Правила', show: true },
-			{ href: resolve('/app/n/[id]/members', { id }), label: 'Членове', show: true },
 			{ href: resolve('/app/n/[id]/api', { id }), label: 'API', show: can(role, 'admin') },
 			{
 				href: resolve('/app/n/[id]/resilience', { id }),
@@ -50,12 +54,15 @@
 				show: can(role, 'admin') && flags.on('chaos_panel')
 			}
 		].filter((t) => t.show);
+		return [...simple, ...more.filter((t) => consoleView.full || isCurrent(t.href))];
 	});
 	/** A tab stays current on its own sub-pages (a job's page is under „Задачи“). */
-	const current_ = (href: string) =>
-		page.url.pathname === href ||
-		(href !== resolve('/app/n/[id]', { id: page.params.id! }) &&
-			page.url.pathname.startsWith(href + '/'));
+	function isCurrent(href: string): boolean {
+		const home = resolve('/app/n/[id]', { id: page.params.id! });
+		const path = page.url.pathname;
+		if (href === home) return path === home || path.startsWith(`${home}/start/`);
+		return path === href || path.startsWith(`${href}/`);
+	}
 	void flags.load();
 </script>
 
@@ -84,8 +91,21 @@
 	</header>
 	<nav class="tabs" aria-label="Раздели на мрежата" use:edgeFade>
 		{#each tabs as t (t.href)}
-			<a href={t.href} aria-current={current_(t.href) ? 'page' : undefined}>{t.label}</a>
+			<a href={t.href} aria-current={isCurrent(t.href) ? 'page' : undefined}>{t.label}</a>
 		{/each}
+		<button
+			type="button"
+			class="more"
+			aria-pressed={consoleView.full}
+			onclick={() => consoleView.set(!consoleView.full)}
+			data-testid="full-view"
+		>
+			{#if consoleView.full}
+				По-малко
+			{:else}
+				<span class="wide">За напреднали</span><span class="narrow">Още</span>
+			{/if}
+		</button>
 	</nav>
 	{@render children()}
 {/if}
@@ -120,6 +140,20 @@
 		border-bottom: 1px solid var(--border);
 		max-width: 100%;
 		scrollbar-width: none;
+	}
+	.more {
+		flex: none;
+		margin-left: auto;
+		padding: 10px 11px 12px;
+		border: 0;
+		background: none;
+		box-shadow: none;
+		color: var(--brand-ink);
+		font-size: var(--text-sm);
+		font-weight: 450;
+	}
+	.narrow {
+		display: none;
 	}
 	.tabs a {
 		position: relative;
@@ -199,6 +233,16 @@
 			-webkit-backdrop-filter: blur(16px);
 			backdrop-filter: blur(16px);
 			scroll-snap-type: x proximity;
+		}
+		.wide {
+			display: none;
+		}
+		.narrow {
+			display: inline;
+		}
+		.tabs a,
+		.more {
+			padding-inline: 8px;
 		}
 		.tabs a {
 			scroll-snap-align: start;

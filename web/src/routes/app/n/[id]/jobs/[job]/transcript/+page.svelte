@@ -6,6 +6,7 @@
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { saveFile } from '#lib/console/ai.ts';
 	import { clock, LANGUAGE_TEXT, transcriptSrt, transcriptText } from '#lib/console/speech.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrJobParams } from '#lib/protocol/AsrJobParams.ts';
@@ -121,6 +122,12 @@
 				<ConfirmButton label="Спри" confirm="Да се спре ли преписът?" onconfirm={stop} />
 			{/if}
 		</div>
+		{#if running}
+			<ReadyNote
+				job={job.id}
+				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
+			/>
+		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>
 
