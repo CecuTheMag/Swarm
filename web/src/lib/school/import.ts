@@ -4,7 +4,9 @@
 import { DAY_SHORT } from '#lib/console/timetable.ts';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 import type { TtSlot } from '#lib/protocol/TtSlot.ts';
-import { parseCsv, writeCsv } from './csv.ts';
+import { MAX_FILE, readXlsx, writeXlsx, type Sheet } from '#lib/files/xlsx.ts';
+import { BadZip } from '#lib/files/zip.ts';
+import { parseCsv, writeCsv, type CsvRow } from './csv.ts';
 
 /** The columns, and the headers each is known by (compared ignoring case and spaces). */
 const COLUMNS = {
@@ -93,12 +95,21 @@ export function importPlan(
 	days = DEFAULT_DAYS,
 	periods = DEFAULT_PERIODS
 ): Imported {
-	let rows;
 	try {
-		rows = parseCsv(text);
+		return importRows(parseCsv(text), name, days, periods);
 	} catch (e) {
 		return { errors: [(e as Error).message] };
 	}
+}
+
+/** The first row has the headers a plan needs. */
+const isPlan = (head: CsvRow | undefined) =>
+	head !== undefined &&
+	REQUIRED.every((c) =>
+		head.fields.some((h) => (COLUMNS[c] as readonly string[]).includes(key(h)))
+	);
+
+function importRows(rows: CsvRow[], name: string, days: number, periods: number): Imported {
 	if (rows.length === 0) return { errors: ['Файлът е празен.'] };
 	const [head, ...body] = rows;
 	const at: Partial<Record<Column, number>> = {};
@@ -196,27 +207,87 @@ export function importPlan(
 }
 
 /** The school's plan as a spreadsheet reads it, and as `importPlan` reads it back. */
-export function exportPlan(school: TtSchool): string {
-	return writeCsv([
-		PLAN_HEADERS,
-		...school.lessons.map((l) => [
-			school.classes[l.class].name,
-			l.subject,
-			school.teachers[l.teacher].name,
-			String(l.per_week),
-			String(l.max_per_day),
-			l.room == null ? '' : school.rooms[l.room].name,
-			pinsText(l.pinned)
-		])
+export const exportPlan = (school: TtSchool): string =>
+	// The mark tells Excel that the file is UTF-8; without it Cyrillic is garbled.
+	'\ufeff' + writeCsv(planRows(school).map((r) => r.map(String)));
+
+const planRows = (school: TtSchool): Sheet['rows'] => [
+	PLAN_HEADERS,
+	...school.lessons.map((l) => [
+		school.classes[l.class].name,
+		l.subject,
+		school.teachers[l.teacher].name,
+		l.per_week,
+		l.max_per_day,
+		l.room == null ? '' : school.rooms[l.room].name,
+		pinsText(l.pinned)
+	])
+];
+
+const PLAN_SHEET = 'Учебен план';
+
+/** The plan as an Excel workbook, which `importFile` reads back. */
+export const planXlsx = (school: TtSchool) =>
+	writeXlsx([{ name: PLAN_SHEET, rows: planRows(school) }]);
+
+/** An empty plan to fill in: the headers and two rows that show how. */
+export const planTemplate = () =>
+	writeXlsx([
+		{
+			name: PLAN_SHEET,
+			rows: [
+				PLAN_HEADERS,
+				['8А', 'Математика', 'Иванова', 4, 1, '', ''],
+				['8А', 'Физика', 'Петров', 2, 1, 'Лаборатория', 'Пн1']
+			]
+		}
 	]);
+
+/** Text of a file from a spreadsheet: UTF-8, or Windows-1251 as older Excels save CSV. */
+export function decodeText(bytes: Uint8Array): string {
+	try {
+		return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	} catch {
+		return new TextDecoder('windows-1251').decode(bytes);
+	}
+}
+
+async function importXlsx(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<Imported> {
+	try {
+		const sheets = await readXlsx(bytes);
+		const sheet = sheets.find((s) => isPlan(s.rows[0])) ?? sheets.find((s) => s.rows.length > 0);
+		return importRows(sheet?.rows ?? [], name, DEFAULT_DAYS, DEFAULT_PERIODS);
+	} catch (e) {
+		if (!(e instanceof BadZip)) throw e;
+		return {
+			errors: [
+				'Файлът не се отваря. Отворете го в Excel, запазете го наново като .xlsx и опитайте пак.'
+			]
+		};
+	}
 }
 
 /**
- * A school from a file a deputy director picked: a plan as CSV, or a school as JSON
- * (spec 0013), which is taken as it is and checked when saved.
+ * A school from a file a deputy director picked: a plan from Excel or as CSV, or a school
+ * as JSON (spec 0013), which is taken as it is and checked when saved.
  */
-export function importFile(fileName: string, text: string): Imported {
+export async function importFile(
+	fileName: string,
+	bytes: Uint8Array<ArrayBuffer>
+): Promise<Imported> {
 	const name = fileName.replace(/\.[^.]+$/, '').trim() || 'Училище';
+	if (bytes.length > MAX_FILE)
+		return { errors: ['Файлът е над 5 MB. Планът на едно училище е много по-малък.'] };
+	// Told by content, not by name: every ZIP begins with PK, the old .xls with D0 CF.
+	if (bytes[0] === 0x50 && bytes[1] === 0x4b) return importXlsx(bytes, name);
+	if (bytes[0] === 0xd0 && bytes[1] === 0xcf) {
+		return {
+			errors: [
+				'Това е стар файл на Excel (.xls) или файл с парола. Запазете го като .xlsx без парола.'
+			]
+		};
+	}
+	const text = decodeText(bytes);
 	if (/\.json$/i.test(fileName) || text.trimStart().startsWith('{')) {
 		try {
 			const school = JSON.parse(text) as TtSchool;

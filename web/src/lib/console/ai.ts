@@ -1,5 +1,6 @@
 // Language-model jobs in the console (spec 0017): prompts from a file or the form, and
 // the answers saved as a table.
+import { writeXlsx } from '#lib/files/xlsx.ts';
 
 /**
  * Prompts from text: JSON Lines (each line a string, or an object with a `prompt`), or
@@ -35,20 +36,20 @@ const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"`
  * so spreadsheet programs read the Cyrillic correctly.
  */
 export function answersCsv(prompts: string[], answers: (string | null)[]): string {
-	const rows = [['№', 'Въпрос', 'Отговор']];
-	prompts.forEach((p, i) => rows.push([String(i + 1), p, answers[i] ?? '']));
+	const rows = answerRows(prompts, answers).map((r) => r.map(String));
 	return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+const answerRows = (prompts: string[], answers: (string | null)[]): (string | number)[][] => [
+	['№', 'Въпрос', 'Отговор'],
+	...prompts.map((p, i) => [i + 1, p, answers[i] ?? ''])
+];
+
+/** The answers as an Excel workbook (spec 0045). */
+export const answersXlsx = (prompts: string[], answers: (string | null)[]) =>
+	writeXlsx([{ name: 'Отговори', widths: [6, 50, 80], rows: answerRows(prompts, answers) }]);
 
 /** The answers as plain text: each prompt, then its answer, then a blank line. */
 export function answersText(prompts: string[], answers: (string | null)[]): string {
 	return prompts.map((p, i) => `${i + 1}. ${p}\n${answers[i] ?? '—'}\n`).join('\n');
-}
-
-export function saveFile(name: string, type: string, content: string) {
-	const a = document.createElement('a');
-	a.href = URL.createObjectURL(new Blob([content], { type }));
-	a.download = name;
-	a.click();
-	URL.revokeObjectURL(a.href);
 }

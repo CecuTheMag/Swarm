@@ -1,6 +1,8 @@
 // A timetable as people read it (spec 0013): per class or per teacher, days by periods.
 
 import { fromBase64, toBase64 } from '#lib/bytes.ts';
+import { writeXlsx } from '#lib/files/xlsx.ts';
+import { writeCsv } from '#lib/school/csv.ts';
 import type { TtBreakdown } from '#lib/protocol/TtBreakdown.ts';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 import type { TtSlot } from '#lib/protocol/TtSlot.ts';
@@ -103,10 +105,8 @@ export function grid(school: TtSchool, placed: Placed[], view: View): Placed[][]
 	return cells;
 }
 
-const csvField = (v: string) => (/[",\n;]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
-
-/** The timetable as CSV for a spreadsheet: one row per lesson hour. */
-export function csv(school: TtSchool, placed: Placed[]): string {
+/** One row per lesson hour, with headers. */
+function hourRows(placed: Placed[]): string[][] {
 	const head = ['Ден', 'Час', 'Паралелка', 'Предмет', 'Учител', 'Стая'];
 	const rows = [...placed]
 		.sort(
@@ -123,7 +123,43 @@ export function csv(school: TtSchool, placed: Placed[]): string {
 			p.teacher,
 			p.room ?? ''
 		]);
-	return [head, ...rows].map((r) => r.map(csvField).join(',')).join('\n') + '\n';
+	return [head, ...rows];
+}
+
+/** The timetable as CSV for programs and spreadsheets, marked as UTF-8 for Excel. */
+export const csv = (placed: Placed[]) => '\ufeff' + writeCsv(hourRows(placed));
+
+/**
+ * The timetable as an Excel workbook (spec 0045): the classes and the teachers side by
+ * side, a row for each period of the week, and every hour on a row of its own.
+ */
+export function timetableXlsx(school: TtSchool, placed: Placed[]): Uint8Array<ArrayBuffer> {
+	const side = (kind: View['kind'], who: { name: string }[]) => {
+		const cells = who.map(() => new Map<number, string[]>());
+		for (const p of placed) {
+			const at = p.day * school.periods + p.period;
+			const mine = cells[kind === 'class' ? p.classIndex : p.teacherIndex];
+			const text = `${p.subject}\n${kind === 'class' ? p.teacher : p.class}${p.room ? `, ${p.room}` : ''}`;
+			mine.set(at, [...(mine.get(at) ?? []), text]);
+		}
+		return {
+			name: kind === 'class' ? 'Паралелки' : 'Учители',
+			widths: [13, 6, ...who.map(() => 20)],
+			rows: [
+				['Ден', 'Час', ...who.map((w) => w.name)],
+				...Array.from({ length: school.days * school.periods }, (_, at) => [
+					DAY_NAMES[Math.floor(at / school.periods)] ?? '',
+					(at % school.periods) + 1,
+					...cells.map((c) => (c.get(at) ?? []).join('\n'))
+				])
+			]
+		};
+	};
+	return writeXlsx([
+		side('class', school.classes),
+		side('teacher', school.teachers),
+		{ name: 'Всички часове', rows: hourRows(placed) }
+	]);
 }
 
 /** The rules a timetable breaks, said plainly, with how often: only those broken. */

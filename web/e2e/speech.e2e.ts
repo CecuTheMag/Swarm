@@ -68,6 +68,9 @@ test('a recording becomes a transcript with times', async ({ page, browser }, te
 	const download = page.waitForEvent('download');
 	await page.getByTestId('download-text').click();
 	expect((await download).suggestedFilename()).toBe('урок.txt');
+	const word = page.waitForEvent('download');
+	await page.getByTestId('download-word').click();
+	expect((await word).suggestedFilename()).toBe('урок.docx');
 
 	await context.close();
 	await deleteNetwork(page, networkUrl);

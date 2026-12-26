@@ -7,7 +7,9 @@
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { emptySchool } from '#lib/school/edit.ts';
-	import { importFile, PLAN_HEADERS } from '#lib/school/import.ts';
+	import { saveFile } from '#lib/files/save.ts';
+	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
+	import { importFile, PLAN_HEADERS, planTemplate } from '#lib/school/import.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import type { SchoolRecord } from '#lib/protocol/SchoolRecord.ts';
 	import type { SchoolSummary } from '#lib/protocol/SchoolSummary.ts';
@@ -65,7 +67,7 @@
 		error = null;
 		importErrors = [];
 		try {
-			const imported = importFile(file.name, await file.text());
+			const imported = await importFile(file.name, new Uint8Array(await file.arrayBuffer()));
 			if ('errors' in imported) {
 				importErrors = imported.errors;
 				return;
@@ -140,15 +142,23 @@
 		<h2>Ново училище</h2>
 		<div class="start">
 			<label class="button file" class:disabled={busy}>
-				Внеси от таблица (CSV) или JSON
+				Внеси от Excel
 				<input
 					type="file"
-					accept=".csv,.json,text/csv,application/json"
+					accept=".xlsx,.xls,.csv,.json,text/csv,application/json"
 					disabled={busy}
 					data-testid="school-file"
 					onchange={pick}
 				/>
 			</label>
+			<button
+				type="button"
+				class="secondary"
+				onclick={() => saveFile('Учебен план.xlsx', XLSX_TYPE, planTemplate())}
+				data-testid="plan-template"
+			>
+				Изтегли празна таблица
+			</button>
 			<button type="button" class="secondary" onclick={startEmpty} data-testid="new-school">
 				Започни от празно
 			</button>
@@ -167,8 +177,8 @@
 			{PLAN_HEADERS.slice(0, 4)
 				.map((h) => `„${h}“`)
 				.join(', ')} и по желание „{PLAN_HEADERS[4]}“ и „{PLAN_HEADERS[5]}“ (стая, която не бива да
-			е заета два пъти: лаборатория, физкултурен салон). Запазете я от Excel или LibreOffice като
-			CSV. Седмицата е 5 дни по 7 часа; сменя се в училището след внасянето.
+			е заета два пъти: лаборатория, физкултурен салон). Най-лесно е да попълните празната таблица.
+			Става и CSV или JSON. Седмицата е 5 дни по 7 часа; сменя се в училището след внасянето.
 		</p>
 	</section>
 {/if}

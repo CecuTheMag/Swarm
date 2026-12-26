@@ -1,3 +1,4 @@
+import { readXlsx } from '#lib/files/xlsx.ts';
 import { describe, expect, it } from 'vitest';
 import { toBase64 } from '#lib/bytes.ts';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
@@ -6,6 +7,7 @@ import {
 	brokenRules,
 	conflicts,
 	csv,
+	timetableXlsx,
 	decodeSlots,
 	drop,
 	encodeSlots,
@@ -91,19 +93,32 @@ describe('timetables', () => {
 				{ name: '8А', unavailable: [] }
 			]
 		};
-		const rows = csv(grades, placeAll(grades, [0, 4, 1])).split('\n');
-		expect(rows.slice(1, 4).map((r) => r.split(',')[2])).toEqual(['8А', '10А', '10А']);
+		const rows = csv(placeAll(grades, [0, 4, 1])).split('\n');
+		expect(rows.slice(1, 4).map((r) => r.split(';')[2])).toEqual(['8А', '10А', '10А']);
 	});
 
 	it('writes CSV a spreadsheet reads', () => {
-		const text = csv(school, placeAll(school, [0, 4, 1]));
-		expect(text.split('\n')).toEqual([
-			'Ден,Час,Паралелка,Предмет,Учител,Стая',
-			'Понеделник,1,8А,Математика,Петрова,',
-			'Вторник,2,8А,Математика,Петрова,',
-			'Понеделник,2,8Б,Физическо,"Иванов, Г.",Салон',
+		const text = csv(placeAll(school, [0, 4, 1]));
+		// The mark in front tells Excel it is UTF-8; semicolons are what it expects here.
+		expect(text.split('\r\n')).toEqual([
+			'\ufeffДен;Час;Паралелка;Предмет;Учител;Стая',
+			'Понеделник;1;8А;Математика;Петрова;',
+			'Вторник;2;8А;Математика;Петрова;',
+			'Понеделник;2;8Б;Физическо;Иванов, Г.;Салон',
 			''
 		]);
+	});
+
+	it('writes a workbook: classes and teachers by period, and every hour', async () => {
+		const sheets = await readXlsx(timetableXlsx(school, placeAll(school, [0, 4, 1])));
+		expect(sheets.map((x) => x.name)).toEqual(['Паралелки', 'Учители', 'Всички часове']);
+		const [classes, teachers, hours] = sheets.map((x) => x.rows.map((r) => r.fields));
+		expect(classes.length).toBe(1 + school.days * school.periods);
+		expect(classes[0]).toEqual(['Ден', 'Час', '8А', '8Б']);
+		expect(classes[1]).toEqual(['Понеделник', '1', 'Математика\nПетрова']);
+		expect(classes[2]).toEqual(['Понеделник', '2', '', 'Физическо\nИванов, Г., Салон']);
+		expect(teachers[2]).toEqual(['Понеделник', '2', '', 'Физическо\n8Б, Салон']);
+		expect(hours.length).toBe(4);
 	});
 
 	it('names only the rules broken', () => {

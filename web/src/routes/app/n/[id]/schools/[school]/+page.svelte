@@ -2,6 +2,7 @@
 	// A school's data, as a deputy director keeps it (spec 0014): the week, teachers,
 	// classes, rooms and the plan of lessons; what makes it impossible, said before a
 	// search; and the search itself.
+	import { rail } from '#lib/ui/rail.ts';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -22,7 +23,9 @@
 		type Kind,
 		type LessonInput
 	} from '#lib/school/edit.ts';
-	import { defaultMaxPerDay, exportPlan, pinsText } from '#lib/school/import.ts';
+	import { saveFile } from '#lib/files/save.ts';
+	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
+	import { defaultMaxPerDay, exportPlan, pinsText, planXlsx } from '#lib/school/import.ts';
 	import WeekPicker from '#lib/school/WeekPicker.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -153,19 +156,11 @@
 		} catch (e) {
 			error =
 				e instanceof ApiFailure && e.status === 409
-					? `${e.message}. Отворете училището отново, за да видите промените; вашите не са запазени.`
+					? `${failureText(e)} Отворете училището отново, за да видите промените; вашите не са запазени.`
 					: failureText(e);
 		} finally {
 			busy = false;
 		}
-	}
-
-	function download(name: string, type: string, text: string) {
-		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob([text], { type }));
-		a.download = name;
-		a.click();
-		URL.revokeObjectURL(a.href);
 	}
 
 	// The week.
@@ -388,7 +383,16 @@
 				type="button"
 				class="secondary"
 				disabled={school.lessons.length === 0}
-				onclick={() => download(`${school!.name}.csv`, 'text/csv', exportPlan(school!))}
+				onclick={() => saveFile(`${school!.name}.xlsx`, XLSX_TYPE, planXlsx(school!))}
+				data-testid="export-excel"
+			>
+				Excel
+			</button>
+			<button
+				type="button"
+				class="secondary"
+				disabled={school.lessons.length === 0}
+				onclick={() => saveFile(`${school!.name}.csv`, 'text/csv', exportPlan(school!))}
 				data-testid="export-csv"
 			>
 				CSV
@@ -397,7 +401,7 @@
 				type="button"
 				class="secondary"
 				onclick={() =>
-					download(`${school!.name}.json`, 'application/json', JSON.stringify(school, null, 1))}
+					saveFile(`${school!.name}.json`, 'application/json', JSON.stringify(school, null, 1))}
 				data-testid="export-json"
 			>
 				JSON
@@ -509,7 +513,7 @@
 					{#each school.classes as c, i (i)}<option value={i}>{c.name}</option>{/each}
 				</select>
 			</label>
-			<div class="table-wrap">
+			<div class="table-wrap" use:rail>
 				<table data-testid="plan">
 					<thead>
 						<tr>

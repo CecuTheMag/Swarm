@@ -179,6 +179,9 @@
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		<div class="qr" data-testid="join-qr" data-url={joinUrl}>{@html qr}</div>
 		<CopyField value={joinUrl} label="Връзка за включване" testid="join-link" />
+		<a class="button secondary sm poster" href={resolve('/app/n/[id]/poster', { id })}>
+			Плакат за вратата на кабинета
+		</a>
 		{#if !view.public}
 			<p class="muted small">
 				Без камера (компютри в кабинет): отворете <code>{page.url.host}/join</code> и въведете кода
@@ -291,6 +294,9 @@
 		display: inline-flex;
 		gap: 6px;
 		align-items: center;
+	}
+	.poster {
+		justify-self: start;
 	}
 	.qr {
 		width: min(220px, 100%);

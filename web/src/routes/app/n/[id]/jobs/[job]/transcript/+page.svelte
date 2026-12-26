@@ -4,9 +4,17 @@
 	import { api, failureText, isMissing } from '#lib/api.ts';
 	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import { saveFile } from '#lib/console/ai.ts';
-	import { clock, LANGUAGE_TEXT, transcriptSrt, transcriptText } from '#lib/console/speech.ts';
+	import {
+		clock,
+		LANGUAGE_TEXT,
+		transcriptDocx,
+		transcriptSrt,
+		transcriptText
+	} from '#lib/console/speech.ts';
+	import { DOCX_TYPE } from '#lib/files/docx.ts';
+	import { saveFile } from '#lib/files/save.ts';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import TellMe from '#lib/console/TellMe.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrJobParams } from '#lib/protocol/AsrJobParams.ts';
@@ -71,6 +79,10 @@
 		}
 	}
 	const file = $derived((params?.name ?? 'препис').replace(/\.[^.]+$/, ''));
+	const word = () => {
+		const language = LANGUAGE_TEXT[params!.language] ?? params!.language;
+		saveFile(`${file}.docx`, DOCX_TYPE, transcriptDocx(file, `${length} · ${language}`, said));
+	};
 	const text = () => saveFile(`${file}.txt`, 'text/plain;charset=utf-8', transcriptText(said));
 	const srt = () => saveFile(`${file}.srt`, 'text/plain;charset=utf-8', transcriptSrt(said));
 </script>
@@ -113,10 +125,9 @@
 		</div>
 		<div class="actions">
 			{#if heard > 0}
-				<button class="secondary" onclick={text} data-testid="download-text">
-					Изтегли като текст
-				</button>
-				<button class="secondary" onclick={srt}>Изтегли като субтитри</button>
+				<button onclick={word} data-testid="download-word">Изтегли за Word</button>
+				<button class="secondary" onclick={srt}>Субтитри</button>
+				<button class="secondary" onclick={text} data-testid="download-text">Само текст</button>
 			{/if}
 			{#if admin && running}
 				<ConfirmButton label="Спри" confirm="Да се спре ли преписът?" onconfirm={stop} />
@@ -127,6 +138,7 @@
 				job={job.id}
 				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
 			/>
+			<TellMe job={job.id} name={`Препис · ${params.name ?? 'запис'}`} />
 		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>

@@ -4,7 +4,9 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
+	import EndedJobs from '#lib/console/EndedJobs.svelte';
 	import { networks } from '#lib/console/networks.svelte.ts';
+	import { accessRequests } from '#lib/console/requests.svelte.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -22,6 +24,8 @@
 		}
 		await networks.reload();
 		ready = true;
+		// Nobody mails the admin that someone asks for access: the sidebar says so.
+		if (me.is_admin) await accessRequests.reload().catch(() => {});
 	});
 
 	async function logout() {
@@ -35,6 +39,7 @@
 </script>
 
 {#if ready && account.me}
+	<EndedJobs />
 	{#if fullscreen}
 		{@render children()}
 	{:else}
@@ -70,16 +75,25 @@
 							aria-current={path === resolve('/app/admin') ? 'page' : undefined}
 						>
 							<Icon name="shield" size={16} /> Администрация
+							{#if accessRequests.waiting}
+								<span class="count" title="Молби за достъп">{accessRequests.waiting}</span>
+							{/if}
 						</a>
 					{/if}
-					<span class="who">
+					<a
+						class="who"
+						href={resolve('/app/me')}
+						aria-current={path === resolve('/app/me') ? 'page' : undefined}
+						data-testid="my-account"
+					>
 						<span class="avatar" aria-hidden="true">
 							{account.me.name.slice(0, 1).toUpperCase()}
 						</span>
-						<span class="muted">
+						<span class="muted long">
 							<span class="name">{account.me.name}</span><br /><small>{account.me.email}</small>
 						</span>
-					</span>
+						<span class="brief">Моят профил</span>
+					</a>
 					<button class="ghost sm" onclick={logout} data-testid="logout">Изход</button>
 				</div>
 			</aside>
@@ -228,6 +242,9 @@
 		padding: 4px 10px;
 		line-height: 1.3;
 	}
+	.who .brief {
+		display: none;
+	}
 	.who .name {
 		color: var(--text);
 		font-weight: 560;
@@ -287,12 +304,16 @@
 			border: 1px solid var(--border);
 		}
 		.me {
-			grid-auto-flow: column;
-			justify-content: start;
+			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
 		}
-		.who {
+		.who .long,
+		.who .avatar {
 			display: none;
+		}
+		.who .brief {
+			display: inline;
 		}
 	}
 

@@ -4,8 +4,11 @@
 	import { api, failureText, isMissing } from '#lib/api.ts';
 	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import { answersCsv, answersText, saveFile } from '#lib/console/ai.ts';
+	import { answersCsv, answersText, answersXlsx } from '#lib/console/ai.ts';
+	import { saveFile } from '#lib/files/save.ts';
+	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import TellMe from '#lib/console/TellMe.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { aiCatalogText } from '#lib/templates.ts';
@@ -69,6 +72,7 @@
 			error = failureText(e);
 		}
 	}
+	const excel = () => saveFile(`swarm-${jobId}.xlsx`, XLSX_TYPE, answersXlsx(prompts, answers));
 	const csv = () =>
 		saveFile(`swarm-${jobId}.csv`, 'text/csv;charset=utf-8', answersCsv(prompts, answers));
 	const text = () =>
@@ -114,6 +118,7 @@
 		</div>
 		<div class="actions">
 			{#if answered > 0}
+				<button onclick={excel} data-testid="download-excel">Изтегли за Excel</button>
 				<button class="secondary" onclick={csv} data-testid="download-csv">
 					Изтегли като таблица
 				</button>
@@ -128,6 +133,7 @@
 				job={job.id}
 				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
 			/>
+			<TellMe job={job.id} name="Текстове с ИИ" />
 		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>

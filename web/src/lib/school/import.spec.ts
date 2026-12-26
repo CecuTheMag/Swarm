@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import vectors from '../../../../templates/tt/vectors.json';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
-import { exportPlan, importFile, importPlan } from './import.ts';
+import { writeXlsx } from '#lib/files/xlsx.ts';
+import { exportPlan, importFile, importPlan, planTemplate, planXlsx } from './import.ts';
 
 const schools = (vectors as { school: TtSchool }[]).map((v) => v.school);
 
@@ -160,16 +161,67 @@ describe('importing a plan', () => {
 });
 
 describe('importing a file', () => {
-	it('takes a JSON school as it is, and a CSV plan named after its file', () => {
-		const json = JSON.stringify(schools[0]);
-		expect(importFile('pmg.json', json)).toEqual({ school: schools[0] });
-		const plan = importFile(
-			'ПМГ 2026-27.csv',
-			'Клас;Предмет;Учител;Часове\n8А;Математика;Петрова;4\n'
-		);
+	const file = (name: string, text: string) => importFile(name, new TextEncoder().encode(text));
+
+	it('takes a JSON school as it is, and a CSV plan named after its file', async () => {
+		expect(await file('pmg.json', JSON.stringify(schools[0]))).toEqual({ school: schools[0] });
+		const text = 'Клас;Предмет;Учител;Часове\n8А;Математика;Петрова;4\n';
+		const plan = await file('ПМГ 2026-27.csv', text);
 		expect('school' in plan && plan.school.name).toBe('ПМГ 2026-27');
-		expect(importFile('x.json', '{ nope')).toEqual({ errors: ['Файлът не е валиден JSON.'] });
-		expect(importFile('x.json', '[1, 2]')).toEqual({ errors: ['Файлът не описва училище.'] });
-		expect(importFile('x.json', 'null')).toEqual({ errors: ['Файлът не описва училище.'] });
+		expect(await file('x.json', '{ nope')).toEqual({ errors: ['Файлът не е валиден JSON.'] });
+		expect(await file('x.json', '[1, 2]')).toEqual({ errors: ['Файлът не описва училище.'] });
+		expect(await file('x.json', 'null')).toEqual({ errors: ['Файлът не описва училище.'] });
+	});
+
+	it('reads the Excel plan it writes as the plan in CSV', async () => {
+		for (const school of schools) {
+			const back = await importFile('Училище.xlsx', planXlsx(school));
+			expect(back).toEqual(importPlan(exportPlan(school), 'Училище'));
+			expect('school' in back && back.school.lessons.length).toBe(school.lessons.length);
+		}
+		const template = await importFile('Учебен план.xlsx', planTemplate());
+		expect('school' in template && template.school.lessons.length).toBe(2);
+	});
+
+	it('finds the plan among other sheets and names wrong rows as Excel numbers them', async () => {
+		const book = writeXlsx([
+			{ name: 'Бележки', rows: [['нещо друго']] },
+			{
+				name: 'План',
+				rows: [
+					['Клас', 'Предмет', 'Учител', 'Часове'],
+					['8А', 'Математика', 'Петрова', 4],
+					['', '', '', ''],
+					['8А', 'Физика', '', 2]
+				]
+			}
+		]);
+		expect(await importFile('x.xlsx', book)).toEqual({
+			errors: ['Ред 4: празно поле „Учител“.']
+		});
+	});
+
+	it('reads CSV saved by an older Excel in Windows-1251', async () => {
+		// „Клас;Предмет;Учител;Часове“ and one row, one byte a letter.
+		const cp1251 = (text: string) =>
+			Uint8Array.from(text, (c) => {
+				const n = c.charCodeAt(0);
+				return n >= 0x410 && n <= 0x44f ? n - 0x410 + 0xc0 : n;
+			});
+		const plan = await importFile(
+			'x.csv',
+			cp1251('Клас;Предмет;Учител;Часове\r\n8А;Математика;Петрова;4\r\n')
+		);
+		expect('school' in plan && plan.school.teachers[0].name).toBe('Петрова');
+	});
+
+	it('says what to do with a file it cannot open', async () => {
+		const errors = async (bytes: Uint8Array<ArrayBuffer>) => {
+			const r = await importFile('x.xlsx', bytes);
+			return 'errors' in r ? r.errors.join() : '';
+		};
+		expect(await errors(planXlsx(schools[0]).slice(0, 900))).toContain('запазете го наново');
+		expect(await errors(Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0))).toContain('.xls');
+		expect(await errors(new Uint8Array(5_000_001))).toContain('5 MB');
 	});
 });

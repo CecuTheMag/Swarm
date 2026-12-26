@@ -10,6 +10,7 @@
 	import { api, ApiFailure, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import TellMe from '#lib/console/TellMe.svelte';
 	import PrintSheets from '#lib/console/PrintSheets.svelte';
 	import { scoreKernels } from '#lib/console/score.ts';
 	import TimetableGrid, { type Preview } from '#lib/console/TimetableGrid.svelte';
@@ -23,9 +24,12 @@
 		encodeSlots,
 		grid,
 		placeAll,
+		timetableXlsx,
 		withPins,
 		type View
 	} from '#lib/console/timetable.ts';
+	import { saveFile } from '#lib/files/save.ts';
+	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
 	import { check } from '#lib/school/checks.ts';
 	import { timetableScorer } from '#lib/tt.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
@@ -236,7 +240,7 @@
 		} catch (e) {
 			error =
 				e instanceof ApiFailure && e.status === 409
-					? `${e.message}. Презаредете страницата, за да видите промените; вашите не са запазени.`
+					? `${failureText(e)} Презаредете страницата, за да видите промените; вашите не са запазени.`
 					: failureText(e);
 		} finally {
 			busy = false;
@@ -319,13 +323,6 @@
 		if (dirty) event.preventDefault();
 	}
 
-	function download(name: string, type: string, text: string) {
-		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob([text], { type }));
-		a.download = name;
-		a.click();
-		URL.revokeObjectURL(a.href);
-	}
 	/** What the next print puts on paper: one page per class or teacher. */
 	let sheets = $state<View[]>([]);
 	async function print(which: 'shown' | 'class' | 'teacher') {
@@ -341,13 +338,16 @@
 		window.print();
 	}
 
-	const fileName = $derived(`razpisanie-${jobId.slice(0, 8)}`);
+	const fileName = $derived(`Разписание ${school?.name ?? ''}`.trim());
 	function saveCsv() {
-		if (school) download(`${fileName}.csv`, 'text/csv', csv(school, placed));
+		if (school) saveFile(`${fileName}.csv`, 'text/csv', csv(placed));
+	}
+	function saveExcel() {
+		if (school) saveFile(`${fileName}.xlsx`, XLSX_TYPE, timetableXlsx(school, placed));
 	}
 	function saveJson() {
 		if (school && slots && cost)
-			download(
+			saveFile(
 				`${fileName}.json`,
 				'application/json',
 				JSON.stringify({ school, slots, cost }, null, 1)
@@ -372,6 +372,9 @@
 				job={job.id}
 				which="Разписание може да търси всеки компютър или телефон с отворена страница на Рояк."
 			/>
+			{#if job.status === 'queued' || job.status === 'running'}
+				<TellMe job={job.id} name={`Разписание · ${school.name}`} />
+			{/if}
 			<p class="muted" data-testid="timetable-progress">
 				Търсене {job.units_done} от {job.units_total}: устройствата на мрежата търсят разписания
 				едновременно; най-доброто се показва, щом всички свършат.
@@ -420,14 +423,15 @@
 				</ul>
 			{/if}
 			<div class="actions">
-				<button class="secondary sm" onclick={saveCsv} data-testid="save-csv">Изтегли CSV</button>
-				<button class="secondary sm" onclick={saveJson}>Изтегли JSON</button>
+				<button class="sm" onclick={saveExcel} data-testid="save-excel">Изтегли за Excel</button>
 				<button class="secondary sm" onclick={() => print('class')} data-testid="print-classes">
 					Печат: всички паралелки
 				</button>
 				<button class="secondary sm" onclick={() => print('teacher')} data-testid="print-teachers">
 					Печат: всички учители
 				</button>
+				<button class="secondary sm" onclick={saveCsv} data-testid="save-csv">CSV</button>
+				<button class="secondary sm" onclick={saveJson}>JSON</button>
 				{#if admin && !editing}
 					<button class="sm" onclick={startEditing} data-testid="edit-timetable">Редактирай</button>
 				{/if}

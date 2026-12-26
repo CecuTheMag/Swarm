@@ -8,8 +8,8 @@
 	import StartFrame from '#lib/console/StartFrame.svelte';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
 	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
-	import { cut, decodeFile, SAMPLE_RATE } from '#lib/speech.ts';
-	import { asrCatalogText } from '#lib/templates.ts';
+	import { cut, decodeFile, decodeUlaw, SAMPLE_RATE } from '#lib/speech.ts';
+	import { asrCatalogText, asrCheckUrl } from '#lib/templates.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
 
@@ -37,6 +37,23 @@
 			}
 		} catch {
 			problem = 'Браузърът не може да отвори този файл. Опитайте с MP3, M4A, WAV или MP4.';
+		} finally {
+			step = null;
+		}
+	}
+
+	// One read sentence, the same the devices check their hearing with (spec 0036).
+	async function example() {
+		problem = null;
+		step = 'Примерът се отваря…';
+		try {
+			const res = await fetch(asrCheckUrl);
+			if (!res.ok) throw new Error();
+			samples = decodeUlaw(new Uint8Array(await res.arrayBuffer()));
+			name = 'Примерен запис';
+			language = 'bg';
+		} catch {
+			problem = 'Примерът не се отвори. Проверете интернета и опитайте пак.';
 		} finally {
 			step = null;
 		}
@@ -140,11 +157,26 @@
 				<button type="button" class="secondary" disabled={step !== null} onclick={record}>
 					<Icon name="mic" size={16} /> Запиши сега
 				</button>
+				<button
+					type="button"
+					class="secondary"
+					disabled={step !== null}
+					onclick={example}
+					data-testid="example"
+				>
+					Опитай с пример
+				</button>
 			{/if}
 		</div>
 		{#if samples}
 			<p data-testid="recording-length">
 				<strong>{name}</strong> · {clock((samples.length / SAMPLE_RATE) * 1000)}
+			</p>
+		{/if}
+		{#if name === 'Примерен запис' && samples}
+			<p class="muted small">
+				Едно прочетено изречение от набора
+				<a href="https://huggingface.co/datasets/google/fleurs" rel="external">FLEURS</a> (CC BY 4.0).
 			</p>
 		{/if}
 		{#if step}<p class="notice" role="status">{step}</p>{/if}
