@@ -224,7 +224,7 @@ Status: revised 10 December 2026 with the lab's own numbers and a measurement ha
 (`scripts/split-spike/`). Still a measurement plan, not a design: nothing is built into
 the agent, and no number below is a result.
 
-**Why revisit.** The jury (НОИТ, December 2026) asked for a large model, not only small
+**Why revisit.** The jury (НЕТИТ, December 2026) asked for a large model, not only small
 ones. The "not" above was about phones on Wi-Fi in a browser. A school lab is wired PCs on
 one switch, with the native agent (spec 0022) giving each PC its RAM, so the question is
 open again for that case only. Browsers and phones keep the phase 1 design.

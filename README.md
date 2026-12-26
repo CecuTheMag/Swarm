@@ -7,7 +7,7 @@
 
 **[Опитай на живо](https://swarmrelay.duckdns.org)**  ·  [Ръководство](https://swarmrelay.duckdns.org/guide)  ·  [REST API](https://swarmrelay.duckdns.org/docs/api)  ·  [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf)
 
-**🥈 Второ място на НОИТ „Джон Атанасов“ 2026, направление „Разпределени приложения“**  ·  [English](README.en.md)
+**🥈 Второ място на НЕТИТ „Джон Атанасов“ 2026, направление „Разпределени приложения“**  ·  [English](README.en.md)
 
 [![CI](https://github.com/CecuTheMag/Swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/CecuTheMag/Swarm/actions/workflows/ci.yml)
 [![Security audit](https://github.com/CecuTheMag/Swarm/actions/workflows/audit.yml/badge.svg)](https://github.com/CecuTheMag/Swarm/actions/workflows/audit.yml)

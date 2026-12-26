@@ -12,7 +12,7 @@ the end.
 A browser tab is the right way to join in one minute, from a phone, with nothing to
 install. It is the wrong way to _stay_: a school that uses Рояк more than twice wants a
 program that starts with the computer, runs quietly in the background, survives the tab
-being closed, and can use all of the machine. The jury's advice (НОИТ, December 2026)
+being closed, and can use all of the machine. The jury's advice (НЕТИТ, December 2026)
 was a native application for Windows, macOS and Linux. The same agent also unlocks three
 things the browser cannot do:
 

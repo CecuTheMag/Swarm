@@ -23,7 +23,7 @@ one, on its processor (WebAssembly). The coordinator checks every result, becaus
 can join and try to cheat.
 
 Second place at the National Autumn Tournament in Information Technologies "John Atanasov"
-2026 (НОИТ), category "Distributed applications".
+2026 (НЕТИТ), category "Distributed applications".
 
 ## Why it is different
 
