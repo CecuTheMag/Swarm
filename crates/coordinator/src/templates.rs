@@ -133,6 +133,11 @@ pub fn get(id: &str) -> Option<&'static Registered> {
     REGISTRY.iter().find(|r| r.template.id() == id)
 }
 
+/// The id of every kind of job.
+pub fn ids() -> Vec<&'static str> {
+    REGISTRY.iter().map(|r| r.template.id()).collect()
+}
+
 /// Hashes of the kernels shipped with the site today.
 pub fn current_hashes() -> Vec<String> {
     REGISTRY.iter().filter_map(|r| r.sha256.clone()).collect()

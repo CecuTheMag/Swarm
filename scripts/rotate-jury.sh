@@ -45,3 +45,4 @@ done
 
 OUT_DIR="$OUT_DIR" bash "$(dirname "$0")/build-documentation.sh"
 echo "New logins in $FILE; give the jury the new documentation if they have the old one."
+echo "Run 'just live-secret' too: the daily check of the site signs in with these."

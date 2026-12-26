@@ -54,3 +54,4 @@ uuid = "1.29.0"
 worker-core = { path = "../worker-core" }
 sim-worker = { path = "../sim-worker", features = ["sandbox"] }
 base64 = "0.22.1"
+live-check = { path = "../live-check" }

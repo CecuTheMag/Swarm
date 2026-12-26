@@ -1,0 +1,27 @@
+[package]
+name = "live-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+base64 = "0.22.1"
+clap = { version = "4.6.7", features = ["derive", "env"] }
+futures-util = "0.3.34"
+kernels = { version = "0.1.0", path = "../kernels" }
+programs = { version = "0.1.0", path = "../programs", features = ["fixtures"] }
+protocol = { version = "0.1.0", path = "../protocol" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "cookies"] }
+serde = "1.0.229"
+serde_json = "1.0.157"
+sha2 = "0.11.1"
+hex = "0.4.3"
+sim-worker = { version = "0.1.0", path = "../sim-worker", features = ["sandbox"] }
+timetable = { version = "0.1.0", path = "../timetable" }
+tokio = { version = "1.54.1", features = ["full"] }
+uuid = { version = "1.29.0", features = ["v4"] }

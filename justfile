@@ -131,6 +131,16 @@ materials:
 test-accounts:
     bash scripts/test-accounts.sh
 
+# Uses the public site from outside the way people do: pages, every role, a small job of
+# every kind (spec 0041). The same check runs daily in CI.
+live-check *args:
+    bash scripts/live-check.sh {{args}}
+
+# Gives the daily check in CI the test accounts, from the file of `just test-accounts`.
+# Run it again after `just rotate-jury`.
+live-secret:
+    bash scripts/jury-accounts.sh | gh secret set JURY_ACCOUNTS
+
 # New passwords for the jury's test accounts on the server, the jury's documentation
 # rebuilt with them (scripts/rotate-jury.sh). Nothing goes into the repository.
 rotate-jury:

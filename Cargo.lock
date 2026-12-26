@@ -926,6 +926,7 @@ dependencies = [
  "hex",
  "jiff",
  "kernels",
+ "live-check",
  "png",
  "programs",
  "protocol",
@@ -2829,6 +2830,28 @@ name = "litrs"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
+
+[[package]]
+name = "live-check"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "clap",
+ "futures-util",
+ "hex",
+ "kernels",
+ "programs",
+ "protocol",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sim-worker",
+ "timetable",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "lock_api"

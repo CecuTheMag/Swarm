@@ -80,6 +80,9 @@ pub struct Options {
     pub heal: Option<Arc<worker_core::heal::HealDesk>>,
 }
 
+#[cfg(feature = "sandbox")]
+pub use sandbox::Python;
+
 /// What a simulated device answers for a write unit.
 #[derive(Clone)]
 pub struct Writer(pub Arc<dyn Fn(&code::UnitParams) -> code::UnitOutput + Send + Sync>);

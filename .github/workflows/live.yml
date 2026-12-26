@@ -1,21 +1,78 @@
 name: Live site
 
 # The public site has to answer from a week before a competition round until a month
-# after it. Every night (and by hand) this checks it the way the jury uses it; a failed
-# run notifies the repository's owner.
+# after it. Every day (and by hand) this uses it from outside the way people do (spec
+# 0041). When something fails, an issue is opened in this repository, or the open one is
+# added to, so its owner is told; the next good run closes it.
 on:
   schedule:
-    - cron: "17 5 * * *"
+    # The server is on from 06:00 to 21:00 UTC, and GitHub starts these hours late.
+    - cron: "17 7 * * *"
   workflow_dispatch:
+
+concurrency: live
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SWARM_URL: https://swarmrelay.duckdns.org
+      GH_TOKEN: ${{ github.token }}
+      TITLE: The live site does not work as it should
     steps:
       - uses: actions/checkout@v5
-      - name: Pages, API and test accounts
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/python-wasi
+          key: python-wasi-3.15.2-wasi_sdk-33
+      - name: CPython for WASI
+        run: test -f ~/python-wasi/python.wasm || sh scripts/fetch-python-wasi.sh ~/python-wasi
+      - name: Build the check
+        run: cargo build -q --release -p live-check
+      - name: Test accounts
         env:
-          SWARM_URL: https://swarmrelay.duckdns.org
-          # One "email password" pair per line (Settings → Secrets → Actions).
+          # One "email password" pair per line: `just live-secret` sets it.
           JURY_ACCOUNTS: ${{ secrets.JURY_ACCOUNTS }}
-        run: bash scripts/live-check.sh
+        run: |
+          if [ -z "$JURY_ACCOUNTS" ]; then
+            echo "::warning title=Sign-ins and jobs are not checked::The JURY_ACCOUNTS secret is not set. Run 'just live-secret' on the machine with the test accounts."
+          fi
+      - name: Pages, roles and a job of every kind
+        id: live
+        env:
+          JURY_ACCOUNTS: ${{ secrets.JURY_ACCOUNTS }}
+        run: |
+          # Each password on its own is kept out of the log too.
+          while read -r _ password; do
+            [ -z "$password" ] || echo "::add-mask::$password"
+          done <<<"$JURY_ACCOUNTS"
+          SWARM_PYTHON_WASI="$HOME/python-wasi" bash scripts/live-check.sh --markdown report.md
+      - name: Summary
+        if: always()
+        run: cat report.md >>"$GITHUB_STEP_SUMMARY" || true
+      - name: Tell the owner
+        if: failure() && steps.live.outcome == 'failure'
+        run: |
+          [ -f report.md ] || echo "The check itself stopped: see the run." >report.md
+          printf '\n[The run](%s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >>report.md
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file report.md
+          else
+            gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file report.md
+          fi
+      - name: It works again
+        if: success()
+        run: |
+          gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq ".[] | select(.title == \"$TITLE\") | .number" | while read -r n; do
+            gh issue close "$n" --comment "Works again: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          done
