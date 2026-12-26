@@ -74,7 +74,8 @@ test('the home page names the timetable and speech first, and leads to the guide
 	await expect(page.locator('main')).not.toContainText('скоро');
 	await page.getByRole('link', { name: 'Как се добавя кабинет' }).click();
 	await expect(page).toHaveURL('/guide#app');
-	await expect(page.locator('#app')).toBeInViewport();
+	// WebKit on a two-core runner drew a frame every two seconds here (run 52014031283).
+	await expect(page.locator('#app')).toBeInViewport({ timeout: 30_000 });
 });
 
 test('the guide adds a lab with the app, and keeps the command line folded away', async ({

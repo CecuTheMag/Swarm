@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 import { searchForWorkspaceRoot, type Plugin } from 'vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { e2ePorts } from './e2e-ports.ts';
+
+const ports = e2ePorts();
 
 /** Where cargo writes the CPU-fallback kernels that `#lib/templates.ts` imports. */
 const KERNELS_WASM_DIR = '../target/wasm32-unknown-unknown/release';
@@ -73,15 +76,15 @@ export default defineConfig(({ command }) => ({
 			// checks that changes come from this site (Origin = Host, spec 0010).
 			// By address, not by name: each request would look `localhost` up, and macOS now and
 			// then answers one of two simultaneous lookups only after 5 seconds.
-			'/api': { target: 'http://127.0.0.1:7700', changeOrigin: false },
-			'/ws': { target: 'ws://127.0.0.1:7700', ws: true }
+			'/api': { target: `http://127.0.0.1:${ports.api}`, changeOrigin: false },
+			'/ws': { target: `ws://127.0.0.1:${ports.api}`, ws: true }
 		}
 	},
 	// The model runtime (spec 0017) loads only with the first language-model unit; bundled
 	// up front, so the dev server does not reload the page mid-unit to optimise it then.
 	optimizeDeps: { include: ['@huggingface/transformers'] },
 	preview: {
-		port: 7702,
+		port: ports.site,
 		strictPort: true
 	},
 	test: {

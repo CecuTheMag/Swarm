@@ -1,19 +1,24 @@
 import { defineConfig } from '@playwright/test';
+import { e2ePorts } from './e2e-ports.ts';
 
 // The browser tests drive the real system: coordinator + built site + WebGPU.
-// They use their own database so dev data never interferes.
+// They use their own database so dev data never interferes. Two runs at once
+// (`just e2e-halves`) each have their own coordinator, site and database (e2e-ports.ts).
+const { slot, api, site } = e2ePorts();
 const DATABASE_URL =
-	process.env.E2E_DATABASE_URL ?? 'postgres://swarm:swarm@127.0.0.1:7732/swarm_e2e';
+	process.env.E2E_DATABASE_URL ??
+	`postgres://swarm:swarm@127.0.0.1:7732/swarm_e2e${slot ? `_${slot}` : ''}`;
 
 export default defineConfig({
 	testDir: 'e2e',
 	testMatch: '**/*.e2e.ts',
+	outputDir: slot ? `test-results-${slot}` : 'test-results',
 	timeout: 60_000,
 	// One coordinator serves every test, and the worker test counts connected workers.
 	workers: 1,
 	// A failure on CI keeps its trace (CI uploads test-results).
 	use: {
-		baseURL: 'http://localhost:7702',
+		baseURL: `http://localhost:${site}`,
 		trace: 'retain-on-failure',
 		// The console's full view (spec 0043): the tests use every section. What a new
 		// person sees is e2e/start.e2e.ts.
@@ -21,7 +26,7 @@ export default defineConfig({
 			cookies: [],
 			origins: [
 				{
-					origin: 'http://localhost:7702',
+					origin: `http://localhost:${site}`,
 					localStorage: [{ name: 'swarm.console.full', value: '1' }]
 				}
 			]
@@ -51,11 +56,11 @@ export default defineConfig({
 			// costs nothing after the first run and a fresh checkout needs no extra step.
 			command: 'python3 scripts/models.py --test && cargo run -p coordinator',
 			cwd: '..',
-			url: 'http://127.0.0.1:7700/healthz',
+			url: `http://127.0.0.1:${api}/healthz`,
 			// One browser worker per test: it cannot verify itself (spec 0004).
 			env: {
 				DATABASE_URL,
-				COORDINATOR_ADDR: '127.0.0.1:7700',
+				COORDINATOR_ADDR: `127.0.0.1:${api}`,
 				RUST_LOG: 'warn',
 				SWARM_REDUNDANCY: '1',
 				// As on the public server; the same password as e2e/submit.ts.
@@ -69,8 +74,9 @@ export default defineConfig({
 			timeout: 300_000
 		},
 		{
-			command: 'pnpm build && pnpm preview',
-			url: 'http://localhost:7702',
+			// Runs beside each other serve the same finished build, which Vite's lock forbids.
+			command: process.env.E2E_BUILT ? 'pnpm preview --bypass-lock' : 'pnpm build && pnpm preview',
+			url: `http://localhost:${site}`,
 			reuseExistingServer: false,
 			timeout: 120_000
 		}

@@ -166,8 +166,15 @@ jobs:
       - run: python3 -W error::ResourceWarning -m unittest discover -s scripts/split-spike -v
         working-directory: .
 
+  # Two halves at once, each on its own machine: one after the other took 27 minutes.
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { half: chromium-firefox, projects: "--project webgpu --project firefox" }
+          - { half: cpu-webkit, projects: "--project cpu --project webkit" }
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18-alpine
@@ -231,13 +238,13 @@ jobs:
           key: test-models-${{ hashFiles('templates/ai/catalog.json') }}
       - run: python3 scripts/models.py --test
       - run: df -h /
-      - run: pnpm exec playwright test
+      - run: pnpm exec playwright test ${{ matrix.projects }}
         working-directory: web
         env:
           CI: "true"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.half }}
           path: web/test-results
           retention-days: 7

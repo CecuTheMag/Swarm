@@ -254,6 +254,19 @@ run-program module *args:
 e2e:
     cd web && pnpm exec playwright test --project webgpu --project cpu --project firefox
 
+# All four browsers in about half the time: two runs at once, each with its own coordinator,
+# site and database. For a computer with 8 cores or more.
+[macos]
+e2e-halves:
+    docker exec swarm-postgres-1 createdb -U swarm swarm_e2e_1 2>/dev/null || true
+    cargo build -p coordinator
+    cd web && pnpm build
+    cd web && export E2E_BUILT=1 && \
+      { E2E_SLOT=1 pnpm exec playwright test --project cpu --project webkit > test-results-1.log 2>&1 & } && \
+      other=$! && status=0 && \
+      { pnpm exec playwright test --project webgpu --project firefox || status=1; } && \
+      { wait $other || status=1; } && cat test-results-1.log && rm test-results-1.log && exit $status
+
 # The browser tests in WebKit (Safari's engine). macOS runs WebKit natively; on Linux it
 # needs Ubuntu's libraries, so the tests connect to Playwright's container.
 [macos]
