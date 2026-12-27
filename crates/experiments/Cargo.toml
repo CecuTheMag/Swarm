@@ -1,0 +1,23 @@
+[package]
+name = "experiments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Ready experiments for a class, one program for Swarm: a row of settings in, its results out (spec 0063)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Not `workspace = true`: a program's exports need `#[unsafe(no_mangle)]` (crates/kernels-wasm).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+swarm-program = { path = "../../sdk/rust" }
+
+[dev-dependencies]
+serde_json = "1.0.157"

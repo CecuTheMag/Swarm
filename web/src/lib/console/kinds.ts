@@ -1,6 +1,9 @@
 // Each job kind's name and icon in the console, in one place.
 import type { JobSummary } from '#lib/protocol/JobSummary.ts';
 
+/** The name of the ready experiments' program in a network (spec 0063). */
+export const PROGRAM_NAME = 'Swarm experiments';
+
 const names: Record<string, string> = {
 	pt: 'Изображение',
 	nn: 'Невронна мрежа',
@@ -35,10 +38,15 @@ const icons = {
 export function kindName(job: Pick<JobSummary, 'template' | 'params'>): string {
 	if (job.template === 'program') {
 		const name = (job.params as { name?: unknown } | null)?.name;
+		if (name === PROGRAM_NAME) return 'Опит с много настройки';
 		if (typeof name === 'string' && name) return name;
 	}
 	return names[job.template] ?? job.template;
 }
+
+/** A run of the ready experiments (spec 0063), which are one program. */
+export const isExperiment = (job: Pick<JobSummary, 'template' | 'params'>) =>
+	job.template === 'program' && (job.params as { name?: unknown } | null)?.name === PROGRAM_NAME;
 
 /** The icon of the job's kind. */
 export function kindIcon(template: string) {

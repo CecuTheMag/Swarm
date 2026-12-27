@@ -26,7 +26,7 @@
 		button: string;
 		disabled?: boolean;
 		/** The page of the job that shows its result. */
-		result: 'timetable' | 'transcript' | 'answers';
+		result: 'timetable' | 'transcript' | 'answers' | 'experiment';
 		make: () => Promise<{ template: string; params: unknown; quorum?: number }>;
 		children: Snippet;
 	} = $props();
@@ -49,7 +49,9 @@
 					? resolve('/app/n/[id]/jobs/[job]/timetable', at)
 					: result === 'transcript'
 						? resolve('/app/n/[id]/jobs/[job]/transcript', at)
-						: resolve('/app/n/[id]/jobs/[job]/answers', at)
+						: result === 'experiment'
+							? resolve('/app/n/[id]/jobs/[job]/experiment', at)
+							: resolve('/app/n/[id]/jobs/[job]/answers', at)
 			);
 		} catch (e) {
 			error = failureText(e);

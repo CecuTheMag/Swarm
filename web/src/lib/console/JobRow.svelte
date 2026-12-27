@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { jobError } from '#lib/console/job-error.ts';
-	import { kindIcon, kindName } from '#lib/console/kinds.ts';
+	import { isExperiment, kindIcon, kindName } from '#lib/console/kinds.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { downloadOutputs } from '#lib/console/programs.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
@@ -195,6 +195,13 @@
 				data-testid="pictures-link"
 			>
 				Галерия
+			</a>
+		{:else if isExperiment(job)}
+			<a
+				href={resolve('/app/n/[id]/jobs/[job]/experiment', { id, job: job.id })}
+				data-testid="experiment-link"
+			>
+				Резултати
 			</a>
 		{:else if job.template === 'program'}
 			{#if job.status === 'done'}

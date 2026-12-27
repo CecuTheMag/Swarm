@@ -66,6 +66,13 @@
 			show: flags.on('ai_jobs')
 		},
 		{
+			href: resolve('/app/n/[id]/start/experiment', { id }),
+			icon: 'atom' as const,
+			title: 'Направи опит',
+			text: 'Епидемия, махало, магнит и още, с много настройки',
+			show: !view.public
+		},
+		{
 			href: '#add',
 			icon: 'phone' as const,
 			title: 'Добави компютри',

@@ -12,10 +12,12 @@ const ports = e2ePorts();
 /** `SITE_LANG=en` builds (or serves in development) the site in English (spec 0049). */
 const inEnglish = process.env.SITE_LANG === 'en';
 
-/** Where cargo writes the CPU-fallback kernels that `#lib/templates.ts` imports. */
+/** Where cargo writes the CPU-fallback kernels that `#lib/templates.ts` imports, and the
+ * ready experiments of `#lib/experiments/module.ts`. */
 const KERNELS_WASM_DIR = '../target/wasm32-unknown-unknown/release';
 
-/** Builds crates/kernels-wasm before anything imports it, so the site never ships a stale module. */
+/** Builds crates/kernels-wasm and crates/experiments before anything imports them, so the
+ * site never ships stale modules. */
 function kernelsWasm(): Plugin {
 	let built = false;
 	return {
@@ -24,7 +26,10 @@ function kernelsWasm(): Plugin {
 			if (built) return;
 			execFileSync(
 				'cargo',
-				['build', '-p', 'kernels-wasm', '--target', 'wasm32-unknown-unknown', '--release'],
+				[
+					...['build', '-p', 'kernels-wasm', '-p', 'experiments'],
+					...['--target', 'wasm32-unknown-unknown', '--release']
+				],
 				{ cwd: '..', stdio: 'inherit' }
 			);
 			built = true;

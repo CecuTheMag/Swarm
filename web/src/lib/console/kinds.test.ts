@@ -9,6 +9,9 @@ describe('job kinds', () => {
 			'Прости числа'
 		);
 		expect(kindName({ template: 'program', params: {} })).toBe('Програма');
+		expect(kindName({ template: 'program', params: { name: 'Swarm experiments' } })).toBe(
+			'Опит с много настройки'
+		);
 		expect(kindName({ template: 'something-new', params: {} })).toBe('something-new');
 	});
 

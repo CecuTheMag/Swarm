@@ -27,7 +27,7 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo clippy -p kernels-wasm --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy -p kernels-wasm -p experiments --target wasm32-unknown-unknown -- -D warnings
       # A software Vulkan driver (lavapipe), so the native agent's GPU kernels run and
       # are compared with the reference kernels here too (spec 0022).
       - name: Software Vulkan for the agent's GPU tests
@@ -64,6 +64,11 @@ jobs:
           for module in examples/programs/target/wasm32-unknown-unknown/release/*.wasm; do
             cargo run -q -p programs --features cli -- check "$module"
           done
+      # The ready experiments the site carries (spec 0063) are a program like any other.
+      - name: The ready experiments pass the upload checks
+        run: |
+          cargo build -p experiments --target wasm32-unknown-unknown --release
+          cargo run -q -p programs --features cli -- check target/wasm32-unknown-unknown/release/experiments.wasm
 
   # The native agent on the other systems it installs on (spec 0022): its tests, then a
   # real install as a service of the runner's user, its status page, and an uninstall
@@ -133,7 +138,7 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v5
-      # The Vite build compiles the CPU-fallback kernels (crates/kernels-wasm).
+      # The Vite build compiles the CPU-fallback kernels and the experiments (crates/kernels-wasm, crates/experiments).
       - uses: dtolnay/rust-toolchain@1.95
         with:
           targets: wasm32-unknown-unknown

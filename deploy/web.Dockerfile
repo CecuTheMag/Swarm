@@ -1,6 +1,6 @@
 # The SvelteKit site (adapter-node). Build context: repository root.
 #   docker build -f deploy/web.Dockerfile .
-# The build compiles crates/kernels-wasm (the CPU fallback), so it needs Rust and Node.
+# The build compiles crates/kernels-wasm (the CPU fallback) and crates/experiments, so it needs Rust and Node.
 
 FROM rust:1.95-slim AS build
 COPY --from=node:24-slim /usr/local/ /usr/local/

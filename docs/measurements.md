@@ -1431,3 +1431,20 @@ pairs: at most 0.039.
 A picture takes 2.2 s on King, 10.2 s on the MacBook and 41 s on the ThinkPad; with the
 fixed choices 12 s on the MacBook and 68 s on the ThinkPad (browser tests ran on the
 MacBook meanwhile).
+
+## The ready experiments against what is known (spec 0063)
+
+27 December 2026. The module the site carries, in Node on the MacBook, each result against the
+exact answer.
+
+| Experiment | Against | Runs | Largest difference |
+|---|---|---|---|
+| Pendulum's period, let go from 5° to 175° | the elliptic integral | 35 | 0.0002 % |
+| Magnet's magnetisation, temperature 1 to 2.1 | Onsager's solution for an endless magnet | 12 | 0.003 |
+| The same at 2.2, just under the change at 2.27 | the same | 1 | 0.011 (the square of 40 is not endless) |
+| Epidemic's final size, 100 000 people, 1.5 to 5 infected by each | its equation | 4 | 0.14 points of % |
+| Diffusion of balls of 100 to 2 000 nm, 100 000 balls | Stokes and Einstein | 4 | 0.2 % |
+| Saving without a swing, 10 to 40 years | the sum of the series | 3 | 0.00005 % |
+
+The longest run the limits allow takes 3.1 s there (a magnet of 200 × 200, 5 000 rounds); a row of
+the tables the page begins with, under 0.2 s.

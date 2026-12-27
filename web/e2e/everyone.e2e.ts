@@ -43,6 +43,7 @@ const WITH_DATA = [
 	...[
 		'',
 		'/timetable',
+		'/experiment',
 		'/answers',
 		'/transcript',
 		'/pictures',
@@ -152,6 +153,10 @@ test('the page of every kind of job can be used by everyone', async ({ page }) =
 	await page.getByTestId('start').click();
 	await page.waitForURL(/\/jobs\/[0-9a-f-]+\/timetable$/);
 	const timetable = new URL(page.url()).pathname.split('/').at(-2)!;
+	await page.goto(`${url}/start/experiment`);
+	await page.getByTestId('start').click();
+	await page.waitForURL(/\/jobs\/[0-9a-f-]+\/experiment$/);
+	const experiment = new URL(page.url()).pathname.split('/').at(-2)!;
 
 	const sound = await page.evaluate(async (path) => {
 		const res = await fetch(path, {
@@ -175,6 +180,7 @@ test('the page of every kind of job can be used by everyone', async ({ page }) =
 			seed: 1
 		}),
 		'/timetable': timetable,
+		'/experiment': experiment,
 		'/answers': await job('ai', {
 			model: 'hf-internal-testing/tiny-random-LlamaForCausalLM',
 			prompts: ['One', 'Two'],
