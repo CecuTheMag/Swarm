@@ -18,10 +18,17 @@ test('how long parts are kept is the owner’s choice, off at first', async ({ p
 	await page.reload();
 	await expect(card.getByTestId('keep-all')).toHaveAttribute('aria-pressed', 'true');
 
-	// Two taps to turn it on, one to turn it off.
+	// Two taps to turn it on, one to turn it off. A double click only asks, turning to
+	// something else takes the question back, and there is no hurry to answer it.
+	const save = card.getByTestId('save-keep');
 	await card.getByTestId('keep-30').click();
-	await card.getByTestId('save-keep').click();
-	await expect(card.getByTestId('save-keep')).toContainText('завинаги');
+	await save.dblclick();
+	await expect(save).toContainText('завинаги');
+	await card.getByRole('heading').first().click();
+	await expect(save).toContainText('30 дни');
+	await save.click();
+	await page.waitForTimeout(5000);
+	await expect(save).toContainText('завинаги');
 	await card.getByTestId('save-keep').click();
 	await expect(card.getByTestId('save-keep')).toHaveCount(0);
 	await page.reload();

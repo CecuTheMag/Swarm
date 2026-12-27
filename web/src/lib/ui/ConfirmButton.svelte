@@ -15,25 +15,40 @@
 		size?: 'sm' | 'md';
 	} = $props();
 	let asking = $state(false);
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let button = $state<HTMLButtonElement>();
 
-	async function click() {
+	async function click(event: MouseEvent) {
 		if (!asking) {
 			asking = true;
-			clearTimeout(timer);
-			timer = setTimeout(() => (asking = false), 4000);
 			return;
 		}
+		// The second half of a double click is a habit, not an answer.
+		if (event.detail > 1) return;
 		asking = false;
 		await onconfirm();
 	}
+
+	// The question waits as long as the person needs; it goes when they turn to something
+	// else. Safari does not focus a button that is clicked, so losing focus is not enough.
+	function elsewhere(event: PointerEvent) {
+		if (!button?.contains(event.target as Node)) asking = false;
+	}
 </script>
 
+<svelte:window
+	onpointerdown={elsewhere}
+	onkeydown={(event) => {
+		if (event.key === 'Escape') asking = false;
+	}}
+/>
+
 <button
+	bind:this={button}
 	type="button"
 	class={asking ? 'danger' : 'secondary'}
 	class:sm={size === 'sm'}
 	onclick={click}
+	onblur={() => (asking = false)}
 	data-testid={testid}
 	aria-live="polite"
 >

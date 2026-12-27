@@ -41,20 +41,13 @@ export async function createNetwork(page: Page, name: string, who = ADMIN) {
 
 /**
  * Deletes the network at `networkUrl` from its rules page, as its owner does: a tap that
- * asks, a tap that confirms. The question lasts 4 s; a browser starved on a two-core
- * runner has delivered the second tap after that (Firefox, 4.2 s late), so a tap that
- * came too late is made again.
+ * asks, a tap that confirms.
  */
 export async function deleteNetwork(page: Page, networkUrl: string) {
 	await page.goto(`${networkUrl}/rules`);
 	const button = page.getByTestId('delete-network');
-	await expect(async () => {
-		if (/\/app$/.test(page.url())) return;
-		if (!(await button.textContent({ timeout: 5_000 }))?.includes('окончателно')) {
-			await button.click({ timeout: 5_000 });
-		}
-		await expect(button).toHaveText('Изтрий окончателно', { timeout: 3_000 });
-		await button.click({ timeout: 5_000 });
-		await page.waitForURL(/\/app$/, { timeout: 15_000 });
-	}).toPass({ timeout: 90_000 });
+	await button.click();
+	await expect(button).toHaveText('Изтрий окончателно');
+	await button.click();
+	await page.waitForURL(/\/app$/, { timeout: 30_000 });
 }
