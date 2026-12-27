@@ -43,16 +43,26 @@ class Account {
 		localStorage.setItem(CHOSEN, id);
 	}
 
-	async signIn(server: string, email: string, password: string) {
+	/** Set when the password was right and a code from the phone is needed too. */
+	needsCode = $state(false);
+
+	async signIn(server: string, email: string, password: string, code?: string) {
 		this.error = null;
 		try {
-			this.session = await api.signIn(server, email, password);
+			this.session = await api.signIn(server, email, password, code);
+			this.needsCode = false;
 			await this.loadNetworks();
 			return true;
 		} catch (e) {
 			const r = reason(e);
+			if (r.startsWith('428')) {
+				this.needsCode = true;
+				return false;
+			}
 			this.error = r.startsWith('400')
-				? 'Грешен имейл или парола.'
+				? code
+					? 'Кодът не е верен или вече е използван. Изчакайте следващия.'
+					: 'Грешен имейл или парола.'
 				: r.startsWith('429')
 					? 'Твърде много опити. Опитайте отново след малко.'
 					: `Не стигаме до сървъра: ${r}`;

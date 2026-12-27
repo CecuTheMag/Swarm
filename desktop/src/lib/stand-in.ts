@@ -190,6 +190,7 @@ export async function standIn<T>(cmd: string, a: Record<string, unknown>): Promi
 			return (signedIn ? { server: 'https://swarmrelay.duckdns.org', me } : null) as T;
 		case 'sign_in':
 			if (a.password !== 'parola1234') throw '400: wrong email or password';
+			if (String(a.email).startsWith('admin') && !a.code) throw '428: a code is needed';
 			signedIn = true;
 			return { server: 'https://swarmrelay.duckdns.org', me } as T;
 		case 'sign_out':

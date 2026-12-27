@@ -117,14 +117,20 @@ fn signed(req: reqwest::RequestBuilder, s: &Saved) -> reqwest::RequestBuilder {
         .header("origin", &s.server)
 }
 
-/// Signs in to `server`, keeping the session in the credential store.
+/// Signs in to `server` (with a code when the account has the second step on, spec 0052;
+/// the server answers 428 when it is missing), keeping the session in the credential store.
 #[tauri::command]
-pub async fn sign_in(server: String, email: String, password: String) -> Result<Session, String> {
+pub async fn sign_in(
+    server: String,
+    email: String,
+    password: String,
+    code: Option<String>,
+) -> Result<Session, String> {
     let server = server_origin(&server)?;
     let res = client(Duration::from_secs(20))
         .post(format!("{server}/api/auth/login"))
         .header("origin", &server)
-        .json(&serde_json::json!({ "email": email, "password": password }))
+        .json(&serde_json::json!({ "email": email, "password": password, "code": code }))
         .send()
         .await
         .map_err(|e| e.to_string())?;

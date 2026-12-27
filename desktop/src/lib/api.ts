@@ -74,8 +74,8 @@ export const api = {
 	openPage: (url: string) => call<void>('open_page', { url }),
 
 	// The account (spec 0031): the site's sessions, kept by the app's Rust side.
-	signIn: (server: string, email: string, password: string) =>
-		call<Session>('sign_in', { server, email, password }),
+	signIn: (server: string, email: string, password: string, code?: string) =>
+		call<Session>('sign_in', { server, email, password, code: code ?? null }),
 	session: () => call<Session | null>('session'),
 	signOut: () => call<void>('sign_out'),
 	get: <T>(path: string) => call<T>('api', { method: 'GET', path }),

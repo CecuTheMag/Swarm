@@ -9,6 +9,7 @@
 
 	let email = $state('');
 	let password = $state('');
+	let code = $state('');
 	let server = $state(PUBLIC_SERVER);
 	let advanced = $state(false);
 	let busy = $state(false);
@@ -16,8 +17,9 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
-		const ok = await account.signIn(server, email, password);
+		const ok = await account.signIn(server, email, password, account.needsCode ? code : undefined);
 		busy = false;
+		code = '';
 		if (ok) password = '';
 	}
 
@@ -56,6 +58,12 @@
 			Парола
 			<input type="password" bind:value={password} autocomplete="current-password" required />
 		</label>
+		{#if account.needsCode}
+			<label>
+				Код от приложението на телефона ви или код за възстановяване
+				<input type="text" bind:value={code} autocomplete="one-time-code" spellcheck="false" required />
+			</label>
+		{/if}
 		{#if advanced}
 			<label>
 				Сървър
