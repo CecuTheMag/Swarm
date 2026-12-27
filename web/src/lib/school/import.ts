@@ -37,7 +37,8 @@ export const DEFAULT_PERIODS = 7;
 
 export type Imported = { school: TtSchool } | { errors: string[] };
 
-const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('bg');
+/** A name as it is compared: whatever its case and spaces. */
+export const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('bg');
 
 /** Most hours of a subject a day, if the plan does not say: spread over the week. */
 export const defaultMaxPerDay = (perWeek: number, days: number) =>
@@ -213,7 +214,7 @@ export const exportPlan = (school: TtSchool): string =>
 	// The mark tells Excel that the file is UTF-8; without it Cyrillic is garbled.
 	'\ufeff' + writeCsv(planRows(school).map((r) => r.map(String)));
 
-const planRows = (school: TtSchool): Sheet['rows'] => [
+export const planRows = (school: TtSchool): Sheet['rows'] => [
 	PLAN_HEADERS,
 	...school.lessons.map((l) => [
 		school.classes[l.class].name,
@@ -226,7 +227,7 @@ const planRows = (school: TtSchool): Sheet['rows'] => [
 	])
 ];
 
-const PLAN_SHEET = 'Учебен план';
+export const PLAN_SHEET = 'Учебен план';
 
 /** The plan as an Excel workbook, which `importFile` reads back. */
 export const planXlsx = (school: TtSchool) =>
@@ -254,13 +255,31 @@ export function decodeText(bytes: Uint8Array): string {
 	}
 }
 
-async function importXlsx(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<Imported> {
+/**
+ * The rows of a spreadsheet someone picked: of an Excel workbook, the first sheet that
+ * `fits` or else the first with anything in it; or why the file cannot be read.
+ */
+export async function readTable(
+	bytes: Uint8Array<ArrayBuffer>,
+	fits: (head: CsvRow | undefined) => boolean
+): Promise<{ rows: CsvRow[] } | { errors: string[] }> {
+	if (bytes.length > MAX_FILE)
+		return { errors: ['Файлът е над 5 MB. Трябва да е много по-малък.'] };
+	// Told by content, not by name: every ZIP begins with PK, the old .xls with D0 CF.
+	if (bytes[0] === 0xd0 && bytes[1] === 0xcf) {
+		return {
+			errors: [
+				'Това е стар файл на Excel (.xls) или файл с парола. Запазете го като .xlsx без парола.'
+			]
+		};
+	}
 	try {
+		if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { rows: parseCsv(decodeText(bytes)) };
 		const sheets = await readXlsx(bytes);
-		const sheet = sheets.find((s) => isPlan(s.rows[0])) ?? sheets.find((s) => s.rows.length > 0);
-		return importRows(sheet?.rows ?? [], name, DEFAULT_DAYS, DEFAULT_PERIODS);
+		const sheet = sheets.find((s) => fits(s.rows[0])) ?? sheets.find((s) => s.rows.length > 0);
+		return { rows: sheet?.rows ?? [] };
 	} catch (e) {
-		if (!(e instanceof BadZip)) throw e;
+		if (!(e instanceof BadZip)) return { errors: [(e as Error).message] };
 		return {
 			errors: [
 				'Файлът не се отваря. Отворете го в Excel, запазете го наново като .xlsx и опитайте пак.'
@@ -278,19 +297,8 @@ export async function importFile(
 	bytes: Uint8Array<ArrayBuffer>
 ): Promise<Imported> {
 	const name = fileName.replace(/\.[^.]+$/, '').trim() || 'Училище';
-	if (bytes.length > MAX_FILE)
-		return { errors: ['Файлът е над 5 MB. Планът на едно училище е много по-малък.'] };
-	// Told by content, not by name: every ZIP begins with PK, the old .xls with D0 CF.
-	if (bytes[0] === 0x50 && bytes[1] === 0x4b) return importXlsx(bytes, name);
-	if (bytes[0] === 0xd0 && bytes[1] === 0xcf) {
-		return {
-			errors: [
-				'Това е стар файл на Excel (.xls) или файл с парола. Запазете го като .xlsx без парола.'
-			]
-		};
-	}
-	const text = decodeText(bytes);
-	if (/\.json$/i.test(fileName) || text.trimStart().startsWith('{')) {
+	const text = bytes.length > MAX_FILE ? '' : decodeText(bytes);
+	if (text.trimStart().startsWith('{') || (text !== '' && /\.json$/i.test(fileName))) {
 		try {
 			const school = JSON.parse(text) as TtSchool;
 			if (typeof school !== 'object' || school === null || !Array.isArray(school.lessons)) {
@@ -301,5 +309,6 @@ export async function importFile(
 			return { errors: ['Файлът не е валиден JSON.'] };
 		}
 	}
-	return importPlan(text, name);
+	const table = await readTable(bytes, isPlan);
+	return 'errors' in table ? table : importRows(table.rows, name, DEFAULT_DAYS, DEFAULT_PERIODS);
 }

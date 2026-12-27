@@ -31,6 +31,7 @@
 	import { saveFile } from '#lib/files/save.ts';
 	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
 	import { check } from '#lib/school/checks.ts';
+	import Compare from '#lib/school/Compare.svelte';
 	import { timetableScorer } from '#lib/tt.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -167,16 +168,21 @@
 	});
 	const pickedHour = $derived(selected === null ? null : (placed[selected] ?? null));
 
+	async function scorer() {
+		score ??= timetableScorer(
+			await scoreKernels(),
+			new TextEncoder().encode(JSON.stringify(school))
+		);
+		return score;
+	}
+
 	async function startEditing() {
 		error = null;
-		if (!score && school) {
-			try {
-				const k = await scoreKernels();
-				score = timetableScorer(k, new TextEncoder().encode(JSON.stringify(school)));
-			} catch (e) {
-				error = `Оценката на живо не се зареди: ${failureText(e)}`;
-				return;
-			}
+		try {
+			await scorer();
+		} catch (e) {
+			error = `Оценката на живо не се зареди: ${failureText(e)}`;
+			return;
 		}
 		editing = true;
 	}
@@ -560,6 +566,9 @@
 				Печат на {view.kind === 'class' ? 'паралелката' : 'учителя'}
 			</button>
 		</section>
+		{#if cost}
+			{#key job.id}<Compare {school} ours={cost} {scorer} />{/key}
+		{/if}
 		{#if sheets.length > 0}<PrintSheets {school} {placed} {sheets} />{/if}
 
 		<section class="card">

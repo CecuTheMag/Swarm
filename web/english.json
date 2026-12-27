@@ -645,7 +645,6 @@
 		"Пн1": "Mo1",
 		"Файлът не се отваря. Отворете го в Excel, запазете го наново като .xlsx и опитайте пак.": "The file does not open. Open it in Excel, save it again as .xlsx and retry.",
 		"Училище": "School",
-		"Файлът е над 5 MB. Планът на едно училище е много по-малък.": "The file is over 5 MB. One school's plan is much smaller.",
 		"Това е стар файл на Excel (.xls) или файл с парола. Запазете го като .xlsx без парола.": "This is an old Excel file (.xls) or one with a password. Save it as .xlsx without a password.",
 		"Файлът не описва училище.": "The file does not describe a school.",
 		"Файлът не е валиден JSON.": "The file is not valid JSON.",
@@ -656,7 +655,8 @@
 		"пт fr": "пт fr",
 		"сб sa": "сб sa",
 		"нд su": "нд su",
-		"„{0}“": "“{0}”"
+		"„{0}“": "“{0}”",
+		"Файлът е над 5 MB. Трябва да е много по-малък.": "The file is over 5 MB. It should be much smaller."
 	},
 	"lib/privacy.ts": {
 		"Отбележете, че хората в записа са съгласни. Без това не го изпращаме.": "Tick that the people in the recording agree. Without that we do not send it.",
@@ -2153,7 +2153,8 @@
 		"Компютри": "Computers",
 		"QR кодът и връзката за включване, устройствата на линия и бутон „Цял екран“ за проектора.": "The QR code and the join link, the devices online, and a “Full screen” button for the projector.",
 		"Цял компютърен кабинет с Windows": "A whole computer room with Windows",
-		"За кабинет има отделен инсталатор: пуска се веднъж на компютър от администратор, не пита нищо и работи, без някой да е влязъл в Windows. В „Начало“ на вашата мрежа отворете „Цял кабинет с Windows“. Там са файлът, командата за много компютри наведнъж, лист за администратора и списък, който показва кой компютър вече работи и кой има нужда от вас.": "For a computer room there is a separate installer: an administrator runs it once on each computer, it asks nothing, and it works with nobody signed in to Windows. Under “Home” in your network open “A whole room with Windows”. There you will find the file, the command for many computers at once, a sheet for the administrator, and a list that shows which computers already work and which need you."
+		"За кабинет има отделен инсталатор: пуска се веднъж на компютър от администратор, не пита нищо и работи, без някой да е влязъл в Windows. В „Начало“ на вашата мрежа отворете „Цял кабинет с Windows“. Там са файлът, командата за много компютри наведнъж, лист за администратора и списък, който показва кой компютър вече работи и кой има нужда от вас.": "For a computer room there is a separate installer: an administrator runs it once on each computer, it asks nothing, and it works with nobody signed in to Windows. Under “Home” in your network open “A whole room with Windows”. There you will find the file, the command for many computers at once, a sheet for the administrator, and a list that shows which computers already work and which need you.",
+		"„Сравни с досегашното разписание“ показва дали новото е по-добро от това, по което работите: попълвате таблица със сегашното и виждате двете едно до друго.": "“Compare with your current timetable” shows whether the new one is better than the one you use: you fill a table with the current one and see the two side by side."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",
@@ -2572,5 +2573,56 @@
 		"(без думи)": "(no words)",
 		"поправено{0}": "corrected{0}",
 		" от {0}": " by {0}"
+	},
+	"lib/school/Compare.svelte": {
+		"Досегашно разписание {0}.xlsx": "Current timetable {0}.xlsx",
+		"Сравнение {0}.xlsx": "Comparison {0}.xlsx",
+		"Сравни с досегашното разписание": "Compare with your current timetable",
+		"По-добро ли е от това, по което работите сега? Изтеглете таблицата, попълнете в нея сегашното си разписание и я изберете тук. Двете се броят по едни и същи правила. Файлът остава на вашия компютър.": "Is it better than the one you use now? Download the table, fill in your current timetable and pick the file here. Both are counted by the same rules. The file stays on your computer.",
+		"Изтегли таблица за попълване": "Download a table to fill in",
+		"Избери попълнената таблица": "Pick the filled table",
+		"Разписанието във файла не съвпада с учебния план. Поправете това и опитайте пак:": "The timetable in the file does not match the curriculum. Fix this and try again:",
+		"…и още {0}.": "…and {0} more.",
+		"Колко пъти": "How many times",
+		"Досегашното": "Current",
+		"Новото": "New",
+		"Сравняват се само правилата, въведени тук. Ако досегашното разписание пази желание, което не сте въвели, таблицата не го знае.": "Only the rules entered here are compared. If your current timetable keeps a wish you have not entered, the table does not know it.",
+		"Изтегли сравнението за Excel": "Download the comparison for Excel"
+	},
+	"lib/school/compare.ts": {
+		"ден": "ден",
+		"час": "час",
+		"час №": "час №",
+		"паралелка": "паралелка",
+		"клас": "клас",
+		"предмет": "предмет",
+		"учител": "учител",
+		"преподавател": "преподавател",
+		"понеделник пн пон monday mo mon": "понеделник пн пон monday mo mon",
+		"вторник вт вто tuesday tu tue": "вторник вт вто tuesday tu tue",
+		"сряда ср сря wednesday we wed": "сряда ср сря wednesday we wed",
+		"четвъртък чт чет thursday th thu": "четвъртък чт чет thursday th thu",
+		"петък пт пет friday fr fri": "петък пт пет friday fr fri",
+		"събота сб съб saturday sa sat": "събота сб съб saturday sa sat",
+		"неделя нд нед sunday su sun": "неделя нд нед sunday su sun",
+		"Файлът е празен.": "The file is empty.",
+		"Ред {0}: първият ред трябва да има колони „Ден“ и „Час“.": "Line {0}: the first line must have the columns “Day” and “Period”.",
+		"Няма паралелка „{0}“ в учебния план.": "There is no class “{0}” in the curriculum.",
+		"Паралелка „{0}“ е в две колони.": "Class “{0}” is in two columns.",
+		"{0}: „{1}“ го няма в учебния план на {2}.": "{0}: “{1}” is not in the curriculum of {2}.",
+		"{0}: {1} има „{2}“ с повече от един учител. Допишете кой.": "{0}: {1} has “{2}” with more than one teacher. Add which one.",
+		"{0}: {1} {2} е с {3}, а в учебния план е с {4}.": "{0}: {1} {2} is with {3}, but in the curriculum it is with {4}.",
+		"Ред {0}: „{1}“ не е ден от седмицата на училището.": "Line {0}: “{1}” is not a day of the school's week.",
+		"Ред {0}: „{1}“ не е час от 1 до {2}.": "Line {0}: “{1}” is not a period from 1 to {2}.",
+		"Ред {0}: няма паралелка „{1}“ в учебния план.": "Line {0}: there is no class “{1}” in the curriculum.",
+		"Ред {0}": "Line {0}",
+		"{0} {1} ({2}): в плана са {3} часа седмично, а във файла {4}.": "{0} {1} ({2}): the curriculum has {3} lessons a week, but the file has {4}.",
+		"Разписание": "Timetable",
+		"Ден": "Day",
+		"Час": "Period",
+		"Сравнение": "Comparison",
+		"Досегашното": "Current",
+		"Новото": "New",
+		"обща оценка (по-малко е по-добре)": "overall score (lower is better)"
 	}
 }

@@ -1,7 +1,7 @@
 // School timetables (spec 0013) in the browser: a school's devices search for its
 // timetable, and the console shows the best one per class and per teacher.
 
-import { readXlsx } from '../src/lib/files/xlsx.ts';
+import { readXlsx, writeXlsx } from '../src/lib/files/xlsx.ts';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { check } from './a11y.ts';
@@ -89,6 +89,38 @@ test("a school's devices find its timetable and the console shows it", async ({
 	expect(sheets.map((x) => x.name)).toEqual(['Паралелки', 'Учители', 'Всички часове']);
 	expect(sheets[0].rows[0].fields).toHaveLength(2 + 5);
 	expect(sheets[2].rows).toHaveLength(1 + 5 * 31);
+
+	// The school's own timetable beside it (spec 0061): the table to fill in has its classes.
+	const compare = page.getByTestId('compare');
+	const form = page.waitForEvent('download');
+	await compare.getByTestId('compare-form').click();
+	const [blank] = await readXlsx(new Uint8Array(readFileSync(await (await form).path())));
+	expect(blank.rows[0].fields).toEqual(sheets[0].rows[0].fields);
+	// Nothing about the file leaves the page: only the scoring code may be fetched.
+	const sent: string[] = [];
+	page.on('request', (q) => {
+		if (q.method() !== 'GET') sent.push(q.url());
+	});
+	const filled = sheets[0].rows.map((x) => x.fields);
+	const pick = (rows: string[][]) =>
+		compare.getByTestId('compare-file').setInputFiles({
+			name: 'Досегашно.xlsx',
+			mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+			buffer: Buffer.from(writeXlsx([{ name: 'Разписание', rows }]))
+		});
+	// The found one given back as the school's own: the same score on both sides.
+	await pick(filled);
+	const score = compare.getByTestId('comparison-score').locator('td');
+	await expect(score).toHaveText([String(result.cost.soft), String(result.cost.soft)], {
+		timeout: 30_000
+	});
+	// Its first lesson lost: named, and nothing compared.
+	await pick(filled.map((x, i) => (i === 1 ? [x[0], x[1], '', ...x.slice(3)] : x)));
+	await expect(compare.getByTestId('compare-errors')).toContainText('в плана са');
+	await expect(compare.getByTestId('comparison')).toHaveCount(0);
+	expect(sent).toEqual([]);
+	await pick(filled);
+	await expect(score).toHaveCount(2);
 
 	// With its result too, the page can be used by everyone (spec 0048).
 	if (testInfo.project.name === 'cpu') expect(await check(page, page.url())).toEqual([]);

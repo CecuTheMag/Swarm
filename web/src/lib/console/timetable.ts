@@ -162,23 +162,27 @@ export function timetableXlsx(school: TtSchool, placed: Placed[]): Uint8Array<Ar
 	]);
 }
 
+/** Every rule, how it is said, and whether a valid timetable must keep it. */
+export const RULES: [keyof TtBreakdown, string, boolean][] = [
+	['clashes', 'застъпвания (учител, клас или стая на две места)', true],
+	['unavailable', 'часове, когато учителят или класът не може', true],
+	['pins_moved', 'закрепени часове не на мястото си', true],
+	['class_gaps', 'прозорци за учениците', false],
+	['late_starts', 'късно започващи дни', false],
+	['subject_excess', 'твърде много от един предмет в ден', false],
+	['teacher_excess', 'твърде дълги дни за учители', false],
+	['teacher_gaps', 'прозорци за учителите', false],
+	['class_overload', 'неравномерни дни', false]
+];
+
 /** The rules a timetable breaks, said plainly, with how often: only those broken. */
 export function brokenRules(b: TtBreakdown): { label: string; count: number; hard: boolean }[] {
-	const rules: [keyof TtBreakdown, string, boolean][] = [
-		['clashes', 'застъпвания (учител, клас или стая на две места)', true],
-		['unavailable', 'часове, когато учителят или класът не може', true],
-		['pins_moved', 'закрепени часове не на мястото си', true],
-		['class_gaps', 'прозорци за учениците', false],
-		['late_starts', 'късно започващи дни', false],
-		['subject_excess', 'твърде много от един предмет в ден', false],
-		['teacher_excess', 'твърде дълги дни за учители', false],
-		['teacher_gaps', 'прозорци за учителите', false],
-		['class_overload', 'неравномерни дни', false]
-	];
 	// Results from before pins existed have no count of them.
-	return rules
-		.filter(([key]) => (b[key] ?? 0) > 0)
-		.map(([key, label, hard]) => ({ label, count: b[key], hard }));
+	return RULES.filter(([key]) => (b[key] ?? 0) > 0).map(([key, label, hard]) => ({
+		label,
+		count: b[key],
+		hard
+	}));
 }
 
 const lessonText = (p: Placed) => `${p.class} ${p.subject}`;
