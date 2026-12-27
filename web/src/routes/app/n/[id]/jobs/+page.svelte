@@ -553,14 +553,16 @@
 					>
 						<Icon name="chip" size={16} /> Текст с ИИ
 					</button>
-					<button
-						type="button"
-						aria-pressed={template === 'img'}
-						onclick={() => (template = 'img')}
-						data-testid="kind-img"
-					>
-						<Icon name="image" size={16} /> Картини с ИИ
-					</button>
+					{#if flags.on('ai_images') && imgModels.length > 0}
+						<button
+							type="button"
+							aria-pressed={template === 'img'}
+							onclick={() => (template = 'img')}
+							data-testid="kind-img"
+						>
+							<Icon name="image" size={16} /> Картини с ИИ
+						</button>
+					{/if}
 					{#if !network.view?.public}
 						<button
 							type="button"
@@ -1040,59 +1042,52 @@
 					описание от различни видеокарти се различават в последните битове, затова се сравняват по
 					близост.
 				</p>
-				{#if imgModels.length === 0}
-					<p class="notice">
-						В каталога още няма модел за картини: модел влиза в него, след като допустимата разлика
-						между видеокартите е измерена.
-					</p>
-				{:else}
-					<div class="fields">
-						<label>
-							Модел
-							<select bind:value={imgModel} data-testid="img-model">
-								{#each imgModels as m (m.id)}
-									<option value={m.id}>{m.name}</option>
-								{/each}
-							</select>
-						</label>
-						<label>
-							Размер
-							<select bind:value={imgSide} data-testid="img-size">
-								<option value={0}>
-									както моделът ({imgChosen?.width}×{imgChosen?.height})
-								</option>
-								<option value={512}>512×512</option>
-								<option value={768}>768×768</option>
-								<option value={1024}>1024×1024</option>
-							</select>
-						</label>
-						<label>
-							Начално семе
-							<input type="number" min="0" bind:value={imgSeed} data-testid="img-seed" />
-						</label>
-						{#if !network.view?.public}
-							<label>
-								Проверка
-								<select bind:value={quorum} data-testid="img-quorum">
-									<option value={1}>1 картина (вярвам на устройствата)</option>
-									<option value={2}>2 близки картини</option>
-									<option value={3}>3 близки картини</option>
-								</select>
-							</label>
-						{/if}
-					</div>
-					<p class="muted small">Лиценз на модела: {imgChosen?.licence}.</p>
+				<div class="fields">
 					<label>
-						Описания на картините, по едно на ред
-						<textarea
-							rows="6"
-							bind:value={imgText}
-							required
-							maxlength="200000"
-							placeholder={imgExample}
-							data-testid="img-prompts"></textarea>
+						Модел
+						<select bind:value={imgModel} data-testid="img-model">
+							{#each imgModels as m (m.id)}
+								<option value={m.id}>{m.name}</option>
+							{/each}
+						</select>
 					</label>
-				{/if}
+					<label>
+						Размер
+						<select bind:value={imgSide} data-testid="img-size">
+							<option value={0}>
+								както моделът ({imgChosen?.width}×{imgChosen?.height})
+							</option>
+							<option value={512}>512×512</option>
+							<option value={768}>768×768</option>
+							<option value={1024}>1024×1024</option>
+						</select>
+					</label>
+					<label>
+						Начално семе
+						<input type="number" min="0" bind:value={imgSeed} data-testid="img-seed" />
+					</label>
+					{#if !network.view?.public}
+						<label>
+							Проверка
+							<select bind:value={quorum} data-testid="img-quorum">
+								<option value={1}>1 картина (вярвам на устройствата)</option>
+								<option value={2}>2 близки картини</option>
+								<option value={3}>3 близки картини</option>
+							</select>
+						</label>
+					{/if}
+				</div>
+				<p class="muted small">Лиценз на модела: {imgChosen?.licence}.</p>
+				<label>
+					Описания на картините, по едно на ред
+					<textarea
+						rows="6"
+						bind:value={imgText}
+						required
+						maxlength="200000"
+						placeholder={imgExample}
+						data-testid="img-prompts"></textarea>
+				</label>
 			{:else if template === 'asr'}
 				<p class="muted">
 					Записът на урок или разговор става текст. Браузърът го реже в паузите на части до 28

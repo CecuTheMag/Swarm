@@ -991,8 +991,12 @@ pub async fn start_job(
         || body.template == protocol::templates::code::ID
         || body.template == protocol::templates::img::ID
         || body.template == protocol::templates::asr::ID
+        || body.template == protocol::templates::chat::ID
     {
         crate::flags::require(&state.db, crate::flags::AI_JOBS, "language-model jobs").await?;
+    }
+    if body.template == protocol::templates::img::ID {
+        crate::flags::require(&state.db, crate::flags::AI_IMAGES, "pictures by a model").await?;
     }
     if body.public == Some(true) && access.network_id != PUBLIC_NETWORK {
         crate::flags::require(
@@ -1003,9 +1007,17 @@ pub async fn start_job(
         .await?;
     }
     if body.template == protocol::templates::chat::ID {
-        return Err(AppError::BadRequest(
-            "chat requests go through /v1/chat/completions with a private network's key".into(),
-        ));
+        // One request waits for its answer there; many texts are a job (spec 0067).
+        if !templates::chat::is_texts(&body.params) {
+            return Err(AppError::BadRequest(
+                "one chat request goes through /v1/chat/completions with a private network's key; a job has \"prompts\"".into(),
+            ));
+        }
+        if access.network_id == PUBLIC_NETWORK || body.public == Some(true) {
+            return Err(AppError::BadRequest(
+                "texts for the larger model stay in a private network".into(),
+            ));
+        }
     }
     let template = templates::get(&body.template)
         .ok_or_else(|| AppError::BadRequest(format!("unknown template {:?}", body.template)))?;

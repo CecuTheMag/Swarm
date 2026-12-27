@@ -79,7 +79,8 @@
 		"Друг човек промени тази част, докато пишехте. Вижте неговия текст по-долу; ако запазите пак, остава вашият.": "Someone else changed this part while you were writing. Look at their text below; if you save again, yours stays.",
 		"Тази задача не е препис.": "This job is not a transcript.",
 		"Тази част я няма в записа. Презаредете страницата.": "This part is not in the recording. Reload the page.",
-		"Напишете имената и термините само с думи и запетаи.": "Write the names and terms with words and commas only."
+		"Напишете имената и термините само с думи и запетаи.": "Write the names and terms with words and commas only.",
+		"Големият модел чете текстове само в собствена мрежа, не в публичната.": "The larger model reads texts only in a network of your own, not in the public one."
 	},
 	"lib/api.ts": {
 		"Няма връзка със сървъра. Проверете интернета и опитайте пак.": "No connection to the server. Check your internet and try again.",
@@ -406,7 +407,11 @@
 		"Поправи грешките": "Correct the mistakes",
 		"Поправи правописните и пунктуационните грешки в текста, без да променяш смисъла. Пиши само поправения текст.": "Correct the spelling and punctuation mistakes in the text without changing its meaning. Write only the corrected text.",
 		"Друго…": "Something else…",
-		"Училищната библиотека вече работи и в събота от 9 до 13 часа. Учениците могат да вземат до три книги за две седмици. За учебниците срокът е до края на годината, а изгубена книга се възстановява със същата или с подобна.\n\nНа 12 март осмите класове ще посетят Националния природонаучен музей. Тръгваме в 8:30 от главния вход. Носете вода, закуска и тетрадка. Връщаме се около 14 часа, а следобедните часове отпадат.": "The school library is now also open on Saturdays from 9 to 13. Students can borrow up to three books for two weeks. Textbooks are due by the end of the year, and a lost book is replaced with the same or a similar one.\n\nOn 12 March the eighth grades will visit the National Museum of Natural History. We leave at 8:30 from the main entrance. Bring water, a snack and a notebook. We return at about 14:00, and the afternoon lessons are cancelled."
+		"Училищната библиотека вече работи и в събота от 9 до 13 часа. Учениците могат да вземат до три книги за две седмици. За учебниците срокът е до края на годината, а изгубена книга се възстановява със същата или с подобна.\n\nНа 12 март осмите класове ще посетят Националния природонаучен музей. Тръгваме в 8:30 от главния вход. Носете вода, закуска и тетрадка. Връщаме се около 14 часа, а следобедните часове отпадат.": "The school library is now also open on Saturdays from 9 to 13. Students can borrow up to three books for two weeks. Textbooks are due by the end of the year, and a lost book is replaced with the same or a similar one.\n\nOn 12 March the eighth grades will visit the National Museum of Natural History. We leave at 8:30 from the main entrance. Bring water, a snack and a notebook. We return at about 14:00, and the afternoon lessons are cancelled.",
+		"Кажи го по-просто": "Say it more simply",
+		"Преразкажи текста на български с прости думи и кратки изречения, така че да го разбере дете на 12 години. Запази всички факти, числа и срокове. Пиши само новия текст.": "Retell the text in English in plain words and short sentences, so that a 12-year-old understands it. Keep every fact, number and deadline. Write only the new text.",
+		"Въпроси за тест": "Questions for a test",
+		"Състави на български три въпроса за проверка върху текста, на които може да се отговори само от него. Номерирай ги с 1., 2. и 3. Под всеки въпрос пиши на нов ред „Отговор:“ и верния отговор.": "Write three test questions in English about the text that can be answered from it alone. Number them 1., 2. and 3. Under each question, on a new line, write “Answer:” and the right answer."
 	},
 	"lib/console/timetable.ts": {
 		"Понеделник": "Monday",
@@ -1251,7 +1256,8 @@
 		"Да, изключи втората стъпка на {0}": "Yes, turn off the second step of {0}",
 		"Кой какво промени": "Who changed what",
 		"Покани, връзки за парола, включени функции и всичко друго, правено оттук.": "Invitations, password links, features switched on and everything else done from here.",
-		"Виж промените": "See the changes"
+		"Виж промените": "See the changes",
+		"Задачи „Картини с ИИ“: картини, рисувани от мрежата": "“Pictures with AI” jobs: pictures drawn by the network"
 	},
 	"routes/app/me/+page.svelte": {
 		"Името е запазено.": "The name is saved.",
@@ -1538,7 +1544,6 @@
 		"Какво е фотосинтеза?&#10;Назови три реки в България.": "What is photosynthesis?&#10;Name three rivers in Bulgaria.",
 		"Файл с въпроси (по един на ред или JSON Lines с поле \"prompt\")": "File with questions (one per line, or JSON Lines with a \"prompt\" field)",
 		"Модел рисува по една картина за всяко описание. Всеки компютър с модела рисува цели картини, по една наведнъж, и много компютри рисуват едновременно. Две картини на едно описание от различни видеокарти се различават в последните битове, затова се сравняват по близост.": "A model draws one picture for each description. Each computer with the model draws whole pictures, one at a time, and many computers draw at once. Two pictures of one description from different graphics cards differ in the last bits, so they are compared by closeness.",
-		"В каталога още няма модел за картини: модел влиза в него, след като допустимата разлика между видеокартите е измерена.": "There is no picture model in the catalogue yet: a model enters it after the allowed difference between graphics cards has been measured.",
 		"Размер": "Size",
 		"както моделът ({0}×{1})": "as the model ({0}×{1})",
 		"Начално семе": "Starting seed",
@@ -1704,7 +1709,9 @@
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
 		"Текстове с ИИ": "Texts with AI",
 		"Устройствата зареждат модела. Първото зареждане изтегля {0} MB; следващите четат копието на устройството.": "The devices are loading the model. The first load downloads {0} MB; later ones read the copy on the device.",
-		"чака отговор…": "waiting for an answer…"
+		"чака отговор…": "waiting for an answer…",
+		"Трябва компютър с приложението на Рояк и големия модел. Браузър и телефон не могат.": "It needs a computer with the Royak app and the larger model. A browser or a phone cannot do it.",
+		"Компютърът чете първия текст. Моделът вече е на него и нищо не се изтегля.": "The computer is reading the first text. The model is already on it and nothing is downloaded."
 	},
 	"routes/app/n/[id]/jobs/[job]/code/+page.svelte": {
 		"спряна": "stopped",
@@ -2251,7 +2258,16 @@
 		"{0} текста": "{0} texts",
 		", разделени на {0} части, защото моделът чете по малко наведнъж": ", split into {0} parts, because the model reads a little at a time",
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
-		"Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си измисля: прегледайте всеки отговор, преди да го използвате.": "The model that runs in the browser is small. In Bulgarian it is often wrong, leaves things out and sometimes makes things up: read every answer before you use it."
+		"Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си измисля: прегледайте всеки отговор, преди да го използвате.": "The model that runs in the browser is small. In Bulgarian it is often wrong, leaves things out and sometimes makes things up: read every answer before you use it.",
+		"Кой модел?": "Which model?",
+		"Големият": "The larger one",
+		"на компютър с приложението на Рояк; по-добър на български": "on a computer with the Royak app; writes better",
+		"Малкият": "The small one",
+		"в браузъра, без инсталиране; на български греши често": "in the browser, nothing to install; often makes mistakes",
+		"Това го може само големият модел, а той работи в собствена мрежа.": "Only the larger model can do this, and it works in a network of your own.",
+		"Това го може само големият модел: малкият преписва текста, вместо да го направи.": "Only the larger model can do this: the small one copies the text instead.",
+		"Трябва компютър с приложението на Рояк и големия модел. Браузър и телефон не могат.": "It needs a computer with the Royak app and the larger model. A browser or a phone cannot do it.",
+		"И големият модел греши, най-често в превода и в правописа: прегледайте всеки отговор, преди да го използвате.": "The larger model makes mistakes too, most often in translation and spelling: check every answer before you use it."
 	},
 	"routes/app/n/[id]/start/timetable/+page.svelte": {
 		"Направи разписание": "Make a timetable",
@@ -2970,7 +2986,7 @@
 		"Модул за шифъра на Цезар с латинските букви.\nencode(text, key): всяка буква се мести с key места напред в азбуката, след z идва a; главните остават главни, другите знаци не се променят.\ndecode(text, key): обратното на encode.\ncounts(text): речник от всяка срещната буква, като малка, към броя ѝ; другите знаци не се броят.\nguess(text): ключът от 0 до 25, с който е шифрован английски текст, като най-честата буква в шифрования текст отговаря на e.": "A module for Caesar's cipher with the Latin letters.\nencode(text, key): every letter moves key places forward in the alphabet, a comes after z; capitals stay capitals, other characters do not change.\ndecode(text, key): the opposite of encode.\ncounts(text): a dictionary from every letter found, in lower case, to how many times it occurs; other characters are not counted.\nguess(text): the key from 0 to 25 with which an English text was encoded, taking the most frequent letter of the encoded text to stand for e.",
 		"Календар": "A calendar",
 		"Високосни години, дни в месеца, ден от седмицата.": "Leap years, days in a month, the day of the week.",
-		"Модул за календара, без да се използва модулът datetime.\nis_leap(year): дали годината е високосна по григорианския календар.\ndays_in(year, month): броят дни на месеца от 1 до 12.\nweekday(year, month, day): денят от седмицата, 1 за понеделник до 7 за неделя.\nmonth_table(year, month): списък от седмици, всяка от 7 числа от понеделник до неделя; 0, където денят е от друг месец.": "A module for the calendar, without using the datetime module.\nis_leap(year): whether the year is a leap year of the Gregorian calendar.\ndays_in(year, month): the number of days of the month from 1 to 12.\nweekday(year, month, day): the day of the week, 1 for Monday to 7 for Sunday.\nmonth_table(year, month): a list of weeks, each of 7 numbers from Monday to Sunday; 0 where the day is of another month."
+		"Модул за календара, без да се използва модулът datetime.\nis_leap(year): дали годината е високосна по григорианския календар.\ndays_in(year, month): броят дни на месеца от 1 до 12.\nweekday(year, month, day): денят от седмицата, 1 за понеделник до 7 за неделя. По този календар 1 януари на година 1 е понеделник: бройте дните от него.\nmonth_table(year, month): списък от седмици, всяка от 7 числа от понеделник до неделя; 0, където денят е от друг месец.": "A module for the calendar, without using the datetime module.\nis_leap(year): whether the year is a leap year of the Gregorian calendar.\ndays_in(year, month): the number of days of the month from 1 to 12.\nweekday(year, month, day): the day of the week, 1 for Monday to 7 for Sunday. In this calendar 1 January of year 1 is a Monday: count the days from it.\nmonth_table(year, month): a list of weeks, each of 7 numbers from Monday to Sunday; 0 where the day is of another month."
 	},
 	"lib/console/team-report.ts": {
 		"Модул, написан от екип компютри": "A module written by a team of computers",

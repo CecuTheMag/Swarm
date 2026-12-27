@@ -10,6 +10,8 @@ export interface TextTask {
 	 * fit what the model may write (512 tokens). */
 	piece: number;
 	tokens: number;
+	/** Measured (spec 0067): the browser's model copies the text instead of doing this. */
+	largeOnly?: true;
 }
 
 export const TEXT_TASKS: TextTask[] = [
@@ -19,20 +21,39 @@ export const TEXT_TASKS: TextTask[] = [
 		system:
 			'Обобщи текста на български в две-три изречения. Пиши само обобщението, без факти, които не са в текста.',
 		piece: 3500,
-		tokens: 256
+		tokens: 256,
+		largeOnly: true
 	},
 	{
-		id: 'translate',
-		name: 'Преведи на български',
-		system: 'Преведи текста на български. Пиши само превода.',
-		piece: 800,
-		tokens: 512
+		id: 'simple',
+		name: 'Кажи го по-просто',
+		system:
+			'Преразкажи текста на български с прости думи и кратки изречения, така че да го разбере дете на 12 години. Запази всички факти, числа и срокове. Пиши само новия текст.',
+		piece: 1500,
+		tokens: 512,
+		largeOnly: true
+	},
+	{
+		id: 'questions',
+		name: 'Въпроси за тест',
+		system:
+			'Състави на български три въпроса за проверка върху текста, на които може да се отговори само от него. Номерирай ги с 1., 2. и 3. Под всеки въпрос пиши на нов ред „Отговор:“ и верния отговор.',
+		piece: 3500,
+		tokens: 512,
+		largeOnly: true
 	},
 	{
 		id: 'correct',
 		name: 'Поправи грешките',
 		system:
 			'Поправи правописните и пунктуационните грешки в текста, без да променяш смисъла. Пиши само поправения текст.',
+		piece: 800,
+		tokens: 512
+	},
+	{
+		id: 'translate',
+		name: 'Преведи на български',
+		system: 'Преведи текста на български. Пиши само превода.',
 		piece: 800,
 		tokens: 512
 	},

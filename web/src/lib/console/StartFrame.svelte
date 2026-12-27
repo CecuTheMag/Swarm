@@ -109,6 +109,8 @@
 	}
 	.card {
 		display: grid;
+		/* Never wider than the page, also when a phone is turned. */
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-5);
 		max-width: 720px;
 	}
@@ -135,6 +137,7 @@
 	}
 	form {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-4);
 	}
 	button[type='submit'] {

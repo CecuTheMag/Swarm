@@ -7,7 +7,7 @@ const SOURCE = new URL('../../../crates/coordinator/src/', import.meta.url);
 
 /** Only programs that call the API can cause these; no page of the site does. */
 const PROGRAMS_ONLY = [
-	'chat requests go through /v1/chat/completions',
+	'one chat request goes through /v1/chat/completions',
 	'test models run only where SWARM_TEST_MODELS=1',
 	'template or job is required',
 	'is not a day (YYYY-MM-DD)',

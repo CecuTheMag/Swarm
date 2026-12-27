@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { jobError } from '#lib/console/job-error.ts';
-	import { isExperiment, kindIcon, kindName } from '#lib/console/kinds.ts';
+	import { isExperiment, isTexts, kindIcon, kindName } from '#lib/console/kinds.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { downloadOutputs } from '#lib/console/programs.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
@@ -175,7 +175,7 @@
 						: 'проверява се'}
 				</span>
 			{/if}
-		{:else if job.template === 'ai'}
+		{:else if job.template === 'ai' || isTexts(job)}
 			<a
 				href={resolve('/app/n/[id]/jobs/[job]/answers', { id, job: job.id })}
 				data-testid="answers-link"

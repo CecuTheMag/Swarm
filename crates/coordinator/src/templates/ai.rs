@@ -30,6 +30,32 @@ fn check_text(what: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What every job of many texts must be, whichever model answers it.
+pub fn check_texts(p: &JobParams, max_new_tokens: u32) -> Result<(), String> {
+    if p.prompts.is_empty() || p.prompts.len() > MAX_PROMPTS {
+        return Err(format!("a job needs 1 to {MAX_PROMPTS} prompts"));
+    }
+    let mut total = 0;
+    for (i, prompt) in p.prompts.iter().enumerate() {
+        check_text(&format!("prompt {}", i + 1), prompt)?;
+        total += prompt.len();
+    }
+    if total > MAX_JOB_BYTES {
+        return Err(format!(
+            "the prompts are longer than {MAX_JOB_BYTES} bytes together"
+        ));
+    }
+    if let Some(system) = &p.system {
+        check_text("the system prompt", system)?;
+    }
+    if !(1..=max_new_tokens).contains(&p.max_new_tokens) {
+        return Err(format!(
+            "max_new_tokens must be between 1 and {max_new_tokens}"
+        ));
+    }
+    Ok(())
+}
+
 /// The catalog model a job names.
 pub fn job_model(params: &Value) -> Option<&'static Model> {
     params.get("model")?.as_str().and_then(model)
@@ -94,27 +120,7 @@ impl Template for Ai {
         if model(&p.model).is_none() {
             return Err(format!("unknown model {:?}", p.model));
         }
-        if p.prompts.is_empty() || p.prompts.len() > MAX_PROMPTS {
-            return Err(format!("a job needs 1 to {MAX_PROMPTS} prompts"));
-        }
-        let mut total = 0;
-        for (i, prompt) in p.prompts.iter().enumerate() {
-            check_text(&format!("prompt {}", i + 1), prompt)?;
-            total += prompt.len();
-        }
-        if total > MAX_JOB_BYTES {
-            return Err(format!(
-                "the prompts are longer than {MAX_JOB_BYTES} bytes together"
-            ));
-        }
-        if let Some(system) = &p.system {
-            check_text("the system prompt", system)?;
-        }
-        if !(1..=MAX_NEW_TOKENS).contains(&p.max_new_tokens) {
-            return Err(format!(
-                "max_new_tokens must be between 1 and {MAX_NEW_TOKENS}"
-            ));
-        }
+        check_texts(&p, MAX_NEW_TOKENS)?;
         Ok(p.prompts
             .into_iter()
             .map(|prompt| {

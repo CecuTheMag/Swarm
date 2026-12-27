@@ -1,6 +1,6 @@
 # 0066 — What a job took, and coding with one click
 
-Status: built; the ready goals on the real model: see `docs/measurements.md`
+Status: built; the ready goals are solved on the real model (`docs/measurements.md`)
 
 ## Problem
 

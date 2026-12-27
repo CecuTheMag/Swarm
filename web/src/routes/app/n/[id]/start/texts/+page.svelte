@@ -5,20 +5,46 @@
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import StartFrame from '#lib/console/StartFrame.svelte';
 	import { EXAMPLE_TEXTS, pieces, splitTexts, takeTexts, TEXT_TASKS } from '#lib/console/texts.ts';
+	import { page } from '$app/state';
+	import { api } from '#lib/api.ts';
+	import { useNetwork } from '#lib/console/networks.svelte.ts';
 	import { flags } from '#lib/flags.svelte.ts';
-	import { aiCatalogText } from '#lib/templates.ts';
+	import { aiCatalogText, codeCatalogText } from '#lib/templates.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
+	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
+	import type { Ready } from '#lib/protocol/Ready.ts';
 
-	// The model for Bulgarian (spec 0017): the catalog's largest.
+	const network = useNetwork();
+	const id = $derived(page.params.id!);
+	// The larger model runs on computers with the app (spec 0067), in a network of one's own.
+	const largeModel = (JSON.parse(codeCatalogText) as CodeCatalog).models[0].id;
+	let chosen = $state<'large' | 'small' | null>(null);
+	let largeIsThere = $state(false);
+	const large = $derived(!network.view?.public && (chosen ? chosen === 'large' : largeIsThere));
+	$effect(() => {
+		// Asked once: the choice does not jump under a person's hand.
+		void api<Ready>(
+			`/api/networks/${id}/ready?template=chat&model=${encodeURIComponent(largeModel)}`
+		).then(
+			(r) => (largeIsThere = r.able > 0),
+			() => {}
+		);
+	});
+
+	// The browser's model for Bulgarian (spec 0017): the catalog's largest.
 	const size = (m: AiCatalog['models'][number]) => m.files.reduce((n, f) => n + f.size, 0);
 	const model = (JSON.parse(aiCatalogText) as AiCatalog).models
 		.filter((m) => !m.test)
 		.sort((a, b) => size(b) - size(a))[0];
 
-	let taskId = $state(TEXT_TASKS[0].id);
-	const task = $derived(TEXT_TASKS.find((t) => t.id === taskId)!);
 	let own = $state('');
-	let pasted = $state(takeTexts().join('\n\n'));
+	const brought = takeTexts();
+	let pasted = $state(brought.join('\n\n'));
+	// A transcript comes to be summarised; else the first task the model there is can do.
+	let taskId = $state(brought.length ? TEXT_TASKS[0].id : null);
+	const task = $derived(
+		TEXT_TASKS.find((t) => (taskId ? t.id === taskId : large || !t.largeOnly))!
+	);
 	let files = $state<{ name: string; text: string }[]>([]);
 	let problem = $state<string | null>(null);
 
@@ -42,14 +68,14 @@
 	async function make() {
 		if (prompts.length === 0) throw new Error('Добавете поне един текст.');
 		return {
-			template: 'ai',
+			template: large ? 'chat' : 'ai',
 			params: {
-				model: model.id,
+				model: large ? largeModel : model.id,
 				prompts,
 				system: task.id === 'own' ? own.trim() : task.system,
 				max_new_tokens: task.tokens
 			},
-			...(single ? { quorum: 1 } : {})
+			...(single && !large ? { quorum: 1 } : {})
 		};
 	}
 	void flags.load();
@@ -61,7 +87,7 @@
 	icon="chip"
 	button="Обработи текстовете"
 	result="answers"
-	disabled={prompts.length === 0 || !flags.on('ai_jobs')}
+	disabled={prompts.length === 0 || !flags.on('ai_jobs') || (task.largeOnly && !large)}
 	{make}
 >
 	{#if !flags.on('ai_jobs')}
@@ -69,7 +95,7 @@
 	{/if}
 	<div class="segmented tasks" role="group" aria-label="Какво да се направи">
 		{#each TEXT_TASKS as t (t.id)}
-			<button type="button" aria-pressed={taskId === t.id} onclick={() => (taskId = t.id)}>
+			<button type="button" aria-pressed={task.id === t.id} onclick={() => (taskId = t.id)}>
 				{t.name}
 			</button>
 		{/each}
@@ -115,16 +141,63 @@
 				: ''}.
 		</p>
 	{/if}
-	<ReadyNote
-		bind:single
-		template="ai"
-		model={model.id}
-		parts={prompts.length}
-		which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
-	/>
+	{#if !network.view?.public}
+		<fieldset>
+			<legend>Кой модел?</legend>
+			<label class="choice">
+				<input
+					type="radio"
+					name="model"
+					checked={large}
+					onchange={() => (chosen = 'large')}
+					data-testid="model-large"
+				/>
+				<span>
+					<strong>Големият</strong>
+					<span class="muted">на компютър с приложението на Рояк; по-добър на български</span>
+				</span>
+			</label>
+			<label class="choice">
+				<input
+					type="radio"
+					name="model"
+					checked={!large}
+					onchange={() => (chosen = 'small')}
+					data-testid="model-small"
+				/>
+				<span>
+					<strong>Малкият</strong>
+					<span class="muted">в браузъра, без инсталиране; на български греши често</span>
+				</span>
+			</label>
+		</fieldset>
+	{/if}
+	{#if task.largeOnly && !large}
+		<p class="notice" data-testid="large-only">
+			{network.view?.public
+				? 'Това го може само големият модел, а той работи в собствена мрежа.'
+				: 'Това го може само големият модел: малкият преписва текста, вместо да го направи.'}
+		</p>
+	{:else if large}
+		<ReadyNote
+			template="chat"
+			model={largeModel}
+			parts={prompts.length}
+			which="Трябва компютър с приложението на Рояк и големия модел. Браузър и телефон не могат."
+		/>
+	{:else}
+		<ReadyNote
+			bind:single
+			template="ai"
+			model={model.id}
+			parts={prompts.length}
+			which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
+		/>
+	{/if}
 	<p class="muted small">
-		Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си
-		измисля: прегледайте всеки отговор, преди да го използвате.
+		{large
+			? 'И големият модел греши, най-често в превода и в правописа: прегледайте всеки отговор, преди да го използвате.'
+			: 'Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си измисля: прегледайте всеки отговор, преди да го използвате.'}
 	</p>
 </StartFrame>
 
@@ -138,6 +211,37 @@
 	.tasks button {
 		border-radius: 11px;
 		min-height: 44px;
+	}
+	fieldset {
+		display: grid;
+		gap: var(--s-2);
+		border: 0;
+		margin: 0;
+		padding: 0;
+		min-width: 0;
+	}
+	legend {
+		padding: 0;
+		margin-bottom: var(--s-2);
+		font-weight: 600;
+	}
+	.choice {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: var(--s-3);
+		align-items: center;
+		min-height: 44px;
+		padding: var(--s-3) var(--s-4);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
+		cursor: pointer;
+	}
+	.choice:has(:checked) {
+		border-color: var(--brand);
+		background: var(--brand-soft);
+	}
+	.choice .muted {
+		display: block;
 	}
 	.row {
 		display: flex;

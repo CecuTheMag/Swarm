@@ -554,6 +554,7 @@ pub async fn outputs(
                 .ok()
                 .map(|o| o.text)
         },
+        protocol::templates::chat::ID => |o| crate::templates::chat::answer_text(&o),
         _ => {
             return Err(AppError::BadRequest(
                 "only program, language-model and speech jobs have outputs to download".into(),

@@ -1,11 +1,15 @@
 //! Chat requests through Рояк (spec 0027): one unit per request, answered by a device of
 //! the network that holds the model. A model's text cannot be compared between devices,
-//! so the quorum is 1; the harness that asked judges the answer.
+//! so the quorum is 1; the harness that asked judges the answer. A job of many texts (spec
+//! 0067) is one such request per text.
 
 use super::Template;
-use protocol::templates::chat::{ID, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, VERSION};
+use protocol::templates::ai::JobParams as Texts;
+use protocol::templates::chat::{
+    ID, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_TOKENS, VERSION,
+};
 use protocol::templates::code::{Catalog, needs};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::LazyLock;
 
 pub struct Chat;
@@ -22,6 +26,42 @@ pub fn model_of(params: &Value) -> Option<&'static str> {
         .iter()
         .find(|m| m.id == id)
         .map(|m| m.id.as_str())
+}
+
+/// Whether these are the params of a job of many texts, not of one request.
+pub fn is_texts(params: &Value) -> bool {
+    params.get("prompts").is_some()
+}
+
+/// The words of an answer; none when the model refused the request.
+pub fn answer_text(output: &Value) -> Option<String> {
+    let text = output.pointer("/choices/0/message/content")?.as_str()?;
+    Some(text.trim().to_owned())
+}
+
+fn text_requests(params: &Value) -> Result<Vec<Value>, String> {
+    let texts: Texts =
+        serde_json::from_value(params.clone()).map_err(|e| format!("invalid params: {e}"))?;
+    super::ai::check_texts(&texts, MAX_TEXT_TOKENS)?;
+    Ok(texts
+        .prompts
+        .iter()
+        .map(|prompt| {
+            let mut messages = Vec::new();
+            if let Some(system) = &texts.system {
+                messages.push(json!({"role": "system", "content": system}));
+            }
+            messages.push(json!({"role": "user", "content": prompt}));
+            json!({
+                "model": texts.model,
+                "messages": messages,
+                // The likeliest words: these tasks want what is in the text, not ideas.
+                "temperature": 0,
+                "max_tokens": texts.max_new_tokens,
+                "chat_template_kwargs": {"enable_thinking": false},
+            })
+        })
+        .collect())
 }
 
 /// The catalog's model ids.
@@ -59,6 +99,9 @@ impl Template for Chat {
                     .get("model")
                     .map_or("(none)".into(), |m| m.to_string())
             ));
+        }
+        if is_texts(params) {
+            return text_requests(params);
         }
         let messages = params.get("messages").and_then(Value::as_array);
         if messages.is_none_or(|m| m.is_empty()) {
@@ -104,7 +147,12 @@ impl Template for Chat {
         a == b
     }
 
-    fn aggregate(&self, _job_params: &Value, outputs: &[Value]) -> Result<Value, String> {
+    fn aggregate(&self, job_params: &Value, outputs: &[Value]) -> Result<Value, String> {
+        if is_texts(job_params) {
+            // The answers stay with their parts, as a browser model's do.
+            let answers = outputs.iter().filter_map(answer_text).count();
+            return Ok(json!({ "answers": answers, "refused": outputs.len() - answers }));
+        }
         outputs
             .first()
             .cloned()
@@ -134,6 +182,36 @@ mod tests {
             Some(needs(models().next().unwrap()))
         );
         assert_eq!(Chat.fixed_quorum(), Some(1));
+    }
+
+    #[test]
+    fn many_texts_are_one_request_each() {
+        let mut job = json!({"model": models().next().unwrap(), "prompts": ["едно", "две"],
+                             "system": "Обобщи.", "max_new_tokens": 200});
+        let units = Chat.split(&job).unwrap();
+        assert_eq!(units.len(), 2);
+        assert_eq!(units[1]["messages"][0]["content"], "Обобщи.");
+        assert_eq!(units[1]["messages"][1]["content"], "две");
+        assert_eq!(units[1]["max_tokens"], 200);
+        let said = json!({"choices": [{"message": {"content": " добре \n"}}]});
+        let refused = json!({"error": {"message": "too long"}, "status": 400});
+        assert_eq!(answer_text(&said).as_deref(), Some("добре"));
+        assert_eq!(
+            Chat.aggregate(&job, &[said, refused]).unwrap(),
+            json!({"answers": 1, "refused": 1})
+        );
+        for (field, bad) in [
+            ("prompts", json!([])),
+            ("prompts", json!(["  "])),
+            ("prompts", json!(["ж".repeat(5000)])),
+            ("system", json!("")),
+            ("max_new_tokens", json!(MAX_TEXT_TOKENS + 1)),
+            ("model", json!("gpt-5")),
+        ] {
+            let good = std::mem::replace(&mut job[field], bad);
+            assert!(Chat.split(&job).is_err(), "{field}");
+            job[field] = good;
+        }
     }
 
     #[test]

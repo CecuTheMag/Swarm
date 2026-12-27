@@ -1407,8 +1407,53 @@ kind of mistakes it makes, not how often.
 | Correction of Bulgarian | 3 with common mistakes | none of the mistakes corrected |
 
 So in Bulgarian the model is good for trying the task, not for relying on it. The page says so,
-and the guide has no video of it. The larger model on computers with the app is measured on the
-same texts before the task is recommended.
+and the guide has no video of it. The larger model is measured in the next section.
+
+## The ready goals for a coding team on the real model (spec 0066), 27 December 2026
+
+Qwen4 35B (IQ2_XXS) wrote on one ThinkPad with integrated graphics, about 11 tokens a second; two
+agents on the MacBook ran the tests. Once each; a team with a graphics card would be quicker.
+
+| Goal | Tests passed | Parts | Time | Work of the writer | Repair of the joined module |
+|---|---|---|---|---|---|
+| Grades | 3 of 3 | 3 | 139 s | 155 s | none |
+| Cipher | 4 of 4 | 4 | 344 s | 389 s | none |
+| Calendar, as first worded | stopped after 11 minutes | 3 | – | – | – |
+| Calendar, as it is now | 4 of 4 | 3 | 576 s | 568 s | none |
+
+The first calendar failed on `weekday`: twice the model chose a reference day and got the shift
+from it wrong. The goal now says which day the count starts from (1 January of year 1 is a
+Monday), and one more round of writing was enough.
+
+## Texts in Bulgarian: the browser's model and the larger one (spec 0067), 27 December 2026
+
+18 texts written for this (`scripts/text-quality/set.json`), with the page's own instructions,
+each once. What must be in an answer was written down before any model saw the texts.
+`node scripts/text-quality/measure.mjs count` gives the numbers from the kept answers. Small:
+Apertus 1.5B (`q4`) in headless Chrome on the M1 Max, 84 s in all. Large: Qwen4 35B
+(IQ2_XXS) on the ThinkPad's integrated graphics, 185 s in all.
+
+| Task | Texts | Small | Large |
+|---|---|---|---|
+| Summary: facts kept | 4 | 15 of 16 | 16 of 16 |
+| Summary: runs of four words copied | | **86 %** | 31 % |
+| Summary: length of the text's | | 95 % | 93 % |
+| Simpler wording: facts kept, copied | 3 | 11 of 11, 59 % | 11 of 11, 14 % |
+| Three test questions with answers | 3 | none usable | 9 of 9 questions answered from the text |
+| Translation: facts kept | 4 | 14 of 20 | 19 of 20 |
+| Correction: mistakes left or added, of 16 | 4 | 8 | 5 |
+
+Read by us, not by a language teacher:
+
+- **Small:** a summary is the text again, two of three simpler wordings too, and there is no
+  question among the test questions. So the page no longer offers it these three tasks. It
+  corrects about half of the mistakes, and its translations are wrong in places („Гимназията“ for
+  the gym, „15:30“ for half past eight).
+- **Large:** summaries and simpler wordings are right, but the summaries of these short texts are
+  hardly shorter than the texts. In translation two of four have a wrong word that changes the
+  meaning („син асансьор“ for a blue jacket), and one comes with the model's own hesitation
+  before it. It left „Незнам“ and „влязахме“ uncorrected.
+- Four texts a task show what kind of mistakes a model makes, not how often.
 
 ## Images on three graphics cards (spec 0028)
 

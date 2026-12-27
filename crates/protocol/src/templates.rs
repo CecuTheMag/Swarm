@@ -987,6 +987,8 @@ pub mod chat {
     pub const MAX_RESPONSE_BYTES: usize = 2 << 20;
     /// How long the coordinator waits for the answer.
     pub const WAIT_SECONDS: u64 = 600;
+    /// The longest answer to one text of a job of many (spec 0067).
+    pub const MAX_TEXT_TOKENS: u32 = 1024;
 }
 
 pub mod img {

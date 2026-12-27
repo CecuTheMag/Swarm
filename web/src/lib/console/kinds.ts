@@ -41,8 +41,13 @@ export function kindName(job: Pick<JobSummary, 'template' | 'params'>): string {
 		if (name === PROGRAM_NAME) return 'Опит с много настройки';
 		if (typeof name === 'string' && name) return name;
 	}
+	if (isTexts(job)) return names.ai;
 	return names[job.template] ?? job.template;
 }
+
+/** Many texts for the larger model (spec 0067): shown as the browser model's answers are. */
+export const isTexts = (job: Pick<JobSummary, 'template' | 'params'>) =>
+	job.template === 'chat' && Array.isArray((job.params as { prompts?: unknown } | null)?.prompts);
 
 /** A run of the ready experiments (spec 0063), which are one program. */
 export const isExperiment = (job: Pick<JobSummary, 'template' | 'params'>) =>

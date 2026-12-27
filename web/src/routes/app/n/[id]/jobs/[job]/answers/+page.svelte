@@ -11,8 +11,9 @@
 	import TellMe from '#lib/console/TellMe.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
-	import { aiCatalogText } from '#lib/templates.ts';
+	import { aiCatalogText, codeCatalogText } from '#lib/templates.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
+	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
 	import type { AiJobParams } from '#lib/protocol/AiJobParams.ts';
 	import type { JobOutputs } from '#lib/protocol/JobOutputs.ts';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -53,7 +54,10 @@
 	const params = $derived(job?.params as AiJobParams | undefined);
 	const prompts = $derived(params?.prompts ?? []);
 	const model = $derived(
-		(JSON.parse(aiCatalogText) as AiCatalog).models.find((m) => m.id === params?.model)
+		[
+			...(JSON.parse(aiCatalogText) as AiCatalog).models,
+			...(JSON.parse(codeCatalogText) as CodeCatalog).models
+		].find((m) => m.id === params?.model)
 	);
 	const answered = $derived(answers.filter((a) => a !== null).length);
 	const running = $derived(job?.status === 'queued' || job?.status === 'running');
@@ -131,7 +135,9 @@
 		{#if running}
 			<ReadyNote
 				job={job.id}
-				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
+				which={job.template === 'chat'
+					? 'Трябва компютър с приложението на Рояк и големия модел. Браузър и телефон не могат.'
+					: 'Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.'}
 			/>
 			<TellMe job={job.id} name="Текстове с ИИ" />
 		{/if}
@@ -143,9 +149,13 @@
 	<section class="card" aria-live="polite">
 		{#if running && answered === 0}
 			<p class="muted">
-				Устройствата зареждат модела. Първото зареждане изтегля {model
-					? Math.round(model.files.reduce((s, f) => s + f.size, 0) / 1e6)
-					: '…'} MB; следващите четат копието на устройството.
+				{#if job.template === 'chat'}
+					Компютърът чете първия текст. Моделът вече е на него и нищо не се изтегля.
+				{:else}
+					Устройствата зареждат модела. Първото зареждане изтегля {model
+						? Math.round(model.files.reduce((s, f) => s + f.size, 0) / 1e6)
+						: '…'} MB; следващите четат копието на устройството.
+				{/if}
 			</p>
 		{/if}
 		<ol class="qa">

@@ -1,6 +1,6 @@
 # 0028 — Images made by the swarm
 
-Status: phase 1 built with simulated devices (19 December 2026); the tolerance measured on three graphics cards (26 December 2026): it does not hold as designed, so no real model is in the catalog yet
+Status: phase 1 built with simulated devices (19 December 2026); the tolerance measured on three graphics cards (26 December 2026): it does not hold as designed, so no real model is in the catalog yet, and the console shows the option only once one is (27 December). The switch `ai_images` hides it whatever the catalog holds
 
 ## Problem
 

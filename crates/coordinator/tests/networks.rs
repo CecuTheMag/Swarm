@@ -1154,7 +1154,7 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     let states: Value = anyone.get("/api/flags").await.json().await.unwrap();
     assert_eq!(
         states,
-        json!({ "access_requests": true, "ai_jobs": true, "chaos_panel": true, "public_programs": true })
+        json!({ "access_requests": true, "ai_images": true, "ai_jobs": true, "chaos_panel": true, "public_programs": true })
     );
 
     let admin = Browser::admin(&addr).await;
@@ -1183,7 +1183,7 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     );
 
     let flags: Vec<FeatureFlag> = admin.get("/api/admin/flags").await.json().await.unwrap();
-    assert_eq!(flags.len(), 4);
+    assert_eq!(flags.len(), 5);
     assert!(flags.iter().all(|f| f.enabled && !f.description.is_empty()));
 
     let res = admin.patch("/api/admin/flags/ai_jobs", off.clone()).await;
@@ -1201,6 +1201,11 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     assert_eq!(res.status(), StatusCode::CONFLICT);
     let error: Value = res.json().await.unwrap();
     assert!(error["error"].as_str().unwrap().contains("switched off"));
+    let texts = json!({ "template": "chat", "params": { "prompts": ["x"] } });
+    assert_eq!(
+        member.post(&jobs, texts).await.status(),
+        StatusCode::CONFLICT
+    );
 
     admin
         .patch("/api/admin/flags/public_programs", off.clone())
@@ -1239,6 +1244,20 @@ async fn feature_flags_switch_features_off_on_the_server(db: PgPool) {
     assert_eq!(
         member.post(&jobs, ai_job).await.status(),
         StatusCode::BAD_REQUEST
+    );
+
+    // Pictures have a switch of their own.
+    let picture = json!({ "template": "img", "params": {} });
+    assert_eq!(
+        member.post(&jobs, picture.clone()).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    admin
+        .patch("/api/admin/flags/ai_images", json!({ "enabled": false }))
+        .await;
+    assert_eq!(
+        member.post(&jobs, picture).await.status(),
+        StatusCode::CONFLICT
     );
 }
 
@@ -4139,5 +4158,63 @@ async fn a_network_keeps_an_owner_whatever_happens_at_once(db: PgPool) {
         .await
         .unwrap();
         assert!(owners >= 1, "round {round}");
+    }
+}
+
+/// Many texts for the larger model (spec 0067): each answered on its own, in order; only in
+/// a private network, and only where AI jobs are on.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn many_texts_go_to_the_larger_model_one_by_one(db: PgPool) {
+    use protocol::JobStatus;
+    use std::sync::Arc;
+
+    let addr = serve(db, config()).await;
+    let owner = Browser::admin(&addr).await;
+    let network = owner.create_network("Texts").await;
+    let model = coordinator::templates::chat::models().next().unwrap();
+    let jobs = format!("/api/networks/{}/jobs", network.id);
+    let texts = |prompts: Value| json!({"template": "chat", "params": {"model": model, "prompts": prompts, "system": "Say it back.", "max_new_tokens": 100}});
+
+    let job: JobSummary = owner
+        .post(&jobs, texts(json!(["one", "two", "three"])))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!((job.units_total, job.quorum), (3, 1));
+    let mut device = sim(&addr, Some(&network.join_code));
+    device.chat = Some(sim_worker::Chat(Arc::new(|request: &Value| {
+        assert_eq!(request["messages"][0]["content"], "Say it back.");
+        let text = request["messages"][1]["content"].as_str().unwrap();
+        Some(format!("{text}!"))
+    })));
+    device.writer = Some((
+        model.to_owned(),
+        sim_worker::Writer(Arc::new(|_| unreachable!("no code is asked for"))),
+    ));
+    sim_worker::run(device).await.unwrap();
+    let done = owner.job(network.id, job.id).await;
+    assert_eq!(done.status, JobStatus::Done);
+    assert_eq!(done.result.unwrap(), json!({"answers": 3, "refused": 0}));
+    let outputs: Value = owner
+        .get(&format!("{jobs}/{}/outputs", job.id))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(outputs["outputs"], json!(["one!", "two!", "three!"]));
+
+    let public = format!("/api/networks/{PUBLIC_NETWORK}/jobs");
+    let mut lent = texts(json!(["x"]));
+    lent["public"] = json!(true);
+    for (path, body) in [
+        (&jobs, texts(json!([]))),
+        (&public, texts(json!(["x"]))),
+        (&jobs, lent),
+    ] {
+        assert_eq!(
+            owner.post(path, body).await.status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }

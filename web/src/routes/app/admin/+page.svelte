@@ -60,6 +60,7 @@
 	let featureFlags = $state<FeatureFlag[]>([]);
 	/** What each switch is for; one the site does not know yet keeps the server's words. */
 	const FLAGS: Record<string, string> = {
+		ai_images: 'Задачи „Картини с ИИ“: картини, рисувани от мрежата',
 		ai_jobs: 'Задачи „Текст с ИИ“: езикови модели в браузъра',
 		chaos_panel: 'Тест на устойчивостта: изключване на устройства и добавяне на измамници',
 		public_programs: 'Одобрени програми на мрежите в общата мрежа',

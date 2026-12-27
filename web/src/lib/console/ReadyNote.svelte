@@ -112,7 +112,9 @@
 		<div>
 			{#if obstacle}
 				<p><strong>{obstacle.text}</strong></p>
-				{#if obstacle.way === 'which'}<p class="muted">{which}</p>{/if}
+				{#if obstacle.way === 'which' || ready.obstacle === 'none_connected'}
+					<p class="muted">{which}</p>
+				{/if}
 				{#if alone && admin && !network.view?.public}
 					{#if job}
 						<ConfirmButton

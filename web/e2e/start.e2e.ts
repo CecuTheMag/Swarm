@@ -88,11 +88,43 @@ test('texts: a task, the example, one button', async ({ page }) => {
 	await expect(page.getByTestId('start')).toBeDisabled();
 	await page.getByTestId('example').click();
 	await expect(page.getByTestId('count')).toHaveText('2 текста.');
+	// No computer has the larger model: the small one, and only what it can do (spec 0067).
+	await expect(page.getByTestId('model-small')).toBeChecked();
+	await page.getByRole('button', { name: 'Обобщи' }).click();
+	await expect(page.getByTestId('large-only')).toBeVisible();
+	await expect(page.getByTestId('start')).toBeDisabled();
 	await page.getByRole('button', { name: 'Преведи на български' }).click();
+	await expect(page.getByTestId('large-only')).toHaveCount(0);
 	await page.getByTestId('start').click();
 	await expect(page).toHaveURL(/\/answers$/);
 	await expect(page.getByText('Училищната библиотека')).toBeVisible();
 	await expect(page.getByTestId('ready')).toHaveAttribute('data-obstacle', 'none_connected');
+	await deleteNetwork(page, url);
+});
+
+test('texts: the larger model, where a computer has it', async ({ page }) => {
+	const { url } = await createNetwork(page, 'Голям модел');
+	// The answer of a network with such a computer; its work is tested in the coordinator.
+	await page.route(/\/ready\?template=chat/, async (route) => {
+		const answer = await (await route.fetch()).json();
+		await route.fulfill({ json: { ...answer, able: 1, connected: 1, obstacle: null } });
+	});
+	await page.goto(`${url}/start/texts`);
+	await expect(page.getByTestId('model-large')).toBeChecked();
+	await page.setViewportSize({ width: 320, height: 640 });
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await page.getByRole('button', { name: 'Въпроси за тест' }).click();
+	await page.getByTestId('example').click();
+	const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/jobs'));
+	await page.getByTestId('start').click();
+	const job = (await asked).postDataJSON();
+	expect(job.template).toBe('chat');
+	expect(job.params.prompts).toHaveLength(2);
+	await expect(page).toHaveURL(/\/answers$/);
+	await expect(page.getByText('Училищната библиотека')).toBeVisible();
+	await expect(page.getByTestId('ready')).toContainText('големия модел');
+	await page.goto(`${url}/jobs`);
+	await expect(page.getByTestId('answers-link')).toBeVisible();
 	await deleteNetwork(page, url);
 });
 
