@@ -105,6 +105,7 @@ const ADDRESSES: &[(&str, &str, Least)] = &[
         Viewer,
     ),
     ("get", "/api/networks/{id}/jobs/{job}/timetable", Viewer),
+    ("get", "/api/networks/{id}/jobs/{job}/transcript", Viewer),
     ("get", "/api/networks/{id}/members", Viewer),
     ("get", "/api/networks/{id}/programs", Viewer),
     ("get", "/api/networks/{id}/ready", Viewer),
@@ -125,6 +126,7 @@ const ADDRESSES: &[(&str, &str, Least)] = &[
         Admin,
     ),
     ("put", "/api/networks/{id}/jobs/{job}/timetable", Admin),
+    ("put", "/api/networks/{id}/jobs/{job}/transcript", Admin),
     ("delete", "/api/networks/{id}/jobs/{job}/timetable", Admin),
     ("post", "/api/networks/{id}/programs", Admin),
     (
@@ -304,6 +306,7 @@ impl World {
             "leaderboard" | "model.json" => "nn",
             "pictures" | "{index}" => "img",
             "timetable" => "tt",
+            "transcript" => "asr",
             _ => "pi",
         };
         out = out.replace("{job}", &self.ids[job]);
@@ -345,6 +348,7 @@ impl World {
                 body
             }
             ("put", "timetable") => json!({ "slots": "", "pinned": [] }),
+            ("put", "transcript") => json!({ "pieces": [] }),
             ("patch", "{job}") => json!({ "hidden": true }),
             ("patch", "{device}") => json!({ "name": "взето" }),
             ("patch", "{account}") => json!({ "role": "viewer" }),
@@ -565,6 +569,15 @@ async fn world(db: PgPool) -> World {
         let job = w.call("the owner", "post", &at("/jobs"), made).await;
         w.ids.insert(kind, job["id"].as_str().unwrap().into());
     }
+    // The sound every caller here sends (`Caller::send`), so the job's piece is there.
+    let sound = w
+        .call("the owner", "post", &at("/recordings"), Value::Null)
+        .await;
+    let speech = json!({ "template": "asr", "params": {
+        "model": protocol::templates::asr::catalog().models[0].id, "language": "bg", "name": MARK,
+        "chunks": [{ "sha256": sound["sha256"], "start_ms": 0, "ms": 500 }] } });
+    let job = w.call("the owner", "post", &at("/jobs"), speech).await;
+    w.ids.insert("asr", job["id"].as_str().unwrap().into());
     let job = w
         .call("the submit token", "post", "/api/jobs", w.job_body.clone())
         .await;

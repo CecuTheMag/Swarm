@@ -75,7 +75,11 @@
 		"Първо включете втората стъпка при влизане от „Моят профил“.": "First turn on the second step at sign-in, in “My account”.",
 		"Втората стъпка вече е включена. Презаредете страницата.": "The second step is already on. Reload the page.",
 		"Втората стъпка е изключена. Презаредете страницата.": "The second step is off. Reload the page.",
-		"Тази парола се налучква лесно. Сложете три-четири случайни думи или по-дълго изречение.": "This password is easy to guess. Use three or four random words, or a longer sentence."
+		"Тази парола се налучква лесно. Сложете три-четири случайни думи или по-дълго изречение.": "This password is easy to guess. Use three or four random words, or a longer sentence.",
+		"Друг човек промени тази част, докато пишехте. Вижте неговия текст по-долу; ако запазите пак, остава вашият.": "Someone else changed this part while you were writing. Look at their text below; if you save again, yours stays.",
+		"Тази задача не е препис.": "This job is not a transcript.",
+		"Тази част я няма в записа. Презаредете страницата.": "This part is not in the recording. Reload the page.",
+		"Напишете имената и термините само с думи и запетаи.": "Write the names and terms with words and commas only."
 	},
 	"lib/api.ts": {
 		"Няма връзка със сървъра. Проверете интернета и опитайте пак.": "No connection to the server. Check your internet and try again.",
@@ -1397,7 +1401,9 @@
 		"Както е по правилата на сървъра": "As the server's rules say",
 		"1 резултат: върви и с едно устройство": "1 result: works even with one device",
 		"2 съвпадащи резултата: нужни са две устройства": "2 matching results: two devices are needed",
-		"Пусни": "Start"
+		"Пусни": "Start",
+		"Имена и термини, които се чуват в записа (по желание)": "Names and terms said in the recording (optional)",
+		"Менделеев, валентност, Стара Загора": "Mendeleev, valence, Stara Zagora"
 	},
 	"routes/app/n/[id]/jobs/[job]/+page.svelte": {
 		"1 скрит слой от {0} неврона": "1 hidden layer of {0} neurons",
@@ -1654,8 +1660,7 @@
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
 		"Препис · {0}": "Transcript · {0}",
 		"запис": "recording",
-		"преписва се…": "transcribing…",
-		"(без думи)": "(no words)"
+		"Обобщи с ИИ": "Summarize with AI"
 	},
 	"routes/app/n/[id]/live/+page.svelte": {
 		"На живо · {0}": "Live · {0}",
@@ -1930,7 +1935,10 @@
 		"Едно прочетено изречение от набора": "One sentence read aloud, from the collection",
 		"На какъв език се говори?": "Which language is spoken?",
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
-		"На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате.": "In Bulgarian one word in nine comes out wrong: read the text through before using it."
+		"На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате.": "In Bulgarian one word in nine comes out wrong: read the text through before using it.",
+		"Имена и термини, които се чуват в записа (по желание)": "Names and terms said in the recording (optional)",
+		"Менделеев, валентност, Стара Загора": "Mendeleev, valence, Stara Zagora",
+		"Така излизат изписани вярно. Само такива, които наистина се чуват: чуждите пречат.": "They then come out spelled right. Only ones that are really said: others get in the way."
 	},
 	"routes/app/n/[id]/start/texts/+page.svelte": {
 		"Не е обикновен текст: {0}. Копирайте текста и го поставете в полето.": "Not plain text: {0}. Copy the text and paste it into the field.",
@@ -2538,5 +2546,31 @@
 		"Знак, че сте влизали от този браузър, без името му. С него никой не може да ви заключи отвън, като налучква паролата ви от друго място.": "A mark that you have signed in from this browser, without its name. With it nobody can lock you out by guessing your password from somewhere else.",
 		"{0} дни след последното влизане или до смяна на паролата": "{0} days after you last signed in, or until the password changes",
 		"Една бисквитка, докато сте влезли, една, че сте влизали оттук, и една за езика на сайта.": "One cookie while you are signed in, one that says you have signed in from here, and one for the site’s language."
+	},
+	"lib/console/Said.svelte": {
+		"Сменено на още 1 място.": "Changed in 1 more place.",
+		"Сменено на още {0} места.": "Changed in {0} more places.",
+		"Това е друг запис. Изберете файла, от който е направен този текст.": "This is another recording. Choose the file this text was made from.",
+		"Браузърът не може да отвори този файл.": "The browser cannot open this file.",
+		"Натиснете ▶ до част, за да я чуете, и текста ѝ, за да го поправите.": "Press ▶ beside a part to hear it, and its text to correct it.",
+		"Натиснете текста на част, за да го поправите. За да чувате частите, отворете същия запис от вашия компютър: на сървъра вече го няма, а оттук не се изпраща никъде.": "Press the text of a part to correct it. To hear the parts, open the same recording from your computer: it is no longer on the server, and from here it is not sent anywhere.",
+		"Същият запис": "The same recording",
+		"Записът се отваря…": "Opening the recording…",
+		"„{0}“ има на още {1}. Да стане ли и там „{2}“?": "“{0}” is in {1} more. Make it “{2}” there too?",
+		"1 място": "1 place",
+		"{0} места": "{0} places",
+		"Смени навсякъде": "Change everywhere",
+		"Не": "No",
+		"Спри частта от {0}": "Stop the part from {0}",
+		"Чуй частта от {0}": "Hear the part from {0}",
+		"преписва се…": "being transcribed…",
+		"Текстът от {0}": "The text from {0}",
+		"Запази и напред": "Save and next",
+		"Запази": "Save",
+		"Откажи": "Cancel",
+		"Върни чутото от компютъра": "Back to what the computer heard",
+		"(без думи)": "(no words)",
+		"поправено{0}": "corrected{0}",
+		" от {0}": " by {0}"
 	}
 }

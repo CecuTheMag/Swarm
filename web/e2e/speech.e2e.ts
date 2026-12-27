@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { problems } from './a11y.ts';
 import { createNetwork, deleteNetwork } from './submit.ts';
 
 // Spec 0036 in the browser: a recording opened, cut and uploaded by the console, and
@@ -55,6 +56,7 @@ test('a recording becomes a transcript with times', async ({ page, browser }, te
 	await page
 		.getByTestId('asr-file')
 		.setInputFiles({ name: 'урок.wav', mimeType: 'audio/wav', buffer: wav(40, 22) });
+	await page.getByTestId('asr-terms').fill('Менделеев, валентност');
 	await page.getByTestId('agreed').check();
 	await page.getByTestId('start-job').click();
 	await page.getByTestId('transcript-link').first().click();
@@ -66,12 +68,70 @@ test('a recording becomes a transcript with times', async ({ page, browser }, te
 	const said = page.locator('[data-testid=said][data-heard=true]');
 	await expect(said).toHaveCount(2);
 	await expect(said.nth(1)).toContainText('0:22');
+
+	// Corrected part by part (spec 0060), with the sound this tab sent still at hand.
+	const correct = page.getByTestId('correct');
+	const text = page.getByTestId('said-text');
+	await expect(page.getByTestId('sound-ready')).toBeVisible();
+	await correct.nth(0).click();
+	await expect(text).toBeFocused();
+	await text.fill('Днес говорим за Менделев.');
+	await page.getByTestId('save-next').click();
+	await expect(text).not.toHaveValue(/Днес/);
+	await text.fill('Законът на Менделев е важен.');
+	await page.getByTestId('save-said').click();
+	await expect(correct.nth(1)).toHaveText('Законът на Менделев е важен.');
+	await expect(said.nth(0)).toContainText('поправено');
+	// A name put right once is offered everywhere.
+	await correct.nth(0).click();
+	await text.fill('Днес говорим за Менделеев.');
+	await page.getByTestId('save-said').click();
+	await expect(page.getByTestId('again')).toContainText('на още 1 място');
+	await page.getByTestId('everywhere').click();
+	await expect(correct.nth(1)).toHaveText('Законът на Менделеев е важен.');
+
+	// After a reload the text is there and the sound is not: only the same file gives it.
+	await page.reload();
+	await expect(correct.nth(0)).toHaveText('Днес говорим за Менделеев.');
+	await expect(page.getByTestId('listen')).toHaveCount(0);
+	const pick = page.getByTestId('same-recording');
+	await pick.setInputFiles({ name: 'друг.wav', mimeType: 'audio/wav', buffer: wav(30, 20) });
+	await expect(page.getByRole('alert')).toContainText('друг запис');
+	await pick.setInputFiles({ name: 'урок.wav', mimeType: 'audio/wav', buffer: wav(40, 22) });
+	await page.getByTestId('listen').nth(1).click();
+	await expect(page.getByRole('button', { name: 'Спри частта от 0:22' })).toBeVisible();
+
+	// A colleague was quicker: nobody's text is lost.
+	await correct.nth(1).click();
+	await text.fill('Моят текст.');
+	const other = await page.context().newPage();
+	await other.goto(page.url());
+	await other.getByTestId('correct').nth(1).click();
+	await other.getByTestId('said-text').fill('Текст на колега.');
+	await other.getByTestId('save-said').click();
+	await expect(other.getByTestId('correct').nth(1)).toHaveText('Текст на колега.');
+	await other.close();
+	await page.getByTestId('save-said').click();
+	await expect(page.getByRole('alert')).toContainText('Друг човек промени');
+	await expect(page.getByTestId('theirs')).toHaveText('Текст на колега.');
+	await expect(text).toHaveValue('Моят текст.');
+	// From the top: what is scrolled under the menu bar counts as covered.
+	await page.evaluate(() => window.scrollTo(0, 0));
+	expect(await problems(page)).toEqual([]);
+	await page.getByRole('button', { name: 'Откажи' }).click();
+
 	const download = page.waitForEvent('download');
 	await page.getByTestId('download-text').click();
 	expect((await download).suggestedFilename()).toBe('урок.txt');
+	const saved = await (await download).createReadStream();
+	expect((await saved.toArray()).join('')).toBe('Днес говорим за Менделеев.\nТекст на колега.\n');
 	const word = page.waitForEvent('download');
 	await page.getByTestId('download-word').click();
 	expect((await word).suggestedFilename()).toBe('урок.docx');
+
+	// The summary starts from the corrected text, seen first.
+	await page.getByTestId('summarise').click();
+	await expect(page.getByTestId('texts')).toHaveValue(/Днес говорим за Менделеев/);
 
 	await context.close();
 	await deleteNetwork(page, networkUrl);

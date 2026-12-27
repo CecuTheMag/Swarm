@@ -7,7 +7,7 @@
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import StartFrame from '#lib/console/StartFrame.svelte';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
-	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
+	import { clock, LANGUAGE_TEXT, MAX_TERMS, uploadRecording } from '#lib/console/speech.ts';
 	import { cut, decodeFile, decodeUlaw, SAMPLE_RATE } from '#lib/speech.ts';
 	import { asrCatalogText, asrCheckUrl } from '#lib/templates.ts';
 	import { NOT_ASKED } from '#lib/privacy.ts';
@@ -22,6 +22,7 @@
 
 	let language = $state('bg');
 	let name = $state('');
+	let terms = $state('');
 	let samples = $state.raw<Float32Array | null>(null);
 	const parts = $derived(samples ? cut(samples).length : 0);
 	let step = $state<string | null>(null);
@@ -115,7 +116,13 @@
 			});
 			return {
 				template: 'asr',
-				params: { model: model.id, language, chunks, name },
+				params: {
+					model: model.id,
+					language,
+					chunks,
+					name,
+					...(terms.trim() ? { terms: terms.trim() } : {})
+				},
 				...(single ? { quorum: 1 } : {})
 			};
 		} finally {
@@ -195,6 +202,18 @@
 				{/each}
 			</select>
 		</label>
+		<label class="terms">
+			Имена и термини, които се чуват в записа (по желание)
+			<input
+				bind:value={terms}
+				maxlength={MAX_TERMS}
+				placeholder="Менделеев, валентност, Стара Загора"
+				data-testid="terms"
+			/>
+			<span class="muted small">
+				Така излизат изписани вярно. Само такива, които наистина се чуват: чуждите пречат.
+			</span>
+		</label>
 		<ReadyNote
 			bind:single
 			template="asr"
@@ -225,6 +244,9 @@
 	}
 	.source > span {
 		padding-bottom: 14px;
+	}
+	.terms {
+		justify-self: stretch;
 	}
 	.language {
 		max-width: 320px;

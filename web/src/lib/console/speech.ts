@@ -2,6 +2,7 @@
 // transcript as text or subtitles.
 import { ApiFailure } from '#lib/api.ts';
 import { writeDocx } from '#lib/files/docx.ts';
+import { rememberSound } from '#lib/console/transcript.ts';
 import { cut, encodeUlaw, SAMPLE_RATE } from '#lib/speech.ts';
 import type { AsrChunk } from '#lib/protocol/AsrChunk.ts';
 
@@ -13,6 +14,9 @@ export const LANGUAGE_TEXT: Record<string, string> = {
 	es: 'испански',
 	ru: 'руски'
 };
+
+/** The longest list of names and terms (`MAX_TERMS` of the protocol). */
+export const MAX_TERMS = 300;
 
 const AT_ONCE = 4;
 
@@ -71,6 +75,7 @@ export async function uploadRecording(
 		}
 	};
 	await Promise.all(Array.from({ length: AT_ONCE }, send));
+	rememberSound(chunks, samples);
 	return chunks;
 }
 

@@ -881,6 +881,45 @@ pub struct TimetableEdit {
     pub updated_by: Option<String>,
 }
 
+/// A piece of a transcript as a person corrected it (spec 0060).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct TranscriptEdit {
+    /// Its place among the job's pieces, from 0.
+    pub piece: u32,
+    pub text: String,
+    /// Grows with every save.
+    pub version: u32,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+    /// The account that saved it last, if it still exists.
+    pub updated_by: Option<String>,
+}
+
+/// Corrects pieces of a transcript, all of them or none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SaveTranscriptEdits {
+    pub pieces: Vec<SaveTranscriptEdit>,
+}
+
+/// One piece, corrected from `version`; none for its first correction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SaveTranscriptEdit {
+    pub piece: u32,
+    /// None: back to what the computers heard.
+    pub text: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub version: Option<u32>,
+}
+
 /// Saves an edited timetable, edited from `version`; none for the first edit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

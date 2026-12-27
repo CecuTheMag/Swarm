@@ -4,7 +4,7 @@
 	// button.
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import StartFrame from '#lib/console/StartFrame.svelte';
-	import { EXAMPLE_TEXTS, pieces, splitTexts, TEXT_TASKS } from '#lib/console/texts.ts';
+	import { EXAMPLE_TEXTS, pieces, splitTexts, takeTexts, TEXT_TASKS } from '#lib/console/texts.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 	import { aiCatalogText } from '#lib/templates.ts';
 	import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
@@ -18,7 +18,7 @@
 	let taskId = $state(TEXT_TASKS[0].id);
 	const task = $derived(TEXT_TASKS.find((t) => t.id === taskId)!);
 	let own = $state('');
-	let pasted = $state('');
+	let pasted = $state(takeTexts().join('\n\n'));
 	let files = $state<{ name: string; text: string }[]>([]);
 	let problem = $state<string | null>(null);
 

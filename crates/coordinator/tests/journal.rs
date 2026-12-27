@@ -216,7 +216,8 @@ const NEED_NONE: &[(&str, &str)] = &[
     ("post", "/v1/mcp"),
     // Undone with the same button, and nothing is lost: a job put away and brought back.
     ("patch", "/api/networks/{id}/jobs/{job}"),
-    // Edits of a timetable say themselves whose they are (spec 0037).
+    // Corrections of a timetable or a transcript say themselves whose they are.
+    ("put", "/api/networks/{id}/jobs/{job}/transcript"),
     ("put", "/api/networks/{id}/jobs/{job}/timetable"),
     ("delete", "/api/networks/{id}/jobs/{job}/timetable"),
     // The demonstration of failures; the devices come back by themselves.

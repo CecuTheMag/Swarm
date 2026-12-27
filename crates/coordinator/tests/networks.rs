@@ -103,6 +103,10 @@ impl Browser {
         self.send(reqwest::Method::PATCH, path, body).await
     }
 
+    async fn put(&self, path: &str, body: Value) -> reqwest::Response {
+        self.send(reqwest::Method::PUT, path, body).await
+    }
+
     async fn login(&self, email: &str, password: &str) -> reqwest::Response {
         self.post(
             "/api/auth/login",
@@ -3687,6 +3691,54 @@ async fn a_recording_is_transcribed_and_its_sound_deleted(db: PgPool) {
         .await
         .unwrap();
     assert!(wrong > 0, "the liar was never disagreed with");
+
+    // A person corrects it (spec 0060): all of a save or nothing, never over a colleague's,
+    // sealed in the database, and what was heard stays.
+    let edits = format!("/api/networks/{}/jobs/{}/transcript", network.id, job.id);
+    let correct = async |pieces: Value| {
+        let res = admin.put(&edits, json!({ "pieces": pieces })).await;
+        (res.status(), res.json::<Value>().await.unwrap())
+    };
+    let (status, now_is) =
+        correct(json!([{"piece": 2, "text": "Хаити"}, {"piece": 0, "text": "Начало"}])).await;
+    assert_eq!(status, StatusCode::OK, "{now_is}");
+    assert_eq!(
+        (&now_is[0]["piece"], &now_is[0]["text"]),
+        (&json!(0), &json!("Начало"))
+    );
+    assert_eq!(
+        (&now_is[1]["piece"], &now_is[1]["version"]),
+        (&json!(2), &json!(1))
+    );
+    let (status, _) = correct(json!([{"piece": 1, "text": "x"}, {"piece": 2, "text": "y"}])).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for bad in [
+        json!([{"piece": 3, "text": "x"}]),
+        json!([{"piece": 1, "text": "x"}, {"piece": 1, "text": "y"}]),
+        json!([{"piece": 1, "text": "я".repeat(5001)}]),
+    ] {
+        assert_eq!(correct(bad).await.0, StatusCode::BAD_REQUEST);
+    }
+    let (_, now_is) = correct(json!([{"piece": 2, "text": "Хаити!", "version": 1}, {"piece": 0, "text": null, "version": 1}])).await;
+    assert_eq!(now_is.as_array().unwrap().len(), 1, "{now_is}");
+    assert_eq!(
+        (&now_is[0]["text"], &now_is[0]["version"]),
+        (&json!("Хаити!"), &json!(2))
+    );
+    let read: Value = admin.get(&edits).await.json().await.unwrap();
+    assert_eq!(read, now_is);
+    let stored: String = sqlx::query_scalar("SELECT text FROM transcript_edits")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(!stored.contains("Хаити"), "{stored}");
+    let heard = admin.job(network.id, job.id).await.result.unwrap();
+    assert!(
+        heard["segments"][2]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("stand-in")
+    );
 
     // The transcript is there; its sound goes, but for the piece no job used yet.
     assert_eq!(blobs().await, 4);

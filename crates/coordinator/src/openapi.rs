@@ -4,7 +4,8 @@
 
 use crate::{
     accounts, api, catalog, chaos, edits, flags, journal, lab, mcp, models, networks, old_jobs,
-    openai, own_account, privacy, ready, retention, schools, second_step, speech, team, ws,
+    openai, own_account, privacy, ready, retention, schools, second_step, speech, team,
+    transcripts, ws,
 };
 use axum::{
     http::header,
@@ -124,6 +125,8 @@ use utoipa::{
         edits::get,
         edits::save,
         edits::drop,
+        transcripts::get,
+        transcripts::save,
         api::create_job,
         api::list_jobs,
         api::stats,

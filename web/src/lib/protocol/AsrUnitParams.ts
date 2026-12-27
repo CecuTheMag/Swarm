@@ -4,4 +4,4 @@ export type AsrUnitParams = { model: string, language: string,
 /**
  * SHA-256 of the piece's sound, served at `/api/blobs/{sha256}.json`.
  */
-audio: string, ms: number, };
+audio: string, ms: number, terms?: string, };

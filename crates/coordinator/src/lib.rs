@@ -33,6 +33,7 @@ pub mod team;
 pub mod telemetry;
 pub mod templates;
 pub mod tls;
+pub mod transcripts;
 pub mod ws;
 
 use axum::{
@@ -233,6 +234,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/networks/{id}/jobs/{job}/timetable",
             get(edits::get).put(edits::save).delete(edits::drop),
+        )
+        .route(
+            "/api/networks/{id}/jobs/{job}/transcript",
+            get(transcripts::get).put(transcripts::save),
         )
         .route(
             "/api/networks/{id}/jobs/{job}/cancel",

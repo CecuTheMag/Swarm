@@ -1177,6 +1177,8 @@ pub mod asr {
     pub const MAX_CHUNKS: usize = 540;
     /// Whisper's decoder holds 448 tokens, the prompt included.
     pub const MAX_TOKENS: usize = 444;
+    /// The longest list of names and terms, in characters: about 120 of those tokens.
+    pub const MAX_TERMS: usize = 300;
     /// Languages the console offers; the model is told which one it hears.
     pub const LANGUAGES: [&str; 6] = ["bg", "en", "de", "fr", "es", "ru"];
 
@@ -1251,6 +1253,10 @@ pub mod asr {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         pub name: Option<String>,
+        /// Names and terms said in it, so that they are spelled right (spec 0060).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub terms: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1262,6 +1268,9 @@ pub mod asr {
         /// SHA-256 of the piece's sound, served at `/api/blobs/{sha256}.json`.
         pub audio: String,
         pub ms: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub terms: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

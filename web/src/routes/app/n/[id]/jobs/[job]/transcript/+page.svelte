@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -13,12 +14,16 @@
 	} from '#lib/console/speech.ts';
 	import { DOCX_TYPE } from '#lib/files/docx.ts';
 	import { saveFile } from '#lib/files/save.ts';
+	import { carryTexts } from '#lib/console/texts.ts';
+	import Said from '#lib/console/Said.svelte';
+	import { flags } from '#lib/flags.svelte.ts';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import TellMe from '#lib/console/TellMe.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrJobParams } from '#lib/protocol/AsrJobParams.ts';
 	import type { JobOutputs } from '#lib/protocol/JobOutputs.ts';
+	import type { TranscriptEdit } from '#lib/protocol/TranscriptEdit.ts';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
 
 	// A recording's transcript (spec 0036), filling in as the network's computers hear its
@@ -30,14 +35,20 @@
 
 	let job = $state<JobSummary | null>(null);
 	let texts = $state<(string | null)[]>([]);
+	let edits = $state<TranscriptEdit[]>([]);
 	let error = $state<string | null>(null);
 	let missing = $state(false);
 
 	const base = $derived(`/api/networks/${id}/jobs/${jobId}`);
 	async function load() {
 		try {
-			const [j, o] = await Promise.all([api<JobSummary>(base), api<JobOutputs>(`${base}/outputs`)]);
+			const [j, o, e] = await Promise.all([
+				api<JobSummary>(base),
+				api<JobOutputs>(`${base}/outputs`),
+				api<TranscriptEdit[]>(`${base}/transcript`)
+			]);
 			job = j;
+			edits = e;
 			texts = o.outputs;
 			error = null;
 		} catch (e) {
@@ -56,7 +67,10 @@
 
 	const params = $derived(job?.params as AsrJobParams | undefined);
 	const said = $derived(
-		(params?.chunks ?? []).map((chunk, i) => ({ chunk, text: texts[i] ?? null }))
+		(params?.chunks ?? []).map((chunk, i) => ({
+			chunk,
+			text: edits.find((e) => e.piece === i)?.text ?? texts[i] ?? null
+		}))
 	);
 	const heard = $derived(said.filter((s) => s.text !== null).length);
 	const length = $derived.by(() => {
@@ -84,6 +98,12 @@
 		saveFile(`${file}.docx`, DOCX_TYPE, transcriptDocx(file, `${length} · ${language}`, said));
 	};
 	const text = () => saveFile(`${file}.txt`, 'text/plain;charset=utf-8', transcriptText(said));
+	/** The text goes to the page for texts, where it is seen before anything starts. */
+	async function summarise() {
+		carryTexts([transcriptText(said)]);
+		await goto(resolve('/app/n/[id]/start/texts', { id }));
+	}
+	void flags.load();
 	const srt = () => saveFile(`${file}.srt`, 'text/plain;charset=utf-8', transcriptSrt(said));
 </script>
 
@@ -129,6 +149,9 @@
 				<button class="secondary" onclick={srt}>Субтитри</button>
 				<button class="secondary" onclick={text} data-testid="download-text">Само текст</button>
 			{/if}
+			{#if admin && job.status === 'done' && heard > 0 && flags.on('ai_jobs')}
+				<button class="secondary" onclick={summarise} data-testid="summarise">Обобщи с ИИ</button>
+			{/if}
 			{#if admin && running}
 				<ConfirmButton label="Спри" confirm="Да се спре ли преписът?" onconfirm={stop} />
 			{/if}
@@ -146,18 +169,14 @@
 	{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 
 	<section class="card">
-		<ol class="said">
-			{#each said as s (s.chunk.start_ms)}
-				<li data-testid="said" data-heard={s.text !== null}>
-					<span class="at mono muted">{clock(s.chunk.start_ms)}</span>
-					{#if s.text === null}
-						<span class="muted">{running ? 'преписва се…' : '—'}</span>
-					{:else}
-						<span>{s.text.trim() || '(без думи)'}</span>
-					{/if}
-				</li>
-			{/each}
-		</ol>
+		<Said
+			url={`${base}/transcript`}
+			chunks={params.chunks}
+			heard={params.chunks.map((_, i) => texts[i] ?? null)}
+			{running}
+			{admin}
+			bind:edits
+		/>
 	</section>
 {/if}
 
@@ -212,23 +231,5 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s-2);
-	}
-	.said {
-		display: grid;
-		gap: var(--s-3);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.said li {
-		display: grid;
-		grid-template-columns: 4.5rem 1fr;
-		gap: var(--s-2);
-		max-width: 80ch;
-		line-height: 1.6;
-	}
-	.at {
-		font-size: var(--text-sm);
-		line-height: 1.9;
 	}
 </style>

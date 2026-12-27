@@ -4,8 +4,8 @@
 
 use super::{Template, ai};
 use protocol::templates::asr::{
-    CATALOG, ID, JobParams, JobResult, LANGUAGES, MAX_CHUNK_BYTES, MAX_CHUNKS, MAX_TOKENS, Model,
-    SAMPLE_RATE, Segment, UnitOutput, UnitParams, VERSION, model,
+    CATALOG, ID, JobParams, JobResult, LANGUAGES, MAX_CHUNK_BYTES, MAX_CHUNKS, MAX_TERMS,
+    MAX_TOKENS, Model, SAMPLE_RATE, Segment, UnitOutput, UnitParams, VERSION, model,
 };
 use serde_json::Value;
 
@@ -49,6 +49,15 @@ impl Template for Asr {
         if p.name.as_ref().is_some_and(|n| n.len() > MAX_NAME_BYTES) {
             return Err(format!("the name is over {MAX_NAME_BYTES} bytes"));
         }
+        if let Some(terms) = &p.terms {
+            if terms.chars().count() > MAX_TERMS {
+                return Err(format!("names and terms of at most {MAX_TERMS} characters"));
+            }
+            // Would be read as the model's own marks, not as words.
+            if terms.contains("<|") {
+                return Err("names and terms are plain words".into());
+            }
+        }
         if p.chunks.is_empty() || p.chunks.len() > MAX_CHUNKS {
             return Err(format!("a recording has 1 to {MAX_CHUNKS} pieces"));
         }
@@ -74,6 +83,7 @@ impl Template for Asr {
                     language: p.language.clone(),
                     audio: c.sha256,
                     ms: c.ms,
+                    terms: p.terms.clone().filter(|t| !t.trim().is_empty()),
                 })
             })
             .collect())
@@ -169,6 +179,10 @@ mod tests {
         assert_eq!(units.len(), 2);
         assert_eq!(units[1]["ms"], 20_000);
         assert_eq!(units[0]["language"], "bg");
+        assert!(units[0].get("terms").is_none());
+        let mut named = p.clone();
+        named["terms"] = json!("Хаити, Мендоса");
+        assert_eq!(Asr.split(&named).unwrap()[1]["terms"], "Хаити, Мендоса");
         let r: JobResult = serde_json::from_value(
             Asr.aggregate(
                 &p,
@@ -208,6 +222,8 @@ mod tests {
                 json!([{"sha256": "../x", "start_ms": 0, "ms": 10}]),
             ),
             with("name", json!("x".repeat(201))),
+            with("terms", json!("я".repeat(301))),
+            with("terms", json!("<|endoftext|>")),
             with("extra", json!(1)),
         ] {
             assert!(Asr.split(&bad).is_err(), "{bad}");

@@ -178,15 +178,18 @@ export function createAiRunner(
 			const t = await runtime();
 			const loaded = await listen(model);
 			signal.throwIfAborted();
-			const heard = await hear(t, loaded, p.language, sound, signal);
+			const heard = await hear(t, loaded, p.language, sound, p.terms, signal);
 			signal.throwIfAborted();
 			return heard;
 		}
 	};
 }
 
-/** Whisper's prompt is 4 tokens of its decoder's 448. */
-const MAX_HEARD_TOKENS = 444;
+/** What Whisper's decoder holds, the prompt included. */
+const DECODER_TOKENS = 448;
+/** The names and terms a recording's owner wrote (spec 0060) may take this many of them;
+ * thirty seconds of quick speech fit in the rest. */
+const MAX_TERM_TOKENS = 120;
 
 /** What a piece of sound says: greedy decoding, with each token's margin. */
 async function hear(
@@ -194,16 +197,26 @@ async function hear(
 	{ tokenizer, processor, model }: Listening,
 	language: string,
 	sound: Float32Array,
+	terms?: string | null,
 	signal?: AbortSignal
 ): Promise<AiUnitOutput> {
 	const features = (await processor(sound)) as Record<string, unknown>;
 	const { margins, options } = greedy(t, signal);
+	const start = ['<|startoftranscript|>', `<|${language}|>`, '<|transcribe|>', '<|notimestamps|>'];
+	// Terms go where Whisper expects what was said before: it then spells them that way.
+	const before = terms
+		? tokenizer.encode(` ${terms}`, { add_special_tokens: false }).slice(0, MAX_TERM_TOKENS)
+		: [];
+	const prompt = [
+		...(before.length > 0 ? tokenizer.convert_tokens_to_ids(['<|startofprev|>']) : []),
+		...before,
+		...tokenizer.convert_tokens_to_ids(start)
+	];
 	const sequences = (await model.generate({
 		...features,
 		...options,
-		language,
-		task: 'transcribe',
-		max_new_tokens: MAX_HEARD_TOKENS
+		...(before.length > 0 ? { decoder_input_ids: prompt } : { language, task: 'transcribe' }),
+		max_new_tokens: DECODER_TOKENS - prompt.length
 	} as unknown as Parameters<typeof model.generate>[0])) as { tolist(): bigint[][] };
 	const all = sequences.tolist()[0].map(Number);
 	// The prompt (language, task) comes back too; the rest was generated, a margin each.

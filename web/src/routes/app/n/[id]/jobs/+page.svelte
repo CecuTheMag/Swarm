@@ -27,7 +27,7 @@
 		codeCatalogText,
 		imgCatalogText
 	} from '#lib/templates.ts';
-	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
+	import { clock, LANGUAGE_TEXT, MAX_TERMS, uploadRecording } from '#lib/console/speech.ts';
 	import { decodeFile, SAMPLE_RATE } from '#lib/speech.ts';
 	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
 	import type { ImgCatalog } from '#lib/protocol/ImgCatalog.ts';
@@ -376,6 +376,7 @@
 		if (!asrModels.some((m) => m.id === untrack(() => asrModel))) asrModel = asrModels[0]?.id ?? '';
 	});
 	let asrLanguage = $state('bg');
+	let asrTerms = $state('');
 	let asrFile = $state<File | null>(null);
 	let asrAgreed = $state(false);
 	/** What is being done with the recording before the job starts. */
@@ -401,7 +402,13 @@
 			const name = asrFile.name.slice(0, 80);
 			return {
 				template: 'asr',
-				params: { model: asrChosen.id, language: asrLanguage, chunks, name },
+				params: {
+					model: asrChosen.id,
+					language: asrLanguage,
+					chunks,
+					name,
+					...(asrTerms.trim() ? { terms: asrTerms.trim() } : {})
+				},
 				quorum
 			};
 		} finally {
@@ -1129,6 +1136,15 @@
 						required
 						data-testid="asr-file"
 						onchange={(e) => (asrFile = e.currentTarget.files?.[0] ?? null)}
+					/>
+				</label>
+				<label>
+					Имена и термини, които се чуват в записа (по желание)
+					<input
+						bind:value={asrTerms}
+						maxlength={MAX_TERMS}
+						placeholder="Менделеев, валентност, Стара Загора"
+						data-testid="asr-terms"
 					/>
 				</label>
 				<Agreed bind:checked={asrAgreed} />

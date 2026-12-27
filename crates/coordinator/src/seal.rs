@@ -335,6 +335,7 @@ const COLUMNS: &[Column] = {
         of("units", "id", "params", Kind::Json, JOB),
         of("units", "id", "output", Kind::Json, JOB),
         of("leases", "id", "output", Kind::Json, LEASE),
+        of("transcript_edits", "id", "text", Kind::Text, "true"),
         of("team_runs", "id", "goal", Kind::Text, "true"),
         of("team_runs", "id", "tests", Kind::Text, "true"),
         of("team_runs", "id", "plan", Kind::Json, "true"),

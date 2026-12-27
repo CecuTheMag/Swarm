@@ -169,6 +169,7 @@ async fn no_column_about_a_person_is_forgotten(db: PgPool) {
         "api_keys.created_by",
         "schools.updated_by",
         "timetable_edits.updated_by",
+        "transcript_edits.updated_by",
         "feature_flags.updated_by",
     ];
     /// Hashes only: they say nothing to the person, and would help someone who took the file.

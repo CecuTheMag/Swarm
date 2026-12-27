@@ -33,6 +33,16 @@ const SAID: [RegExp, Say][] = [
 	[/^could not set the password$/, 'Паролата не можа да се запази. Опитайте пак.'],
 	[/^a name of (?:1 to|at most) (\S+) characters$/, (n) => `Напишете име до ${n} знака.`],
 	[/^a note of at most (\S+) characters$/, (n) => `Съобщението може да е до ${n} знака.`],
+	[
+		/^someone else changed this part of the transcript meanwhile$/,
+		'Друг човек промени тази част, докато пишехте. Вижте неговия текст по-долу; ако запазите пак, остава вашият.'
+	],
+	[/^the job is not a transcript$|^the job's recording cannot be read/, 'Тази задача не е препис.'],
+	[
+		/^piece (\S+) is not in the recording, or is there twice$/,
+		'Тази част я няма в записа. Презаредете страницата.'
+	],
+	[/^names and terms are plain words$/, 'Напишете имената и термините само с думи и запетаи.'],
 	[/^.+ of at most (\S+) characters$/, (n) => `Текстът може да е до ${n} знака.`],
 	[
 		/^an account with this email exists/,

@@ -73,3 +73,14 @@ export function pieces(text: string, most: number): string[] {
 export const EXAMPLE_TEXTS = `Училищната библиотека вече работи и в събота от 9 до 13 часа. Учениците могат да вземат до три книги за две седмици. За учебниците срокът е до края на годината, а изгубена книга се възстановява със същата или с подобна.
 
 На 12 март осмите класове ще посетят Националния природонаучен музей. Тръгваме в 8:30 от главния вход. Носете вода, закуска и тетрадка. Връщаме се около 14 часа, а следобедните часове отпадат.`;
+
+/** Texts another page hands to the page for texts, once: a transcript to be summarised. */
+let carried: string[] = [];
+export function carryTexts(texts: string[]) {
+	carried = texts;
+}
+export function takeTexts(): string[] {
+	const texts = carried;
+	carried = [];
+	return texts;
+}

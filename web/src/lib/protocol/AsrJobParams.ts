@@ -9,4 +9,8 @@ chunks: Array<AsrChunk>,
 /**
  * The recording's name, for the console.
  */
-name?: string, };
+name?: string, 
+/**
+ * Names and terms said in it, so that they are spelled right (spec 0060).
+ */
+terms?: string, };

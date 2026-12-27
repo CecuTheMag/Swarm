@@ -1298,6 +1298,22 @@ model first): cut into 19 pieces, uploaded in 0.5 s, done in 106 s. All 38 answe
 pauses and the 8-bit sound cost nothing measurable. The sound was deleted from the server
 within a minute of the end.
 
+## Names and terms (spec 0060)
+
+27 December 2026, MacBook Pro M1 Max, Chrome (WebGPU), the console's own runner. The same 40
+recordings and 928 words as above, whisper-large-v3-turbo of the catalog, the sound as 8-bit
+μ-law. "Names right": of 21 places where the reference has a name or term of the list, how many
+the transcript spells the same.
+
+| Given to the model | Words wrong | Names right | One recording |
+|---|---|---|---|
+| nothing | 11.1 % | 13 of 21 | 2.7 s |
+| **a list of names and terms said in the recordings** | **10.1 %** | **19 of 21** | 2.6 s |
+| a list of names nobody says | 11.6 % | 12 of 21 | 2.6 s |
+
+The list was written from the references, as a teacher knows what their lesson was about. It
+was one list for all 40 recordings. No recording became nonsense because of a list.
+
 ## A language model that answers Bulgarian (spec 0017), 26 December 2026
 
 Apertus 1.5B Instruct, 20 Bulgarian prompts, at most 64 tokens each, through the console's
