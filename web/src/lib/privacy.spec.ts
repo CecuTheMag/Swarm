@@ -16,6 +16,8 @@ test('every period on the page is the one the server keeps to', () => {
 	const own = rust('own_account');
 	expect(KEEP).toEqual({
 		sessionDays: number(rust('auth'), /SESSION_DAYS: i64 = (\d+);/),
+		idleDays: number(rust('auth'), /IDLE_DAYS: i32 = (\d+);/),
+		knownDays: number(rust('auth'), /KNOWN_DAYS: i64 = (\d+);/),
 		inviteDays: number(rust('networks'), /INVITE_DAYS: i32 = (\d+);/),
 		passwordLinkHours: number(own, /PASSWORD_LINK_HOURS: i32 = (\d+);/),
 		requestDays: number(own, /REQUEST_DAYS: i32 = (\d+);/),

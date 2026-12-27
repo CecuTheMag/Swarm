@@ -1,6 +1,6 @@
 # 0051 — A lab in one afternoon
 
-Status: spec (27 December 2026)
+Status: built (27 December 2026); not yet tried on a real school computer
 
 ## Problem
 

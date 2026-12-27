@@ -33,6 +33,13 @@ describe('CSV', () => {
 		expect(parseCsv('', ',')).toEqual([]);
 	});
 
+	it('gives a spreadsheet text, never a formula', () => {
+		const row = ['=HYPERLINK("http://x")', '@SUM(1)', '+359 88', '-cmd', '-12,5', '+3', '-', '5=5'];
+		const [, ...rest] = parseCsv(writeCsv([['a', 'b'], row]))[1].fields;
+		expect(rest).toEqual(["'@SUM(1)", "'+359 88", "'-cmd", '-12,5', '+3', '-', '5=5']);
+		expect(writeCsv([row])).toMatch(/^"'=HYPERLINK/);
+	});
+
 	it('says where a quote was left open', () => {
 		expect(() => parseCsv('a,b\nc,"d\ne,f', ',')).toThrow('Ред 2');
 	});

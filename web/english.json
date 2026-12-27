@@ -74,7 +74,8 @@
 		"Нужен е и код от приложението на телефона ви.": "A code from the app on your phone is needed too.",
 		"Първо включете втората стъпка при влизане от „Моят профил“.": "First turn on the second step at sign-in, in “My account”.",
 		"Втората стъпка вече е включена. Презаредете страницата.": "The second step is already on. Reload the page.",
-		"Втората стъпка е изключена. Презаредете страницата.": "The second step is off. Reload the page."
+		"Втората стъпка е изключена. Презаредете страницата.": "The second step is off. Reload the page.",
+		"Тази парола се налучква лесно. Сложете три-четири случайни думи или по-дълго изречение.": "This password is easy to guess. Use three or four random words, or a longer sentence."
 	},
 	"lib/api.ts": {
 		"Няма връзка със сървъра. Проверете интернета и опитайте пак.": "No connection to the server. Check your internet and try again.",
@@ -2142,7 +2143,9 @@
 		"Как запис става текст": "How a recording becomes text",
 		"Начало": "Home",
 		"Компютри": "Computers",
-		"QR кодът и връзката за включване, устройствата на линия и бутон „Цял екран“ за проектора.": "The QR code and the join link, the devices online, and a “Full screen” button for the projector."
+		"QR кодът и връзката за включване, устройствата на линия и бутон „Цял екран“ за проектора.": "The QR code and the join link, the devices online, and a “Full screen” button for the projector.",
+		"Цял компютърен кабинет с Windows": "A whole computer room with Windows",
+		"За кабинет има отделен инсталатор: пуска се веднъж на компютър от администратор, не пита нищо и работи, без някой да е влязъл в Windows. В „Начало“ на вашата мрежа отворете „Цял кабинет с Windows“. Там са файлът, командата за много компютри наведнъж, лист за администратора и списък, който показва кой компютър вече работи и кой има нужда от вас.": "For a computer room there is a separate installer: an administrator runs it once on each computer, it asks nothing, and it works with nobody signed in to Windows. Under “Home” in your network open “A whole room with Windows”. There you will find the file, the command for many computers at once, a sheet for the administrator, and a list that shows which computers already work and which need you."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",
@@ -2497,7 +2500,6 @@
 		"Име и имейл. Самата парола не пазим, а само отпечатък, от който тя не може да се възстанови.": "Name and email. We do not keep the password itself, only a fingerprint it cannot be recovered from.",
 		"Докато изтриете профила": "Until you delete the account",
 		"Къде сте влезли: браузър, система и кога": "Where you are signed in: browser, system and when",
-		"До изход, най-много {0} дни": "Until you sign out, at most {0} days",
 		"Молба за достъп или за нова парола": "A request for access or for a new password",
 		"{0} дни": "{0} days",
 		"Кой какво е променил в мрежата: вижда го нейният администратор": "Who changed what in the network: its administrator sees it",
@@ -2523,7 +2525,6 @@
 		"Всяка нощ се прави резервно копие, шифровано с ключ, който не е на сървъра. Там стои {0} дни. Затова изтритото изчезва от копията малко по-късно. До три копия се пазят и извън сървъра, пак шифровани, за да не се загуби всичко с него.": "Every night a backup is made, encrypted with a key that is not on the server. It stays there for {0} days, so what is deleted leaves the backups a little later. Up to three copies are also kept away from the server, encrypted too, so that not everything is lost with it.",
 		"Който поддържа сървъра, технически може да стигне до данните на него. Ако това не е приемливо, училището може да пусне Рояк на свой сървър: кодът е отворен.": "Whoever looks after the server can technically reach the data on it. If that is not acceptable, the school can run Royak on a server of its own: the code is open.",
 		"Какво стои във вашия браузър": "What is in your browser",
-		"Една бисквитка, докато сте влезли, и една за езика на сайта.": "One cookie while you are signed in, and one for the site's language.",
 		"Настройките ви (тема, мощност), свалените модели и случайният номер на устройството. Само номерът стига до сървъра.": "Your settings (theme, power), the downloaded models and the device's random number. Only the number reaches the server.",
 		"Какво можете да поискате": "What you can ask for",
 		"Да видите, поправите, получите или изтриете данните си. Повечето става с бутон в": "To see, correct, receive or delete your data. Most of it is a button in",
@@ -2532,6 +2533,10 @@
 		"Докато изтриете профила или мрежата бъде изтрита": "Until you delete the account or the network is deleted",
 		"Връзка за нова парола": "A link for a new password",
 		"{0} часа": "{0} hours",
-		"Ако нещо на устройството се повреди и то само го поправи, пазим какво е станало {0} дни.": "If something on the device breaks and it repairs itself, we keep what happened for {0} days."
+		"Ако нещо на устройството се повреди и то само го поправи, пазим какво е станало {0} дни.": "If something on the device breaks and it repairs itself, we keep what happened for {0} days.",
+		"До изход, най-много {0} дни, или докато {1} дни не го ползвате": "Until you sign out, {0} days at most, or until you have not used it for {1} days",
+		"Знак, че сте влизали от този браузър, без името му. С него никой не може да ви заключи отвън, като налучква паролата ви от друго място.": "A mark that you have signed in from this browser, without its name. With it nobody can lock you out by guessing your password from somewhere else.",
+		"{0} дни след последното влизане или до смяна на паролата": "{0} days after you last signed in, or until the password changes",
+		"Една бисквитка, докато сте влезли, една, че сте влизали оттук, и една за езика на сайта.": "One cookie while you are signed in, one that says you have signed in from here, and one for the site’s language."
 	}
 }

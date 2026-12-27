@@ -4003,3 +4003,38 @@ async fn people_change_and_delete_their_own_account(db: PgPool) {
     }
     assert_eq!(guess().await.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// Two owners who remove each other's role at the same moment: one of them stays.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_network_keeps_an_owner_whatever_happens_at_once(db: PgPool) {
+    let addr = serve(db.clone(), Config::default()).await;
+    let admin = Browser::admin(&addr).await;
+    for round in 0..5 {
+        let network = admin.create_network("Кабинет").await.id;
+        let other = admin
+            .invite_member(network, "owner", &format!("o{round}@school.bg"))
+            .await;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT account_id FROM memberships WHERE network_id = $1 ORDER BY created_at",
+        )
+        .bind(network)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        let path = |of: Uuid| format!("/api/networks/{network}/members/{of}");
+        let (theirs, mine) = (path(ids[1]), path(ids[0]));
+        let _ = tokio::join!(
+            admin.patch(&theirs, json!({ "role": "viewer" })),
+            other.send(reqwest::Method::DELETE, &theirs, Value::Null),
+            other.patch(&mine, json!({ "role": "viewer" })),
+        );
+        let owners: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM memberships WHERE network_id = $1 AND role = 'owner'",
+        )
+        .bind(network)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(owners >= 1, "round {round}");
+    }
+}

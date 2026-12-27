@@ -452,3 +452,176 @@ async fn sessions_are_listed_and_ended_by_their_owner_only(db: PgPool) {
     assert_eq!(list.len(), 1);
     assert!(list[0].this);
 }
+
+/// Spec 0059: whoever knows an address can guess at its password, but not keep the person
+/// out of the browser they use.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn guessing_from_elsewhere_does_not_lock_the_person_out(db: PgPool) {
+    let origin = serve(&db).await;
+    let (_, ana) = admin_and_ana(&db, &origin).await;
+    assert_eq!(
+        ana.post("/api/auth/logout", json!({})).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let guesser = Browser::new(&origin);
+    for _ in 0..8 {
+        let wrong = guesser.login((ANA.0, "a wrong guess"), None).await;
+        assert_eq!(wrong, StatusCode::BAD_REQUEST);
+    }
+    let late = guesser.login(ANA, None).await;
+    assert_eq!(late, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(ana.login(ANA, None).await, StatusCode::OK);
+
+    // Her browser is known for her account only, and has a limit as well.
+    for _ in 0..8 {
+        let wrong = ana.login((ANA.0, "a wrong guess"), None).await;
+        assert_eq!(wrong, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(ana.login(ANA, None).await, StatusCode::TOO_MANY_REQUESTS);
+    // Signed in she can still confirm it is her.
+    let change = json!({ "current": ANA.1, "password": "seven brown kettles" });
+    assert_eq!(
+        ana.post("/api/me/password", change).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    // With a new password no browser is known any more.
+    let known: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM known_browsers k JOIN accounts a ON a.id = k.account_id
+         WHERE a.email = $1",
+    )
+    .bind(ANA.0)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(known, 0);
+
+    // Nothing as long as this is an address; it must not fill the server's memory.
+    let long = format!("{}@swarm.test", "a".repeat(100_000));
+    let res = guesser
+        .post("/api/auth/login", json!({ "email": long, "password": "x" }))
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn passwords_that_are_guessed_first_are_refused(db: PgPool) {
+    let origin = serve(&db).await;
+    let (_, ana) = admin_and_ana(&db, &origin).await;
+    let change = async |new: &str| {
+        let res = ana
+            .post(
+                "/api/me/password",
+                json!({ "current": ANA.1, "password": new }),
+            )
+            .await;
+        res.status()
+    };
+    for easy in [
+        "1234567890",
+        "password123",
+        "Password1!",
+        "qwertyuiop",
+        "aaaaaaaaaaaa",
+        "parola1234",
+        "парола1234",
+        "royak12345",
+        "ana@swarm.test",
+        "0123456789",
+    ] {
+        assert_eq!(change(easy).await, StatusCode::BAD_REQUEST, "{easy}");
+    }
+    for good in ["три сини чайника", "t7Kq-93xLw2", "correct horse battery"] {
+        assert_eq!(change(good).await, StatusCode::NO_CONTENT, "{good}");
+        assert_eq!(
+            ana.post(
+                "/api/me/password",
+                json!({ "current": good, "password": ANA.1 }),
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+    // However long: the server answers at once.
+    let started = std::time::Instant::now();
+    let long: String = (0..1000u32)
+        .map(|i| char::from(b'a' + (i * i % 23) as u8))
+        .collect();
+    assert_eq!(change(&long).await, StatusCode::NO_CONTENT);
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_session_ends_unused_or_when_the_browser_signs_in_again(db: PgPool) {
+    let origin = serve(&db).await;
+    let (_, ana) = admin_and_ana(&db, &origin).await;
+    assert_eq!(ana.sessions().await.len(), 1);
+    assert_eq!(ana.login(ANA, None).await, StatusCode::OK);
+    assert_eq!(ana.sessions().await.len(), 1, "the one before it ended");
+
+    let unused = async |days: i32| {
+        sqlx::query("UPDATE sessions SET last_used_at = now() - make_interval(days => $1)")
+            .bind(days)
+            .execute(&db)
+            .await
+            .unwrap();
+    };
+    unused(13).await;
+    assert!(ana.signed_in().await);
+    unused(15).await;
+    assert!(!ana.signed_in().await);
+    assert!(coordinator::privacy::forget_expired(&db).await.unwrap() > 0);
+}
+
+/// On a server with TLS a browser keeps the session under a name it accepts only from the
+/// site itself; the desktop app, which says nothing of where it asks from, finds the old one.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn browsers_keep_the_session_for_this_site_alone(db: PgPool) {
+    accounts::ensure_admin(&db, ADMIN.0, ADMIN.1).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let config = Config {
+        secure_cookies: true,
+        ..Config::default()
+    };
+    let app = coordinator::router(State::new(db.clone(), config));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for (browser, name) in [(true, "__Host-swarm_session"), (false, "swarm_session")] {
+        let mut req = Client::new()
+            .post(format!("{origin}/api/auth/login"))
+            .header("origin", &origin)
+            .json(&json!({ "email": ADMIN.0, "password": ADMIN.1 }));
+        if browser {
+            req = req.header("sec-fetch-site", "same-origin");
+        }
+        let res = req.send().await.unwrap();
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let cookies: Vec<String> = res
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|c| c.to_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(cookies.len(), 2);
+        assert!(cookies.iter().all(|c| c.contains("; Path=/; HttpOnly;")
+            && c.ends_with("; Secure")
+            && !c.contains("Domain")));
+        assert!(cookies[0].starts_with(&format!("{name}=")), "{cookies:?}");
+        let session = cookies[0].split(';').next().unwrap();
+        let me = Client::new()
+            .get(format!("{origin}/api/me"))
+            .header("cookie", session)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(me.status(), StatusCode::OK);
+        let out = Client::new()
+            .post(format!("{origin}/api/auth/logout"))
+            .header("origin", &origin)
+            .header("cookie", session)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(out.headers().get_all("set-cookie").iter().count(), 2);
+    }
+}

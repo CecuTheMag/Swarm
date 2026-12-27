@@ -5,6 +5,8 @@ import { writeDocx } from './files/docx.ts';
 /** How long things are kept. privacy.spec.ts compares each with the server's own code. */
 export const KEEP = {
 	sessionDays: 30,
+	idleDays: 14,
+	knownDays: 180,
 	inviteDays: 14,
 	passwordLinkHours: 48,
 	requestDays: 30,

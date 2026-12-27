@@ -27,12 +27,13 @@ async function startJob(console: Page, networkUrl: string, prompts: string[]) {
 	await console.getByTestId('ai-tokens').selectOption('32');
 	await console.getByTestId('ai-quorum').selectOption('1');
 	await console.getByTestId('ai-prompts').fill(prompts.join('\n'));
+	// By its id: so small a job may be done before anything about it is clicked.
+	const started = console.waitForResponse(
+		(r) => r.request().method() === 'POST' && r.url().endsWith('/jobs')
+	);
 	await console.getByTestId('start-job').click();
-	await console
-		.locator('[data-testid=job]:not([data-status=done])')
-		.getByTestId('answers-link')
-		.first()
-		.click();
+	const { id } = await (await started).json();
+	await console.locator(`a[href$="/jobs/${id}/answers"]`).click();
 }
 
 test('a language model answers on a device, from a checked cache the second time', async ({

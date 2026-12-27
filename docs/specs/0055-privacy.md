@@ -1,6 +1,6 @@
 # 0055 — What is kept about people, said plainly
 
-Status: spec (27 December 2026)
+Status: built (27 December 2026); the school has yet to read the page and the consent form
 
 ## Problem
 

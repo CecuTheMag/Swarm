@@ -10,7 +10,7 @@ use crate::{
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use protocol::api::{
@@ -59,13 +59,85 @@ pub(crate) fn check_password(password: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Starts a session for `account_id` and returns the cookie that carries it.
+/// As [`check_password`], for a new one: also refuses what is guessed first, such as common
+/// passwords, runs of keys, and the person's own name or address (spec 0059).
+pub(crate) fn check_new_password(password: &str, own: &[&str]) -> Result<(), AppError> {
+    check_password(password)?;
+    let mut known: Vec<&str> = own
+        .iter()
+        .flat_map(|w| w.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| w.chars().count() > 2)
+        .collect();
+    known.extend(own);
+    known.extend([
+        "royak",
+        "рояк",
+        "swarm",
+        "parola",
+        "парола",
+        "uchitel",
+        "учител",
+        "uchilishte",
+        "училище",
+        "gimnaziya",
+        "гимназия",
+        "bulgaria",
+        "българия",
+        "йцукенг",
+        "явертъу",
+        "qwertyui",
+    ]);
+    // Reading only the start keeps a long one from taking the server's time.
+    let start: String = password.chars().take(72).collect();
+    if zxcvbn::zxcvbn(&start, &known).guesses() < EASY_GUESSES {
+        return Err(AppError::BadRequest(
+            "a password that is harder to guess".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Fewer than these many guesses in the order of likelihood find an easy password.
+const EASY_GUESSES: u64 = 1_000_000;
+
+/// The count wrong passwords for `email` go to: a browser its account signed in from has its
+/// own, so nobody can keep a person out by guessing from elsewhere.
+async fn counted_as(
+    state: &AppState,
+    email: &str,
+    headers: &HeaderMap,
+) -> Result<String, AppError> {
+    let Some(token) = auth::cookie(headers, auth::KNOWN_COOKIE) else {
+        return Ok(email.to_owned());
+    };
+    let token = auth::token_hash(&token);
+    let known: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM known_browsers k JOIN accounts a ON a.id = k.account_id
+         WHERE k.token_hash = $1 AND k.expires_at > now() AND lower(a.email) = $2)",
+    )
+    .bind(&token)
+    .bind(email)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(if known {
+        format!("browser {}", hex::encode(token))
+    } else {
+        email.to_owned()
+    })
+}
+
+/// Starts a session for `account_id`; returns the cookies that carry it and mark the browser
+/// as known. A session the browser had before ends.
 pub(crate) async fn start_session(
     state: &AppState,
     account_id: Uuid,
     headers: &HeaderMap,
-) -> Result<HeaderValue, AppError> {
+) -> Result<HeaderMap, AppError> {
     let token = auth::random_token();
+    sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+        .bind(auth::this_session(headers))
+        .execute(&state.db)
+        .await?;
     sqlx::query(
         "INSERT INTO sessions (token_hash, account_id, expires_at, device)
          VALUES ($1, $2, now() + make_interval(days => $3), $4)",
@@ -86,12 +158,47 @@ pub(crate) async fn start_session(
             .execute(&state.db)
             .await?;
     }
-    Ok(HeaderValue::from_str(&auth::session_cookie(
-        &token,
-        headers,
-        state.config.secure_cookies,
-    ))
-    .expect("ASCII cookie"))
+    // The same mark is kept when the browser has one of this account.
+    let known = auth::cookie(headers, auth::KNOWN_COOKIE).unwrap_or_default();
+    let renewed = sqlx::query(
+        "UPDATE known_browsers SET expires_at = now() + make_interval(days => $3)
+         WHERE token_hash = $1 AND account_id = $2",
+    )
+    .bind(auth::token_hash(&known))
+    .bind(account_id)
+    .bind(auth::KNOWN_DAYS as i32)
+    .execute(&state.db)
+    .await?;
+    let known = if renewed.rows_affected() == 1 {
+        known
+    } else {
+        let known = auth::random_token();
+        sqlx::query(
+            "INSERT INTO known_browsers (token_hash, account_id, expires_at)
+             VALUES ($1, $2, now() + make_interval(days => $3))",
+        )
+        .bind(auth::token_hash(&known))
+        .bind(account_id)
+        .bind(auth::KNOWN_DAYS as i32)
+        .execute(&state.db)
+        .await?;
+        known
+    };
+    let secure = state.config.secure_cookies;
+    let mut cookies = HeaderMap::new();
+    for cookie in [
+        auth::session_cookie(&token, headers, secure),
+        auth::kept_cookie(
+            auth::KNOWN_COOKIE,
+            &known,
+            auth::KNOWN_DAYS,
+            headers,
+            secure,
+        ),
+    ] {
+        cookies.append(header::SET_COOKIE, cookie.parse().expect("ASCII cookie"));
+    }
+    Ok(cookies)
 }
 
 /// `POST /api/auth/login`.
@@ -113,8 +220,15 @@ pub async fn login(
     if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
+    // Nothing longer was ever stored, and it must not fill the count of wrong passwords.
+    if body.email.len() > 1024 || body.password.len() > 1024 {
+        return Err(AppError::BadRequest("wrong email or password".into()));
+    }
     let email = body.email.trim().to_lowercase();
-    let attempt = state.logins.attempt(&email)?;
+    let whose = counted_as(&state, &email, &headers).await?;
+    let attempt = state.logins.attempt(&whose).inspect_err(|_| {
+        tracing::warn!("sign-in refused: too many wrong passwords");
+    })?;
     let row: Option<(Uuid, String, String, String, bool, bool)> = sqlx::query_as(
         "SELECT id, email, name, password_hash, is_admin, totp_on_at IS NOT NULL
          FROM accounts WHERE lower(email) = $1",
@@ -124,6 +238,11 @@ pub async fn login(
     .await?;
     let hash = row.as_ref().map(|r| r.3.clone());
     let valid = auth::check_sign_in(&state, body.password.clone(), hash).await?;
+    if !valid {
+        // Not the address: people type their passwords there too.
+        let account = row.as_ref().map(|r| r.0);
+        tracing::warn!(account_id = ?account, "sign-in with a wrong password");
+    }
     let Some((id, email_db, name, _, is_admin, second_step)) = row.filter(|_| valid) else {
         attempt.wrong();
         return Err(AppError::BadRequest("wrong email or password".into()));
@@ -146,9 +265,9 @@ pub async fn login(
             ))?;
         second_step::require_code(&state, &account, code).await?;
     }
-    let cookie = start_session(&state, id, &headers).await?;
+    let cookies = start_session(&state, id, &headers).await?;
     tracing::info!(account_id = %id, "signed in");
-    Ok(([(header::SET_COOKIE, cookie)], Json(me(&state, &account))).into_response())
+    Ok((cookies, Json(me(&state, &account))).into_response())
 }
 
 /// `POST /api/auth/logout`: ends this session.
@@ -168,14 +287,14 @@ pub async fn logout(
     if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
-    if let Some(token) = auth::cookie(&headers, auth::SESSION_COOKIE) {
+    if let Some(token) = auth::session_token(&headers) {
         sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
             .bind(auth::token_hash(&token))
             .execute(&state.db)
             .await?;
     }
-    let clear = HeaderValue::from_str(&auth::clear_session_cookie()).expect("ASCII cookie");
-    Ok(([(header::SET_COOKIE, clear)], StatusCode::NO_CONTENT).into_response())
+    let clear = auth::clear_session_cookies();
+    Ok((clear, StatusCode::NO_CONTENT).into_response())
 }
 
 /// `GET /api/me`: the signed-in account, or 401.
@@ -303,7 +422,7 @@ pub async fn accept_invite(
             if name.is_empty() || name.chars().count() > 80 {
                 return Err(AppError::BadRequest("a name of 1 to 80 characters".into()));
             }
-            check_password(&body.password)?;
+            check_new_password(&body.password, &[&email, name])?;
             let taken: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(email) = $1)",
             )
@@ -366,8 +485,8 @@ pub async fn accept_invite(
     tracing::info!(%account_id, new_account, "invitation accepted");
     let mut response = Json(serde_json::json!({ "network_id": invite.network_id })).into_response();
     if new_account {
-        let cookie = start_session(&state, account_id, &headers).await?;
-        response.headers_mut().insert(header::SET_COOKIE, cookie);
+        let cookies = start_session(&state, account_id, &headers).await?;
+        response.headers_mut().extend(cookies);
     }
     Ok(response)
 }
@@ -529,5 +648,24 @@ mod tests {
         assert!(normalize_email("ana@school").is_err());
         assert!(check_password("short").is_err());
         assert!(check_password("long enough pass").is_ok());
+        let own = ["ana@school.bg", "Ана Иванова"];
+        let ok = |password| check_new_password(password, &own).is_ok();
+        for easy in [
+            "anaivanova",
+            "Ана Иванова",
+            "ana@school.bg",
+            "йцукенгшщз",
+            "qwerty12345",
+        ] {
+            assert!(!ok(easy), "{easy}");
+        }
+        for good in [
+            "първа парола",
+            "парола на Ана",
+            "a teacher password",
+            "зелен трамвай 5",
+        ] {
+            assert!(ok(good), "{good}");
+        }
     }
 }

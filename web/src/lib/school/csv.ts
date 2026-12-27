@@ -76,11 +76,21 @@ export function parseCsv(text: string, separator = separatorOf(text)): CsvRow[] 
 const needsQuotes = (v: string, separator: string) =>
 	v.includes(separator) || /["\r\n]/.test(v) || v !== v.trim();
 
-/** Rows as CSV that `parseCsv` reads back unchanged. */
+/**
+ * Text a spreadsheet would run as a formula, such as an answer from someone's device that
+ * begins with `=`, gets the apostrophe that tells it not to. Numbers stay numbers.
+ */
+export const asText = (v: string) =>
+	/^[=+\-@\t\r]./.test(v) && !/^[+-]?[\d.,]+$/.test(v) ? `'${v}` : v;
+
+/** Rows as CSV that `parseCsv` reads back unchanged, but for what looks like a formula. */
 export function writeCsv(rows: string[][], separator: ';' | ',' = ';'): string {
 	return rows
 		.map((r) =>
-			r.map((v) => (needsQuotes(v, separator) ? `"${v.replaceAll('"', '""')}"` : v)).join(separator)
+			r
+				.map(asText)
+				.map((v) => (needsQuotes(v, separator) ? `"${v.replaceAll('"', '""')}"` : v))
+				.join(separator)
 		)
 		.join('\r\n')
 		.concat('\r\n');

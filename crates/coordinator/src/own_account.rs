@@ -3,7 +3,9 @@
 //! platform admin sends the links.
 
 use crate::{
-    accounts::{check_password, me, normalize_email, require_admin, start_session},
+    accounts::{
+        check_new_password, check_password, me, normalize_email, require_admin, start_session,
+    },
     api::AppError,
     auth, db, flags, journal, networks,
     state::AppState,
@@ -11,7 +13,7 @@ use crate::{
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
 };
 use protocol::api::{
@@ -372,13 +374,17 @@ pub async fn use_password_link(
          RETURNING email, name, is_admin, totp_on_at IS NOT NULL",
     )
     .bind(account)
-    .bind(hashed(body.password).await?)
+    .bind(hashed(body.password.clone()).await?)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM sessions WHERE account_id = $1")
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
+    // Refused only now that the link says whose it is; nothing is committed yet.
+    check_new_password(&body.password, &[&email, &name])?;
+    for sql in [
+        "DELETE FROM sessions WHERE account_id = $1",
+        "DELETE FROM known_browsers WHERE account_id = $1",
+    ] {
+        sqlx::query(sql).bind(account).execute(&mut *tx).await?;
+    }
     sqlx::query("DELETE FROM access_requests WHERE lower(email) = lower($1)")
         .bind(&email)
         .execute(&mut *tx)
@@ -390,7 +396,7 @@ pub async fn use_password_link(
     if second_step {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
-    let cookie = start_session(&state, account, &headers).await?;
+    let cookies = start_session(&state, account, &headers).await?;
     let account = auth::Account {
         id: account,
         email,
@@ -398,7 +404,7 @@ pub async fn use_password_link(
         is_admin,
         second_step,
     };
-    Ok(([(header::SET_COOKIE, cookie)], Json(me(&state, &account))).into_response())
+    Ok((cookies, Json(me(&state, &account))).into_response())
 }
 
 /// `PATCH /api/me`: the account's name.
@@ -427,8 +433,8 @@ pub async fn update(
     Ok(Json(me(&state, &account)))
 }
 
-/// The signed-in account, once `password` is confirmed to be its own. Wrong ones count
-/// towards the sign-in limit, so an unlocked computer is no way to guess it.
+/// The signed-in account, once `password` is confirmed to be its own. Wrong ones are limited
+/// as at sign-in, so an unlocked computer is no way to guess it.
 pub(crate) async fn confirmed(
     state: &AppState,
     method: &Method,
@@ -436,8 +442,9 @@ pub(crate) async fn confirmed(
     password: String,
 ) -> Result<auth::Account, AppError> {
     let account = auth::require_account(state, method, headers).await?;
-    let email = account.email.to_lowercase();
-    let attempt = state.logins.attempt(&email)?;
+    // Its own count: whoever guesses at the sign-in page must not stop someone signed in.
+    let whose = format!("password of {}", account.id);
+    let attempt = state.logins.attempt(&whose)?;
     let hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM accounts WHERE id = $1")
             .bind(account.id)
@@ -469,6 +476,7 @@ pub async fn change_password(
 ) -> Result<StatusCode, AppError> {
     check_password(&body.password)?;
     let account = confirmed(&state, &method, &headers, body.current).await?;
+    check_new_password(&body.password, &[&account.email, &account.name])?;
     let hash = hashed(body.password).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE accounts SET password_hash = $2 WHERE id = $1")
@@ -479,6 +487,11 @@ pub async fn change_password(
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND token_hash <> $2")
         .bind(account.id)
         .bind(auth::this_session(&headers))
+        .execute(&mut *tx)
+        .await?;
+    // Whoever knew the old password may have made a browser of theirs known.
+    sqlx::query("DELETE FROM known_browsers WHERE account_id = $1")
+        .bind(account.id)
         .execute(&mut *tx)
         .await?;
     // A link made for the forgotten password is of no use any more.
@@ -541,10 +554,12 @@ pub(crate) async fn open_sessions(
     let rows: Vec<(Uuid, String, OffsetDateTime, OffsetDateTime, bool)> = sqlx::query_as(
         "SELECT id, device, created_at, last_used_at, token_hash = $2 FROM sessions
          WHERE account_id = $1 AND expires_at > now()
+           AND last_used_at > now() - make_interval(days => $3)
          ORDER BY token_hash = $2 DESC, last_used_at DESC",
     )
     .bind(account)
     .bind(auth::this_session(headers))
+    .bind(auth::IDLE_DAYS)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -587,6 +602,17 @@ pub async fn end_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Until the transaction ends nobody else leaves, is removed or loses a role: two last
+/// owners or admins leaving together would each see the other still there.
+pub(crate) async fn one_leaves_at_a_time(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('delete account'))")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// `POST /api/me/delete`: deletes the signed-in account. Refused while a network would be
 /// left without an owner, or the platform without an admin.
 #[utoipa::path(
@@ -606,11 +632,7 @@ pub async fn delete(
 ) -> Result<Response, AppError> {
     let account = confirmed(&state, &method, &headers, body.password).await?;
     let mut tx = state.db.begin().await?;
-    // Leaving is one at a time: two last owners or admins leaving together would each see
-    // the other still there.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('delete account'))")
-        .execute(&mut *tx)
-        .await?;
+    one_leaves_at_a_time(&mut tx).await?;
     let last_admin: bool = sqlx::query_scalar(
         "SELECT is_admin AND NOT EXISTS (SELECT 1 FROM accounts WHERE is_admin AND id <> $1)
          FROM accounts WHERE id = $1",
@@ -654,6 +676,5 @@ pub async fn delete(
         .await?;
     tx.commit().await?;
     tracing::info!(account_id = %account.id, "account deleted by its owner");
-    let clear = HeaderValue::from_str(&auth::clear_session_cookie()).expect("ASCII cookie");
-    Ok(([(header::SET_COOKIE, clear)], StatusCode::NO_CONTENT).into_response())
+    Ok((auth::clear_session_cookies(), StatusCode::NO_CONTENT).into_response())
 }

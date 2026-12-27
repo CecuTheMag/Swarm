@@ -43,7 +43,10 @@ test('the organiser switches a device off, with the password', async ({
 		await expect(page.getByTestId('render-devices')).toHaveText('1');
 		await expect(page.getByTestId('chaos-panel')).toHaveCount(0);
 
-		await page.evaluate((pw) => localStorage.setItem('swarm-submit-password', pw), SUBMIT_PASSWORD);
+		await page.evaluate(
+			(pw) => sessionStorage.setItem('swarm-submit-password', pw),
+			SUBMIT_PASSWORD
+		);
 		await page.reload();
 		await expect(page.getByTestId('chaos-panel')).toBeVisible();
 		await switchOff(page, worker);

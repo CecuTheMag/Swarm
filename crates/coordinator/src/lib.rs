@@ -37,8 +37,8 @@ pub mod ws;
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
-    http::{HeaderValue, header},
+    extract::{DefaultBodyLimit, MatchedPath, Request},
+    http::{HeaderValue, StatusCode, header},
     middleware,
     response::Response,
     routing::{get, patch, post},
@@ -306,7 +306,25 @@ pub fn router(state: AppState) -> Router {
         Some(dir) => app.nest_service("/runtimes", tower_http::services::ServeDir::new(dir)),
         None => app,
     };
-    app.layer(middleware::map_response(security_headers))
+    app.layer(middleware::from_fn(note_refusals))
+        .layer(middleware::map_response(security_headers))
+}
+
+/// Writes in the log what was asked for and refused, so that someone trying doors is seen
+/// (spec 0059): the route as the server names it, never the address with what is in it.
+async fn note_refusals(request: Request, next: middleware::Next) -> Response {
+    let method = request.method().clone();
+    let route = request.extensions().get::<MatchedPath>().cloned();
+    let response = next.run(request).await;
+    let status = response.status();
+    if matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    ) {
+        let route = route.as_ref().map_or("", MatchedPath::as_str);
+        tracing::info!(status = status.as_u16(), %method, route, "refused");
+    }
+    response
 }
 
 /// What every response says about itself (spec 0016). The coordinator serves JSON,
@@ -325,6 +343,11 @@ async fn security_headers(mut response: Response) -> Response {
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
+    // What does not say otherwise is somebody's: the next person at a shared computer must
+    // not find it in the browser (spec 0059).
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     response
 }
 

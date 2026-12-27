@@ -1,6 +1,7 @@
 // Language-model jobs in the console (spec 0017): prompts from a file or the form, and
 // the answers saved as a table.
 import { writeXlsx } from '#lib/files/xlsx.ts';
+import { asText } from '#lib/school/csv.ts';
 
 /**
  * Prompts from text: JSON Lines (each line a string, or an object with a `prompt`), or
@@ -37,7 +38,7 @@ const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"`
  */
 export function answersCsv(prompts: string[], answers: (string | null)[]): string {
 	const rows = answerRows(prompts, answers).map((r) => r.map(String));
-	return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+	return '﻿' + rows.map((r) => r.map((v) => cell(asText(v))).join(',')).join('\r\n') + '\r\n';
 }
 
 const answerRows = (prompts: string[], answers: (string | null)[]): (string | number)[][] => [

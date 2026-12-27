@@ -8,6 +8,7 @@ use crate::{
     catalog,
     db::{self, DeviceRecord},
     hours, journal,
+    own_account::one_leaves_at_a_time,
     state::AppState,
     templates,
 };
@@ -649,12 +650,12 @@ pub async fn members(
     ))
 }
 
-async fn owners(state: &AppState, id: Uuid) -> Result<i64, AppError> {
+async fn owners(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: Uuid) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM memberships WHERE network_id = $1 AND role = 'owner'",
     )
     .bind(id)
-    .fetch_one(&state.db)
+    .fetch_one(&mut **tx)
     .await?)
 }
 
@@ -677,23 +678,26 @@ pub async fn update_member(
     Json(body): Json<UpdateMember>,
 ) -> Result<StatusCode, AppError> {
     let access = auth::manager(&state, &method, &headers, id, Role::Owner).await?;
+    let mut tx = state.db.begin().await?;
+    one_leaves_at_a_time(&mut tx).await?;
     let current: Option<String> = sqlx::query_scalar(
         "SELECT role FROM memberships WHERE network_id = $1 AND account_id = $2",
     )
     .bind(id)
     .bind(account_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let current = current.ok_or(AppError::NotFound)?;
-    if current == "owner" && body.role != Role::Owner && owners(&state, id).await? <= 1 {
+    if current == "owner" && body.role != Role::Owner && owners(&mut tx, id).await? <= 1 {
         return Err(AppError::BadRequest("a network needs an owner".into()));
     }
     sqlx::query("UPDATE memberships SET role = $3 WHERE network_id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)
         .bind(body.role.as_str())
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     if current != body.role.as_str() {
         journal::by(&access, Did::RoleChanged)
             .person(account_id)
@@ -725,22 +729,25 @@ pub async fn remove_member(
     if me != Some(account_id) && access.role < Role::Owner {
         return Err(AppError::Forbidden);
     }
+    let mut tx = state.db.begin().await?;
+    one_leaves_at_a_time(&mut tx).await?;
     let role: Option<String> = sqlx::query_scalar(
         "SELECT role FROM memberships WHERE network_id = $1 AND account_id = $2",
     )
     .bind(id)
     .bind(account_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let role = role.ok_or(AppError::NotFound)?;
-    if role == "owner" && owners(&state, id).await? <= 1 {
+    if role == "owner" && owners(&mut tx, id).await? <= 1 {
         return Err(AppError::BadRequest("a network needs an owner".into()));
     }
     sqlx::query("DELETE FROM memberships WHERE network_id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     let line = if me == Some(account_id) {
         journal::by(&access, Did::MemberLeft)
     } else {
@@ -1241,7 +1248,7 @@ pub async fn job_picture(
         [
             (axum::http::header::CONTENT_TYPE, "image/png"),
             // A decided picture never changes.
-            (axum::http::header::CACHE_CONTROL, "private, max-age=86400"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
         ],
         png,
     )

@@ -25,6 +25,10 @@ const SAID: [RegExp, Say][] = [
 	[/^the second step is already on$/, 'Втората стъпка вече е включена. Презаредете страницата.'],
 	[/^the second step is off$/, 'Втората стъпка е изключена. Презаредете страницата.'],
 	[/^a valid email address$/, 'Проверете имейла: изглежда непълен.'],
+	[
+		/^a password that is harder to guess$/,
+		'Тази парола се налучква лесно. Сложете три-четири случайни думи или по-дълго изречение.'
+	],
 	[/^a password of at least (\S+) characters$/, (n) => `Паролата трябва да е поне ${n} знака.`],
 	[/^could not set the password$/, 'Паролата не можа да се запази. Опитайте пак.'],
 	[/^a name of (?:1 to|at most) (\S+) characters$/, (n) => `Напишете име до ${n} знака.`],

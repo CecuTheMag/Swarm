@@ -172,7 +172,11 @@ async fn no_column_about_a_person_is_forgotten(db: PgPool) {
         "feature_flags.updated_by",
     ];
     /// Hashes only: they say nothing to the person, and would help someone who took the file.
-    const SECRETS: &[&str] = &["password_links.account_id", "recovery_codes.account_id"];
+    const SECRETS: &[&str] = &[
+        "password_links.account_id",
+        "recovery_codes.account_id",
+        "known_browsers.account_id",
+    ];
 
     let mut found: Vec<String> = sqlx::query_scalar(
         "SELECT c.conrelid::regclass::text || '.' || a.attname

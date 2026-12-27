@@ -168,9 +168,17 @@ pub async fn forget_expired(db: &PgPool) -> sqlx::Result<u64> {
             "DELETE FROM journal WHERE at < now() - make_interval(days => $1)",
             journal::KEEP_DAYS,
         ),
-        // These two carry their own end.
+        // These carry their own end.
         (
             "DELETE FROM sessions WHERE expires_at < now() - make_interval(days => $1)",
+            0,
+        ),
+        (
+            "DELETE FROM sessions WHERE last_used_at < now() - make_interval(days => $1)",
+            auth::IDLE_DAYS,
+        ),
+        (
+            "DELETE FROM known_browsers WHERE expires_at < now() - make_interval(days => $1)",
             0,
         ),
         (

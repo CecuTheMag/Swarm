@@ -16,7 +16,15 @@ use uuid::Uuid;
 pub const PUBLIC_NETWORK: Uuid = Uuid::from_u128(1);
 
 pub const SESSION_COOKIE: &str = "swarm_session";
+/// The same for browsers on a server with TLS: under this name they take the cookie only
+/// from the site itself over HTTPS, never from a neighbouring name (spec 0059).
+const HOST_SESSION_COOKIE: &str = "__Host-swarm_session";
 pub const SESSION_DAYS: i64 = 30;
+/// A session nobody used for this long ends before that.
+pub const IDLE_DAYS: i32 = 14;
+/// Marks a browser its account signed in from, also after signing out.
+pub const KNOWN_COOKIE: &str = "swarm_known";
+pub const KNOWN_DAYS: i64 = 180;
 pub const MIN_PASSWORD_LEN: usize = 10;
 
 /// Prefix of API keys, so a leaked one is recognisable in logs and scanners.
@@ -112,22 +120,51 @@ fn secure(headers: &HeaderMap) -> bool {
         .is_some_and(|o| o.starts_with("https://"))
 }
 
+/// The token of the session the request came with, if any.
+pub fn session_token(headers: &HeaderMap) -> Option<String> {
+    cookie(headers, HOST_SESSION_COOKIE).or_else(|| cookie(headers, SESSION_COOKIE))
+}
+
 /// `always_secure` marks it `Secure` whatever the page was served over: a coordinator
 /// that serves TLS is in production, where no page should be plain (spec 0023).
 pub fn session_cookie(token: &str, headers: &HeaderMap, always_secure: bool) -> String {
+    // Browsers say where a request comes from; the desktop app does not, and looks for the
+    // plain name.
+    let name = if always_secure && headers.contains_key("sec-fetch-site") {
+        HOST_SESSION_COOKIE
+    } else {
+        SESSION_COOKIE
+    };
+    kept_cookie(name, token, SESSION_DAYS, headers, always_secure)
+}
+
+/// A cookie for this site only, that scripts cannot read.
+pub fn kept_cookie(
+    name: &str,
+    value: &str,
+    days: i64,
+    headers: &HeaderMap,
+    always_secure: bool,
+) -> String {
+    let secure = if always_secure || secure(headers) {
+        "; Secure"
+    } else {
+        ""
+    };
     format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
-        SESSION_DAYS * 24 * 3600,
-        if always_secure || secure(headers) {
-            "; Secure"
-        } else {
-            ""
-        }
+        "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{secure}",
+        days * 24 * 3600
     )
 }
 
-pub fn clear_session_cookie() -> String {
-    format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+/// Takes the session away from the browser, under whichever name it has it.
+pub fn clear_session_cookies() -> HeaderMap {
+    let mut clear = HeaderMap::new();
+    for (name, secure) in [(SESSION_COOKIE, ""), (HOST_SESSION_COOKIE, "; Secure")] {
+        let cookie = format!("{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}");
+        clear.append(header::SET_COOKIE, cookie.parse().expect("ASCII cookie"));
+    }
+    clear
 }
 
 /// A request that changes something on a session's authority must come from this
@@ -165,7 +202,7 @@ pub async fn session_account(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<Account>, AppError> {
-    let Some(token) = cookie(headers, SESSION_COOKIE) else {
+    let Some(token) = session_token(headers) else {
         return Ok(None);
     };
     let token = token_hash(&token);
@@ -174,9 +211,11 @@ pub async fn session_account(
                 s.last_used_at < now() - interval '5 minutes'
          FROM sessions s
          JOIN accounts a ON a.id = s.account_id
-         WHERE s.token_hash = $1 AND s.expires_at > now()",
+         WHERE s.token_hash = $1 AND s.expires_at > now()
+           AND s.last_used_at > now() - make_interval(days => $2)",
     )
     .bind(&token)
+    .bind(IDLE_DAYS)
     .fetch_optional(&state.db)
     .await?;
     let Some((id, email, name, is_admin, second_step, stale)) = row else {
@@ -200,7 +239,7 @@ pub async fn session_account(
 
 /// The hash of the session the request came with.
 pub fn this_session(headers: &HeaderMap) -> Vec<u8> {
-    token_hash(&cookie(headers, SESSION_COOKIE).unwrap_or_default())
+    token_hash(&session_token(headers).unwrap_or_default())
 }
 
 /// The browser and the system of whoever signs in, as "Firefox · Windows": names that are
@@ -296,7 +335,7 @@ pub async fn network_access(
         && state.config.open_public
         && state.config.submit_token.is_none()
         && bearer(headers).is_none()
-        && cookie(headers, SESSION_COOKIE).is_none()
+        && session_token(headers).is_none()
     {
         return Ok(Access {
             network_id,
