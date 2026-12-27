@@ -18,12 +18,13 @@ use protocol::api::{
     AccessKind, AccessRequestView, AskAccess, ChangePassword, DeleteMe, JournalAction, Me,
     OneTimeLink, PasswordLinkInfo, SessionView, SetPassword, UpdateMe,
 };
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Requests kept at once: anyone may ask, so the table must not grow without end.
 pub const MAX_REQUESTS: i64 = 200;
-const REQUEST_DAYS: i32 = 30;
+pub const REQUEST_DAYS: i32 = 30;
 const PASSWORD_LINK_HOURS: i32 = 48;
 
 fn short(text: &str, max: usize, what: &str) -> Result<String, AppError> {
@@ -528,26 +529,34 @@ pub async fn sessions(
     headers: HeaderMap,
 ) -> Result<Json<Vec<SessionView>>, AppError> {
     let account = auth::require_account(&state, &method, &headers).await?;
+    Ok(Json(open_sessions(&state.db, account.id, &headers).await?))
+}
+
+/// The sessions of `account`, the one that asks first, then the last used.
+pub(crate) async fn open_sessions(
+    db: &PgPool,
+    account: Uuid,
+    headers: &HeaderMap,
+) -> sqlx::Result<Vec<SessionView>> {
     let rows: Vec<(Uuid, String, OffsetDateTime, OffsetDateTime, bool)> = sqlx::query_as(
         "SELECT id, device, created_at, last_used_at, token_hash = $2 FROM sessions
          WHERE account_id = $1 AND expires_at > now()
          ORDER BY token_hash = $2 DESC, last_used_at DESC",
     )
-    .bind(account.id)
-    .bind(auth::this_session(&headers))
-    .fetch_all(&state.db)
+    .bind(account)
+    .bind(auth::this_session(headers))
+    .fetch_all(db)
     .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(id, device, since, last_used, this)| SessionView {
-                id,
-                device,
-                since: db::unix_ms(since),
-                last_used: db::unix_ms(last_used),
-                this,
-            })
-            .collect(),
-    ))
+    Ok(rows
+        .into_iter()
+        .map(|(id, device, since, last_used, this)| SessionView {
+            id,
+            device,
+            since: db::unix_ms(since),
+            last_used: db::unix_ms(last_used),
+            this,
+        })
+        .collect())
 }
 
 /// `DELETE /api/me/sessions/{id}`: signs one of them out.

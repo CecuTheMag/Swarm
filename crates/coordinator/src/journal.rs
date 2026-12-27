@@ -18,7 +18,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-const KEEP_DAYS: i32 = 365;
+pub const KEEP_DAYS: i32 = 365;
 const PAGE: i64 = 50;
 
 /// One line, to be [`Line::write`]-ten once the thing is done.

@@ -40,6 +40,79 @@ pub struct SessionView {
     pub this: bool,
 }
 
+/// Everything the server keeps about a person (spec 0055). Times are Unix milliseconds.
+/// Other people are never named in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct MyData {
+    #[ts(type = "number")]
+    pub written_at: i64,
+    pub email: String,
+    pub name: String,
+    pub platform_admin: bool,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    #[ts(type = "number | null")]
+    pub last_login_at: Option<i64>,
+    #[ts(type = "number | null")]
+    pub second_step_since: Option<i64>,
+    pub networks: Vec<MyNetwork>,
+    pub sessions: Vec<SessionView>,
+    pub invitations: Vec<MyInvitation>,
+    pub requests: Vec<MyRequest>,
+    pub journal: Vec<MyJournalLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct MyNetwork {
+    pub network: String,
+    pub role: Role,
+    #[ts(type = "number")]
+    pub since: i64,
+}
+
+/// An invitation sent to the person's address, or that they used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct MyInvitation {
+    pub network: Option<String>,
+    #[ts(type = "number")]
+    pub sent_at: i64,
+    #[ts(type = "number | null")]
+    pub used_at: Option<i64>,
+}
+
+/// What the person wrote when asking for an account or a new password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct MyRequest {
+    pub name: String,
+    pub note: String,
+    #[ts(type = "number")]
+    pub sent_at: i64,
+}
+
+/// A line of a journal (spec 0053) that is about the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct MyJournalLine {
+    #[ts(type = "number")]
+    pub at: i64,
+    /// None for the platform's own journal.
+    pub network: Option<String>,
+    pub action: JournalAction,
+    pub by_me: bool,
+    pub to_me: bool,
+    pub thing: Option<String>,
+    pub detail: Option<String>,
+}
+
 /// The second step at sign-in (spec 0052).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

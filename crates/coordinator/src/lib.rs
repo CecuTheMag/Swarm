@@ -20,6 +20,7 @@ pub mod old_jobs;
 pub mod openai;
 pub mod openapi;
 pub mod own_account;
+pub mod privacy;
 pub mod ready;
 pub mod render;
 pub mod retention;
@@ -101,6 +102,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/networks/{id}/journal", get(journal::network))
         .route("/api/admin/journal", get(journal::platform))
         .route("/api/me/sessions", get(own_account::sessions))
+        .route("/api/me/export", get(privacy::export))
         .route(
             "/api/me/sessions/{id}",
             axum::routing::delete(own_account::end_session),
@@ -381,6 +383,12 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(cleared = n, "cleared finished jobs' copies of results"),
                 Err(e) => tracing::error!(error = %e, "clearing finished jobs' copies failed"),
+            }
+            // The periods of the privacy page (spec 0055).
+            match privacy::forget_expired(&state.db).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(rows = n, "deleted what is past its period"),
+                Err(e) => tracing::error!(error = %e, "deleting what is past its period failed"),
             }
             // Only in networks whose owner asked for it (spec 0039).
             match retention::thin_finished(&state.db).await {
