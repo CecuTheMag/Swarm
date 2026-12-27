@@ -3,7 +3,8 @@
 fail-on-severity: high
 only-fixed: true
 ignore:
-  # Memory used by Go's JSON decoder. age, which only encrypts our dumps, reads no JSON;
+  # Memory used by Go's JSON decoder. age and its helpers, which only encrypt our dumps
+  # and make keys, read no JSON;
   # Alpine builds it, and has not yet with the fixed Go.
   - vulnerability: GO-2026-7038
-    package: { name: stdlib, location: /usr/bin/age }
+    package: { name: stdlib, location: "/usr/bin/age*" }
