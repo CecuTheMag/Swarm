@@ -55,7 +55,7 @@ mkdir "$WORK/backups"
 docker run --rm swarm-restore-drill age-keygen >"$WORK/key" 2>/dev/null
 docker run --rm swarm-restore-drill age-keygen >"$WORK/other-key" 2>/dev/null
 chmod 600 "$WORK/key" "$WORK/other-key"
-docker run -d --name "$NET-backup" --network "$NET" -v "$WORK/backups:/backups" \
+docker run -d --name "$NET-backup" --network "$NET" -e BACKUP_WAIT=0 -v "$WORK/backups:/backups" \
 	-v "$ROOT/deploy/backup:/scripts:ro" -e PGHOST="$NET-db" -e PGUSER=swarm -e PGPASSWORD=swarm \
 	-e PGDATABASE=swarm -e SWARM_DATA_KEY="$DATA_KEY" -e BACKUP_AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key")" \
 	--entrypoint sh swarm-restore-drill /scripts/backup.sh >/dev/null

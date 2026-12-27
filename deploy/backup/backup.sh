@@ -55,9 +55,10 @@ rm -f /backups/*.part
 
 # A new version may change the tables at its first start, and a dump holds them all: it would
 # keep the site down until it ends. So the first waits until the coordinator answers, ten
-# minutes at most; a backup is wanted even when it never does.
+# minutes at most (BACKUP_WAIT, in tries of five seconds); a backup is wanted even when it
+# never does.
 i=0
-until nc -z -w 2 "${COORDINATOR_HOST:-coordinator}" 7700 2>/dev/null || [ "$i" -ge 120 ]; do
+until nc -z -w 2 "${COORDINATOR_HOST:-coordinator}" 7700 2>/dev/null || [ "$i" -ge "${BACKUP_WAIT:-120}" ]; do
   i=$((i + 1))
   sleep 5
 done
