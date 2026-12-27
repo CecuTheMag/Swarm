@@ -99,6 +99,10 @@ Next: the fixed choices and the contrast measure on new prompts. If they part th
 the model enters the catalog with that T; if not, with quorum 1, and the console says that
 pictures are not checked. Skipped steps stay uncaught either way.
 
+**Done on 27 December 2026** ([the run](../gates-january.md#images-the-run-27-december-2026)): on 12
+new prompts honest pictures and another seed part cleanly (at most 0.130, at least 0.371), one step
+fewer is caught 6 times of 12. Criterion 2 is still not met, for the skipped steps alone.
+
 ## Acceptance criteria
 
 1. A job of 20 prompts on two agents with the model makes 20 images of the asked size, in
