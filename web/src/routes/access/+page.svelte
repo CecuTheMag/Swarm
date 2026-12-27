@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
+	import { KEEP } from '#lib/privacy.ts';
 	import AuthCard from '#lib/ui/AuthCard.svelte';
 
 	// Asking the platform admin for an account, or for a new password (spec 0044). The
@@ -77,6 +78,10 @@
 			</label>
 		{/if}
 		{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
+		<p class="muted">
+			Молбата се пази най-много {KEEP.requestDays} дни.
+			<a href={resolve('/privacy')}>Какво пазим за вас</a>
+		</p>
 		<button type="submit" class="lg" disabled={busy}>Изпрати</button>
 		<p class="muted small">
 			Вижда го само администраторът на платформата. Изтрива се след 30 дни.

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './submit.ts';
 
@@ -75,6 +76,14 @@ test('from asking for an account to deleting it, without a mail service', async 
 	await person.getByTestId('me-current').fill('втора парола');
 	await person.getByRole('button', { name: 'Смени паролата' }).click();
 	await expect(person.getByText('Паролата е сменена.')).toBeVisible();
+
+	// Everything kept about them, in one file (spec 0055).
+	const saved = person.waitForEvent('download');
+	await person.getByTestId('me-export').click();
+	const file = await saved;
+	expect(file.suggestedFilename()).toBe('royak-my-data.json');
+	const mine = JSON.parse(await readFile(await file.path(), 'utf8'));
+	expect([mine.email, mine.name]).toEqual([email, 'Мария П.']);
 
 	await person.getByRole('button', { name: 'Искам да изтрия профила си' }).click();
 	await person.getByTestId('me-confirm').fill('трета парола');

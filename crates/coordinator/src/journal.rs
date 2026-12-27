@@ -198,7 +198,7 @@ pub async fn network(
     Path(id): Path<Uuid>,
     Query(q): Query<Before>,
 ) -> Result<Json<Vec<JournalEntry>>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     page(&state.db, Some(id), q.before).await
 }
 

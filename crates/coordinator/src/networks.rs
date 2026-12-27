@@ -305,7 +305,7 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateNetwork>,
 ) -> Result<Json<NetworkView>, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let mut rules = rules_of(&state, id).await?;
     let before = rules.clone();
     if let Some(name) = &body.name {
@@ -537,7 +537,7 @@ pub async fn update_device(
     Path((id, device_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateDevice>,
 ) -> Result<StatusCode, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let name = match &body.name {
         Some(n) if n.trim().is_empty() => Some(None),
         Some(n) => Some(Some(clean_name(n)?)),
@@ -589,7 +589,7 @@ pub async fn remove_device(
     headers: HeaderMap,
     Path((id, device_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let removed: Option<Option<String>> = sqlx::query_scalar(
         "UPDATE devices SET status = 'removed'
          WHERE id = $2 AND network_id = $1 AND status <> 'removed' RETURNING name",
@@ -624,7 +624,10 @@ pub async fn members(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<MemberView>>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    // A key does work and needs nobody's address.
+    let sees_all = access.key.is_none() && access.role >= Role::Admin;
+    let me = access.account.map(|a| a.id);
     let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
         "SELECT a.id, a.name, a.email, m.role FROM memberships m
          JOIN accounts a ON a.id = m.account_id WHERE m.network_id = $1 ORDER BY m.created_at",
@@ -638,7 +641,7 @@ pub async fn members(
                 Some(MemberView {
                     account_id,
                     name,
-                    email,
+                    email: (sees_all || me == Some(account_id)).then_some(email),
                     role: Role::parse(&role)?,
                 })
             })
@@ -673,7 +676,7 @@ pub async fn update_member(
     Path((id, account_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateMember>,
 ) -> Result<StatusCode, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Owner).await?;
     let current: Option<String> = sqlx::query_scalar(
         "SELECT role FROM memberships WHERE network_id = $1 AND account_id = $2",
     )
@@ -717,7 +720,7 @@ pub async fn remove_member(
     headers: HeaderMap,
     Path((id, account_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Viewer).await?;
     let me = access.account.as_ref().map(|a| a.id);
     if me != Some(account_id) && access.role < Role::Owner {
         return Err(AppError::Forbidden);
@@ -767,7 +770,7 @@ pub async fn invite(
     Path(id): Path<Uuid>,
     Json(body): Json<CreateInvite>,
 ) -> Result<(StatusCode, Json<CreatedInvite>), AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let role = body.role.unwrap_or(Role::Viewer);
     if role > access.role {
         return Err(AppError::Forbidden);
@@ -826,7 +829,7 @@ pub async fn api_keys(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<ApiKeyView>>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let rows: Vec<(Uuid, String, OffsetDateTime, Option<OffsetDateTime>)> = sqlx::query_as(
         "SELECT id, label, created_at, last_used_at FROM api_keys
          WHERE network_id = $1 AND revoked_at IS NULL ORDER BY created_at",
@@ -863,7 +866,7 @@ pub async fn create_api_key(
     Path(id): Path<Uuid>,
     Json(body): Json<CreateApiKey>,
 ) -> Result<(StatusCode, Json<CreatedApiKey>), AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let label = clean_name(&body.label)?;
     let key = format!("{}{}", auth::API_KEY_PREFIX, auth::random_token());
     let key_id = Uuid::now_v7();
@@ -899,7 +902,7 @@ pub async fn revoke_api_key(
     headers: HeaderMap,
     Path((id, key_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let label: Option<String> = sqlx::query_scalar(
         "UPDATE api_keys SET revoked_at = now()
          WHERE id = $2 AND network_id = $1 AND revoked_at IS NULL RETURNING label",

@@ -279,9 +279,9 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// Checks that the request may act on `network_id` with at least `min` role. API keys
-/// (and the submit token for the public network) act as admins of their network;
-/// accounts act with their membership's role. A network the caller cannot see is
-/// "not found", so its existence does not leak.
+/// (and the submit token for the public network) do the work of an admin ([`manager`] says
+/// what they may not); accounts act with their membership's role. A network the caller
+/// cannot see is "not found", so its existence does not leak.
 pub async fn network_access(
     state: &AppState,
     method: &Method,
@@ -340,6 +340,23 @@ pub async fn network_access(
         account: Some(account),
         key: None,
     })
+}
+
+/// As [`network_access`], for what only a person may do: people, keys, rules, devices and
+/// the journal. A key that could make keys or invite someone would outlive its own removal
+/// (spec 0056).
+pub async fn manager(
+    state: &AppState,
+    method: &Method,
+    headers: &HeaderMap,
+    network_id: Uuid,
+    min: Role,
+) -> Result<Access, AppError> {
+    let access = network_access(state, method, headers, network_id, min).await?;
+    if access.key.is_some() {
+        return Err(AppError::Forbidden);
+    }
+    Ok(access)
 }
 
 /// The network an API key (or the submit token) belongs to.

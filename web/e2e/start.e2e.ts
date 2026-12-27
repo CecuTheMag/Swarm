@@ -111,6 +111,15 @@ test('a recording: its length is said before it is sent', async ({ page }) => {
 		.getByTestId('recording')
 		.setInputFiles({ name: 'урок.wav', mimeType: 'audio/wav', buffer: wav(40) });
 	await expect(page.getByTestId('recording-length')).toHaveText('урок.wav · 0:40');
+	// Nothing leaves the browser before the question about those who are heard (spec 0055).
+	const sent: string[] = [];
+	page.on('request', (r) => {
+		if (r.method() === 'POST') sent.push(new URL(r.url()).pathname);
+	});
+	await page.getByTestId('start').click();
+	await expect(page.getByRole('alert')).toContainText('хората в записа са съгласни');
+	expect(sent.filter((path) => path.endsWith('/recordings'))).toEqual([]);
+	await page.getByTestId('agreed').check();
 	await page.getByTestId('start').click();
 	await expect(page).toHaveURL(/\/transcript$/, { timeout: 30_000 });
 	await expect(page.getByTestId('transcript')).toContainText('урок.wav');
@@ -160,6 +169,7 @@ test('a sample recording is one click away', async ({ page }) => {
 	await page.goto(`${url}/start/recording`);
 	await page.getByTestId('example').click();
 	await expect(page.getByTestId('recording-length')).toHaveText(/^Примерен запис · 0:0\d$/);
+	await expect(page.getByTestId('agreed')).toHaveCount(0);
 	await page.getByTestId('start').click();
 	await expect(page).toHaveURL(/\/transcript$/);
 	await deleteNetwork(page, url);

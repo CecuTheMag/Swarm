@@ -105,7 +105,7 @@
 			<li data-testid="member">
 				<div class="who">
 					<strong>{m.name}{m.account_id === account.me?.id ? ' (вие)' : ''}</strong>
-					<span class="muted">{m.email}</span>
+					{#if m.email}<span class="muted">{m.email}</span>{/if}
 				</div>
 				<div class="acts">
 					{#if owner && m.account_id !== account.me?.id}

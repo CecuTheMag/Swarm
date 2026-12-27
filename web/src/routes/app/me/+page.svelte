@@ -122,6 +122,18 @@
 	<SecondStep onchange={() => sessions?.load()} />
 	<Sessions bind:this={sessions} />
 
+	<div class="card">
+		<h2>Моите данни</h2>
+		<p class="muted">
+			Един файл с всичко, което пазим за вас: профил, мрежи, къде сте влезли, какво сте променяли.
+			<a href={resolve('/privacy')}>Какво пазим и докога</a>
+		</p>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a file of the coordinator, not a page -->
+		<a class="button secondary" href="/api/me/export" download data-testid="me-export">
+			Изтегли моите данни
+		</a>
+	</div>
+
 	<form class="card" onsubmit={remove}>
 		<h2>Изтриване на профила</h2>
 		<p class="muted">

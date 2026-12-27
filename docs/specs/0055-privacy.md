@@ -23,7 +23,11 @@ person can delete their account but not see what is kept about them.
    the pupil's) consent as a Word file with blanks for the school, the class, the purpose and the
    period. It is a draft for the school to approve: we do not decide for it. Before the first upload
    the page asks whether those who are heard have agreed.
-4. **Kept no longer than said.** What has a period goes hourly, not when someone next happens to
+   The bundled example needs no answer.
+4. **Addresses only for those who need them.** Members of a network see each other's names; the
+   e-mails only its administrators and the platform's. Our proxy's log of failures no longer
+   holds the visitor's address, headers or the page.
+5. **Kept no longer than said.** What has a period goes hourly, not when someone next happens to
    ask: requests for access after 30 days, ended sessions, used-up links for a password, the
    journals' lines after a year.
 

@@ -72,7 +72,7 @@
 		"Моделът не можа да напише обобщение ({0}).": "The model could not write a summary ({0}).",
 		"Кодът не е верен или вече е използван. Изчакайте следващия в приложението и опитайте пак.": "That code is not right, or was already used. Wait for the next one in the app and try again.",
 		"Нужен е и код от приложението на телефона ви.": "A code from the app on your phone is needed too.",
-		"Първо включете втората стъпка при влизане от „Моят профил“.": "First turn on the second step at sign-in, in “My profile”.",
+		"Първо включете втората стъпка при влизане от „Моят профил“.": "First turn on the second step at sign-in, in “My account”.",
 		"Втората стъпка вече е включена. Презаредете страницата.": "The second step is already on. Reload the page.",
 		"Втората стъпка е изключена. Презаредете страницата.": "The second step is off. Reload the page."
 	},
@@ -653,8 +653,35 @@
 		"нд su": "нд su",
 		"„{0}“": "“{0}”"
 	},
+	"lib/privacy.ts": {
+		"Отбележете, че хората в записа са съгласни. Без това не го изпращаме.": "Tick that the people in the recording agree. Without that we do not send it.",
+		"Съгласие за запис на уроци": "Consent to recording lessons",
+		"Образец. Училището го преглежда, променя и одобрява, преди да го раздаде.": "A draft. The school reads, changes and approves it before handing it out.",
+		"Училище: {0}": "School: {0}",
+		"Учител, който записва: {0}": "Teacher who records: {0}",
+		"Уроци (предмет, клас): {0}": "Lessons (subject, class): {0}",
+		"Записва се от {0} до {1}": "Recorded from {0} to {1}",
+		"Аз, {0}, родител или настойник на {1} от {2} клас, съм съгласен/съгласна гласът на детето ми да бъде записван в тези уроци.": "I, {0}, parent or guardian of {1} from class {2}, agree that my child's voice may be recorded in these lessons.",
+		"За какво.": "What for.",
+		"Компютър превръща записа в текст. Текстът се използва само за: {0}": "A computer turns the recording into text. The text is used only for: {0}",
+		"Къде.": "Where.",
+		"Записът отива по криптирана връзка до сървъра на Рояк и до компютрите в мрежата на училището, които правят текста. Не се дава на други хора и услуги и с него не се обучава изкуствен интелект.": "The recording goes over an encrypted connection to Royak's server and to the computers in the school's network that make the text. It is given to no other people or services, and no artificial intelligence is trained with it.",
+		"Колко време.": "For how long.",
+		"Звукът се изтрива от сървъра до минута, след като текстът е готов. В криптираните резервни копия на сървъра може да остане най-много {0} дни. Текстът се изтрива най-късно на {1}": "The sound is deleted from the server within a minute after the text is ready. It may stay in the server's encrypted backups for at most {0} days. The text is deleted by {1}",
+		"Доброволно е.": "It is voluntary.",
+		"Мога да откажа или да оттегля съгласието си по всяко време, като кажа на учителя. За детето няма последици, а записите и текстовете с неговия глас се изтриват.": "I may refuse, or withdraw my consent at any time, by telling the teacher. There are no consequences for the child, and the recordings and texts with their voice are deleted.",
+		"Кой отговаря.": "Who is responsible.",
+		"Училището е администратор на личните данни. Длъжностно лице по защита на данните: {0}. Мога да поискам да видя, поправя или изтрия данните, и да подам жалба до Комисията за защита на личните данни.": "The school is the controller of the personal data. Data protection officer: {0}. I may ask to see, correct or delete the data, and may complain to the Commission for Personal Data Protection.",
+		"Дата: {0}": "Date: {0}",
+		"Подпис на родителя: {0}": "Parent's signature: {0}",
+		"Подпис на ученика, ако е навършил 14 години: {0}": "Pupil's signature, if 14 or older: {0}"
+	},
 	"lib/sw.ts": {
 		"заявка": "query"
+	},
+	"lib/ui/Agreed.svelte": {
+		"Хората, които се чуват, са съгласни да бъдат записани. За ученици: и родителите им.": "The people heard in it agree to be recorded. For pupils: their parents too.",
+		"Какво става със записа и образец за съгласие": "What happens to the recording, and a consent form"
 	},
 	"lib/ui/AuthCard.svelte": {
 		"{0} · Рояк": "{0} · Royak"
@@ -784,7 +811,8 @@
 		"Без лични данни и без профил": "No personal data and no account",
 		"Спира, когато превключите на друго": "Stops when you switch to something else",
 		"Само проверени изчисления": "Only verified computations",
-		"Как пазим устройството ви": "How we protect your device"
+		"Как пазим устройството ви": "How we protect your device",
+		"Какво пазим за вас": "What we keep about you"
 	},
 	"routes/+error.svelte": {
 		"{0} · Рояк": "{0} · Royak",
@@ -814,7 +842,6 @@
 		"Отворен код · GPL-3.0": "Open source · GPL-3.0",
 		"Изчисленията принадлежат": "Computing belongs",
 		"на всички": "to everyone",
-		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни.": "A volunteer supercomputer in the browser. Open source, nothing to install, no personal data.",
 		"Участвай": "Take part",
 		"Включи се с код": "Join with a code",
 		"Самопроверка": "Self-test",
@@ -827,7 +854,9 @@
 		"Клетка": "Cell",
 		"Открити тайни на кошера": "Secrets of the hive found",
 		"Пазител на кошера": "Keeper of the hive",
-		"тайни {0}/6": "secrets {0}/6"
+		"тайни {0}/6": "secrets {0}/6",
+		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без профил за доброволците.": "A volunteer supercomputer in the browser. Open source, nothing to install, no account for volunteers.",
+		"Поверителност": "Privacy"
 	},
 	"routes/+page.svelte": {
 		"1 устройство": "1 device",
@@ -973,7 +1002,9 @@
 		"Име": "Name",
 		"Училище или организация и за какво ви трябва": "Your school or organisation, and what you need it for",
 		"Изпрати": "Send",
-		"Вижда го само администраторът на платформата. Изтрива се след 30 дни.": "Only the platform administrator sees it. It is deleted after 30 days."
+		"Вижда го само администраторът на платформата. Изтрива се след 30 дни.": "Only the platform administrator sees it. It is deleted after 30 days.",
+		"Молбата се пази най-много {0} дни.": "The request is kept for at most {0} days.",
+		"Какво пазим за вас": "What we keep about you"
 	},
 	"routes/app/+layout.svelte": {
 		"Мрежи": "Networks",
@@ -1039,7 +1070,7 @@
 		"Искане на достъп и на нова парола от страницата за вход": "Asking for access and a new password from the sign-in page",
 		"Първо включете втората стъпка": "First turn on the second step",
 		"Оттук се управляват всички профили, затова само парола не стига. Нужен е и код от телефона ви. Включва се веднъж.": "All profiles are managed from here, so a password alone is not enough. A code from your phone is needed too. You turn it on once.",
-		"Към „Моят профил“": "To “My profile”",
+		"Към „Моят профил“": "To “My account”",
 		"Изключи втората стъпка на {0}": "Turn off the second step of {0}",
 		"Да, изключи я": "Yes, turn it off",
 		"Изключи втората стъпка": "Turn off the second step",
@@ -1067,7 +1098,11 @@
 		"Паролата ви, за потвърждение": "Your password, to confirm",
 		"Изтрий профила ми": "Delete my account",
 		"Отказ": "Cancel",
-		"Искам да изтрия профила си": "I want to delete my account"
+		"Искам да изтрия профила си": "I want to delete my account",
+		"Моите данни": "My data",
+		"Един файл с всичко, което пазим за вас: профил, мрежи, къде сте влезли, какво сте променяли.": "One file with everything we keep about you: account, networks, where you are signed in, what you changed.",
+		"Какво пазим и докога": "What we keep and for how long",
+		"Изтегли моите данни": "Download my data"
 	},
 	"routes/app/n/[id]/+layout.svelte": {
 		"Начало": "Home",
@@ -1129,7 +1164,7 @@
 	"routes/app/n/[id]/api/+page.svelte": {
 		"API · {0} · Рояк": "API · {0} · Royak",
 		"Ключове за API": "API keys",
-		"С ключ програма пуска задачи в тази мрежа и чете резултатите им, без да влиза с профил. Ключът действа като администратор на мрежата, но не може да кани хора.": "With a key, a program starts jobs in this network and reads their results without signing in. The key acts as an administrator of the network, but cannot invite people.",
+		"С ключ програма пуска задачи в тази мрежа и чете резултатите им, без да влиза с профил. Хора, ключове, правила и устройства управлява само човек с профил.": "With a key, a program starts jobs in this network and reads their results without signing in. People, keys, rules and devices are managed only by a person with an account.",
 		"За какво е, напр. „Скрипт на лабораторията“": "What it is for, e.g. “The lab's script”",
 		"Етикет на ключа": "Label of the key",
 		"Създай ключ": "Create a key",
@@ -1894,7 +1929,7 @@
 		"Едно прочетено изречение от набора": "One sentence read aloud, from the collection",
 		"На какъв език се говори?": "Which language is spoken?",
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
-		"На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате. Когато записвате хора, първо ги попитайте.": "In Bulgarian one word in nine comes out wrong: read the text through before you use it. When you record people, ask them first."
+		"На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате.": "In Bulgarian one word in nine comes out wrong: read the text through before using it."
 	},
 	"routes/app/n/[id]/start/texts/+page.svelte": {
 		"Не е обикновен текст: {0}. Копирайте текста и го поставете в полето.": "Not plain text: {0}. Copy the text and paste it into the field.",
@@ -2443,5 +2478,58 @@
 		"Кой какво промени": "Who changed what",
 		"Вижда се от администраторите и собствениците на мрежата. Пази се една година и не може да се променя.": "Seen by the network's administrators and owners. Kept for a year; it cannot be altered.",
 		"Вижда се само от администраторите и собствениците на мрежата.": "Only the network's administrators and owners see this."
+	},
+	"routes/privacy/+page.svelte": {
+		"Поверителност · Рояк": "Privacy · Royak",
+		"Поверителност": "Privacy",
+		"Какво пазим за вас": "What we keep about you",
+		"Накратко: малко, на един сървър, и вие можете да го видите и изтриете. Няма реклами, няма проследяване и страниците не зареждат нищо от други сайтове.": "In short: little, on one server, and you can see and delete it. There are no ads, no tracking, and the pages load nothing from other sites.",
+		"Ако само помагате с устройството си": "If you only help with your device",
+		"Не искаме име, имейл или профил и не пазим интернет адреса ви с данните. Ако връзката се прекъсне, може да остане ред с него в техническия дневник на сървъра.": "We ask for no name, email or account, and do not keep your internet address with the data. If a connection breaks, a line with it may stay in the server's technical log.",
+		"Пазим случаен номер, който браузърът ви сам си е направил, вида на видеокартата, колко части е сметнало устройството и кога е било включено. За компютър с приложението: и името на компютъра. Така грешен резултат се проверява и не се повтаря.": "We keep a random number your browser made for itself, the kind of graphics card, how many parts the device has computed and when it was on. For a computer with the app: also the computer's name. This is how a wrong result is caught and not repeated.",
+		"Устройството получава само частите, които смята. Рояк не вижда файловете, снимките или другите ви страници.": "The device gets only the parts it computes. Royak does not see your files, photos or other pages.",
+		"Ако изчистите данните на сайта в браузъра, номерът изчезва и следващия път сте ново устройство.": "If you clear the site's data in the browser, the number is gone and next time you are a new device.",
+		"Ако имате профил": "If you have an account",
+		"Какво": "What",
+		"Докога": "Until when",
+		"Име и имейл. Самата парола не пазим, а само отпечатък, от който тя не може да се възстанови.": "Name and email. We do not keep the password itself, only a fingerprint it cannot be recovered from.",
+		"Докато изтриете профила": "Until you delete the account",
+		"Къде сте влезли: браузър, система и кога": "Where you are signed in: browser, system and when",
+		"До изход, най-много {0} дни": "Until you sign out, at most {0} days",
+		"Молба за достъп или за нова парола": "A request for access or for a new password",
+		"{0} дни": "{0} days",
+		"Кой какво е променил в мрежата: вижда го нейният администратор": "Who changed what in the network: its administrator sees it",
+		"Името ви виждат хората в мрежите, в които сте. Имейла ви виждат само администраторите на тези мрежи и на платформата.": "The people in your networks see your name. Only the administrators of those networks and of the platform see your email.",
+		"В": "In",
+		"„Моят профил“": "“My account”",
+		"можете да изтеглите всичко, което пазим за вас, и да изтриете профила си веднага.": "you can download everything we keep about you and delete your account at once.",
+		"Разписания, текстове, разговори с ИИ": "Timetables, texts, conversations with AI",
+		"Стоят в мрежата, в която сте ги пуснали. Виждат ги само нейните хора и ги смятат само нейните компютри.": "They stay in the network you started them in. Only its people see them and only its computers compute them.",
+		"В базата са шифровани, пътуват само по криптирана връзка и с тях не се обучава изкуствен интелект.": "They are encrypted in the database, travel only over encrypted connections, and no artificial intelligence is trained with them.",
+		"Пазят се, докато някой с право в мрежата ги изтрие. Междинните копия от всяко устройство се изтриват {0} дни след края на задачата.": "They are kept until someone with the right to in the network deletes them. The copies from each device are deleted {0} days after the job ends.",
+		"В общата мрежа е обратното: всичко пуснато там е видимо за всички. Не слагайте в нея нищо лично.": "The public network is the opposite: everything started there is visible to everyone. Put nothing personal in it.",
+		"Записи с гласове": "Recordings of voices",
+		"Отиват само до сървъра и до компютрите в мрежата ви, които правят текста.": "They go only to the server and to the computers in your network that make the text.",
+		"Звукът се изтрива от сървъра до минута след края на задачата. Ако сте го качили, без да пуснете задача: след {0} час. Компютрите не го запазват.": "The sound is deleted from the server within a minute after the job ends. If you uploaded it without starting a job: after {0} hour. The computers do not save it.",
+		"Текстът остава в мрежата, докато го изтриете.": "The text stays in the network until you delete it.",
+		"Гласът е лични данни, а учениците са деца. Преди да запишете урок, поискайте съгласие от родителите, а от 14 години и от самите ученици. Решава училището, не ние.": "A voice is personal data, and pupils are children. Before you record a lesson, ask the parents for consent, and from the age of 14 the pupils themselves too. The school decides, not we.",
+		"Ето образец, който училището да прегледа, промени и одобри. Не е правен съвет.": "Here is a draft for the school to read, change and approve. It is not legal advice.",
+		"Съгласие за запис.docx": "Consent to recording.docx",
+		"Изтегли образеца (Word)": "Download the draft (Word)",
+		"Къде е всичко това": "Where all this is",
+		"На един сървър, който поддържа авторът на Рояк.": "On one server, looked after by Royak's author.",
+		"Всяка нощ се прави резервно копие, шифровано с ключ, който не е на сървъра. Там стои {0} дни. Затова изтритото изчезва от копията малко по-късно. До три копия се пазят и извън сървъра, пак шифровани, за да не се загуби всичко с него.": "Every night a backup is made, encrypted with a key that is not on the server. It stays there for {0} days, so what is deleted leaves the backups a little later. Up to three copies are also kept away from the server, encrypted too, so that not everything is lost with it.",
+		"Който поддържа сървъра, технически може да стигне до данните на него. Ако това не е приемливо, училището може да пусне Рояк на свой сървър: кодът е отворен.": "Whoever looks after the server can technically reach the data on it. If that is not acceptable, the school can run Royak on a server of its own: the code is open.",
+		"Какво стои във вашия браузър": "What is in your browser",
+		"Една бисквитка, докато сте влезли, и една за езика на сайта.": "One cookie while you are signed in, and one for the site's language.",
+		"Настройките ви (тема, мощност), свалените модели и случайният номер на устройството. Само номерът стига до сървъра.": "Your settings (theme, power), the downloaded models and the device's random number. Only the number reaches the server.",
+		"Какво можете да поискате": "What you can ask for",
+		"Да видите, поправите, получите или изтриете данните си. Повечето става с бутон в": "To see, correct, receive or delete your data. Most of it is a button in",
+		". За разписание, запис или текст с вашето име попитайте администратора на мрежата, обикновено училището: то решава какво се качва. Ако не сте доволни от отговора, можете да се обърнете към Комисията за защита на личните данни.": ". About a timetable, recording or text with your name, ask the network's administrator, usually the school: it decides what is uploaded. If you are not satisfied with the answer, you can turn to the Commission for Personal Data Protection.",
+		"Имейлът, на който е пратена покана за мрежа. Поканата важи {0} дни.": "The email an invitation to a network was sent to. The invitation is valid for {0} days.",
+		"Докато изтриете профила или мрежата бъде изтрита": "Until you delete the account or the network is deleted",
+		"Връзка за нова парола": "A link for a new password",
+		"{0} часа": "{0} hours",
+		"Ако нещо на устройството се повреди и то само го поправи, пазим какво е станало {0} дни.": "If something on the device breaks and it repairs itself, we keep what happened for {0} days."
 	}
 }

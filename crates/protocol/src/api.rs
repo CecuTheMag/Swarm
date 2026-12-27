@@ -606,7 +606,8 @@ pub struct UpdateDevice {
 pub struct MemberView {
     pub account_id: Uuid,
     pub name: String,
-    pub email: String,
+    /// Only the network's administrators see the others' (spec 0055).
+    pub email: Option<String>,
     pub role: Role,
 }
 

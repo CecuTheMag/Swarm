@@ -2,7 +2,7 @@
 //! nothing past its period.
 
 use coordinator::{Config, State, accounts, privacy};
-use protocol::api::{CreatedInvite, JournalAction, MyData, NetworkView};
+use protocol::api::{CreatedInvite, JournalAction, MemberView, MyData, NetworkView};
 use reqwest::{Client, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -127,6 +127,30 @@ async fn a_person_gets_everything_about_them_and_nothing_about_others(db: PgPool
     );
     let stranger = Browser::new(&ana.origin).export().await;
     assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// The people of a network see each other's names; the addresses only its administrators.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn only_administrators_see_the_others_addresses(db: PgPool) {
+    let (admin, ana, network) = people(&db).await;
+    let emails = async |who: &Browser| {
+        let url = format!("{}/api/networks/{}/members", who.origin, network.id);
+        let res = who.http.get(url).send().await.unwrap();
+        let members: Vec<MemberView> = res.json().await.unwrap();
+        assert_eq!(members.len(), 2);
+        assert!(members.iter().all(|m| !m.name.is_empty()));
+        members
+            .into_iter()
+            .filter_map(|m| m.email)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(emails(&ana).await, [ADMIN.0, ANA.0]);
+    sqlx::query("UPDATE memberships SET role = 'viewer' WHERE role <> 'owner'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(emails(&ana).await, [ANA.0]);
+    assert_eq!(emails(&admin).await, [ADMIN.0, ANA.0]);
 }
 
 /// Every column that points at an account is in the file, or here with the reason it is not.

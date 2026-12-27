@@ -413,6 +413,7 @@
 			<Icon name="info" size={18} />
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a #section is added -->
 			<a href={resolve('/') + '#safety'}>Как пазим устройството ви</a>
+			· <a href={resolve('/privacy')}>Какво пазим за вас</a>
 		</li>
 	</ul>
 </main>

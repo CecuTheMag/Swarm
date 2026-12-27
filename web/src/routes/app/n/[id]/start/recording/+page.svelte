@@ -10,6 +10,8 @@
 	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
 	import { cut, decodeFile, decodeUlaw, SAMPLE_RATE } from '#lib/speech.ts';
 	import { asrCatalogText, asrCheckUrl } from '#lib/templates.ts';
+	import { NOT_ASKED } from '#lib/privacy.ts';
+	import Agreed from '#lib/ui/Agreed.svelte';
 	import FilePick from '#lib/ui/FilePick.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
@@ -99,9 +101,13 @@
 		}
 	});
 
+	// The example is one sentence read for everybody's use.
+	const isExample = $derived(name === 'Примерен запис');
+	let agreed = $state(false);
 	let single = $state(false);
 	async function make() {
 		if (!samples) throw new Error('Изберете запис.');
+		if (!agreed && !isExample) throw new Error(NOT_ASKED);
 		try {
 			step = 'Записът се качва…';
 			const chunks = await uploadRecording(id, samples, (share) => {
@@ -173,7 +179,7 @@
 				<strong>{name}</strong> · {clock((samples.length / SAMPLE_RATE) * 1000)}
 			</p>
 		{/if}
-		{#if name === 'Примерен запис' && samples}
+		{#if isExample && samples}
 			<p class="muted small">
 				Едно прочетено изречение от набора
 				<a href="https://huggingface.co/datasets/google/fleurs" rel="external">FLEURS</a> (CC BY 4.0).
@@ -198,8 +204,8 @@
 		/>
 		<p class="muted small">
 			На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате.
-			Когато записвате хора, първо ги попитайте.
 		</p>
+		{#if !isExample}<Agreed bind:checked={agreed} />{/if}
 	</StartFrame>
 {/if}
 

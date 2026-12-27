@@ -26,6 +26,7 @@ const OPEN: Record<string, string> = {
 	'/join': '/join',
 	'/login': '/login',
 	'/access': '/access',
+	'/privacy': '/privacy',
 	'/verify': '/verify',
 	'/dashboard': '/dashboard',
 	'/docs/api': '/docs/api',

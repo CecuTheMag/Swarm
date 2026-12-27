@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { NOT_ASKED } from '#lib/privacy.ts';
+	import Agreed from '#lib/ui/Agreed.svelte';
 	import FilePick from '#lib/ui/FilePick.svelte';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -375,11 +377,13 @@
 	});
 	let asrLanguage = $state('bg');
 	let asrFile = $state<File | null>(null);
+	let asrAgreed = $state(false);
 	/** What is being done with the recording before the job starts. */
 	let asrStep = $state<string | null>(null);
 
 	async function asrJob() {
 		if (!asrFile) throw new Error('Изберете запис.');
+		if (!asrAgreed) throw new Error(NOT_ASKED);
 		try {
 			asrStep = 'Записът се отваря…';
 			let samples: Float32Array;
@@ -1127,6 +1131,7 @@
 						onchange={(e) => (asrFile = e.currentTarget.files?.[0] ?? null)}
 					/>
 				</label>
+				<Agreed bind:checked={asrAgreed} />
 				<p class="muted small">
 					Устройствата изтеглят модела веднъж и го пазят. Лиценз: {asrChosen?.licence}. На български
 					моделът греши около една на девет думи: прегледайте текста, преди да го използвате.

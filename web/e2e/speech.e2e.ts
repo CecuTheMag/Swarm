@@ -55,6 +55,7 @@ test('a recording becomes a transcript with times', async ({ page, browser }, te
 	await page
 		.getByTestId('asr-file')
 		.setInputFiles({ name: 'урок.wav', mimeType: 'audio/wav', buffer: wav(40, 22) });
+	await page.getByTestId('agreed').check();
 	await page.getByTestId('start-job').click();
 	await page.getByTestId('transcript-link').first().click();
 
