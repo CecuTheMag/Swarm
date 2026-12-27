@@ -68,6 +68,9 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
     ssh {{server}} 'for name in SWARM_DB_PASSWORD SWARM_DB_ADMIN_PASSWORD; do grep -q "^$name=" ~/swarm.env || (umask 077 && echo "$name=$(openssl rand -hex 24)" >> ~/swarm.env); done'
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
     ssh {{server}} 'cd ~/swarm && SWARM_PATCHED=$(date +%F) docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml --profile public build --pull && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --remove-orphans'
+    # The tunnel of the public address (`just public`), where there is one: it has to follow the proxy
+    # to its networks, or the address answers 502.
+    ssh {{server}} 'cd ~/swarm && if docker inspect swarm-tailscale-1 >/dev/null 2>&1; then docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml --profile public up -d --no-deps tailscale; fi'
 
 # Whether each service on the server is as much apart as it should be (spec 0058).
 apart-check server=env_var_or_default("SWARM_SERVER", ""):
