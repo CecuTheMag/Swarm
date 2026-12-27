@@ -30,7 +30,7 @@ card transcribes some of them.
 **Whose ears.** Private networks only: a recording goes to the computers that transcribe
 it. The sound is deleted from the server within a minute of its job's end (done, failed or
 stopped) or of the network's deletion, and after an hour if no job used it; the transcript stays. A backup taken while a
-job runs holds its sound, encrypted (spec 0023), for the backup's 14 days. The sound is
+job runs holds its sound, encrypted (spec 0023), for the backup's 7 days. The sound is
 served with `no-store`, so no cache keeps it. Blobs are shared by hash between networks, so
 bytes another job keeps for good (a school) are not taken as sound, nor deleted as sound.
 

@@ -15,7 +15,7 @@ export const KEEP = {
 	copiesDays: 7,
 	incidentDays: 30,
 	unusedSoundHours: 1,
-	backupDays: 14
+	backupDays: 7
 } as const;
 
 /** Said by whoever sends a recording, before any of it leaves the browser. */

@@ -8,7 +8,7 @@
 # (SWARM_DATA_KEY, spec 0054), encrypted the same way: without it the dump is of no use.
 set -eu
 set -o pipefail
-KEEP="${BACKUP_KEEP_DAYS:-14}"
+KEEP="${BACKUP_KEEP_DAYS:-7}"
 HOUR="${BACKUP_HOUR:-3}"
 RECIPIENT="${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT: the owner's age public key}"
 
