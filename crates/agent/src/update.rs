@@ -177,14 +177,11 @@ impl Updater {
             .map_err(|()| anyhow::anyhow!("cannot use {scheme} for {ws_url}"))?;
         base.set_path("/agent/update/");
         base.set_query(None);
-        let mut http = reqwest::Client::builder()
+        let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
-            .read_timeout(Duration::from_secs(60));
-        if let Some(pem) = ca_pem {
-            http = http.tls_certs_only(
-                reqwest::Certificate::from_pem_bundle(pem).context("reading the CA file")?,
-            );
-        }
+            .read_timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
+            .tls_backend_preconfigured(worker_core::tls_config(ca_pem)?);
         let key = PublicKey::from_base64(key.trim()).context("reading the update key")?;
         Ok(Self {
             http: http.build()?,

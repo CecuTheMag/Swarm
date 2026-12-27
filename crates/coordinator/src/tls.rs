@@ -522,11 +522,8 @@ mod tests {
     #[tokio::test]
     async fn prefers_post_quantum_key_exchange() {
         let (dir, port, ca) = serve_localhost("pq").await;
-        let tokio_tungstenite::Connector::Rustls(worker) = sim_worker::private_ca(&ca).unwrap()
-        else {
-            panic!("the worker's private CA client is not rustls");
-        };
-        let group = handshake(port, (*worker).clone()).await.unwrap();
+        let worker = sim_worker::tls_config(Some(&ca)).unwrap();
+        let group = handshake(port, worker).await.unwrap();
         assert_eq!(group, rustls::NamedGroup::X25519MLKEM768);
 
         let classical = rustls::crypto::CryptoProvider {

@@ -74,24 +74,9 @@ pub fn remove(state: &Path) -> std::io::Result<()> {
 async fn download(ws_url: &str, ca_pem: Option<&[u8]>) -> anyhow::Result<Vec<u8>> {
     let r = sandbox::runtime();
     let mut from = Vec::new();
-    if let Ok(mut base) = reqwest::Url::parse(ws_url) {
-        let scheme = if base.scheme() == "wss" {
-            "https"
-        } else {
-            "http"
-        };
-        if base.set_scheme(scheme).is_ok() {
-            base.set_path(&format!("/runtimes/{}", r.python.zip));
-            base.set_query(None);
-            from.push(base.to_string());
-        }
-    }
+    from.extend(crate::llama::coordinator_url(ws_url, &r.python.zip));
     from.push(r.python.url.clone());
-    let mut http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(600));
-    if let Some(pem) = ca_pem {
-        http = http.tls_certs_only(reqwest::Certificate::from_pem_bundle(pem)?);
-    }
-    let http = http.build()?;
+    let http = crate::llama::client(ca_pem)?;
     let mut last = None;
     for url in from {
         match fetch(&http, &url).await {

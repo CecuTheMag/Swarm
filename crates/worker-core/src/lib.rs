@@ -508,6 +508,42 @@ pub fn compute_alignment(database: &[u8], params: &Value) -> anyhow::Result<Valu
     alignment_output(hits)
 }
 
+/// Refuses a unit larger than the coordinator ever makes. The coordinator checks the same
+/// when it takes a job, but the one that is asking may have been taken over, and this is
+/// the owner's computer (spec 0057): a tile of 60 000 × 60 000 would fill its memory.
+fn within_limits(template: &str, params: &Value) -> anyhow::Result<()> {
+    let fits = match template {
+        pi::ID => {
+            let p: pi::UnitParams = serde_json::from_value(params.clone())?;
+            p.samples <= pi::MAX_SAMPLES_PER_UNIT
+        }
+        pt::ID => {
+            let p: pt::UnitParams = serde_json::from_value(params.clone())?;
+            let inside = |from: u32, size: u32, whole: u32| {
+                (1..=pt::MAX_TILE).contains(&size)
+                    && whole <= pt::MAX_SIZE
+                    && from.checked_add(size).is_some_and(|end| end <= whole)
+            };
+            inside(p.x, p.w, p.width) && inside(p.y, p.h, p.height) && p.spp <= pt::MAX_SPP
+        }
+        tt::ID => {
+            let p: tt::UnitParams = serde_json::from_value(params.clone())?;
+            p.iterations <= tt::MAX_ITERATIONS
+        }
+        sw::ID => {
+            let p: sw::UnitParams = serde_json::from_value(params.clone())?;
+            p.sequence.len() <= sw::MAX_QUERY_LETTERS && p.top <= sw::MAX_TOP
+        }
+        // The sweep checks its own configuration; a program has its sandbox.
+        _ => true,
+    };
+    anyhow::ensure!(
+        fits,
+        "the unit is larger than any that Swarm makes; refusing it"
+    );
+    Ok(())
+}
+
 /// Where a unit's input comes from, if it needs one: the coordinator's `/api/{dir}`,
 /// by hash and file extension.
 pub fn needs_input<'a>(
@@ -542,6 +578,23 @@ struct Downloads {
     http: reqwest::Client,
     base: reqwest::Url,
     cache: HashMap<String, Arc<Vec<u8>>>,
+    cached_bytes: usize,
+}
+
+/// What downloads kept for later units may take together.
+const MAX_CACHED_BYTES: usize = 64 << 20;
+/// A download that sends nothing for this long, or is not done after the second, is
+/// given up: the session waits for it.
+const DOWNLOAD_SILENCE: Duration = Duration::from_secs(30);
+const DOWNLOAD_TIME: Duration = Duration::from_secs(300);
+
+/// The largest file a unit may refer to in `dir`: a program's module, or a school or a
+/// sequence database.
+fn largest(dir: &str) -> usize {
+    match dir {
+        "modules" => programs::MAX_MODULE_BYTES,
+        _ => sw::MAX_DATABASE_BYTES,
+    }
 }
 
 impl Downloads {
@@ -555,19 +608,21 @@ impl Downloads {
         base.set_scheme(scheme)
             .map_err(|()| anyhow::anyhow!("cannot use {scheme} for {}", opts.url))?;
         base.set_path("/api/");
-        let mut http = reqwest::Client::builder();
+        let mut http = reqwest::Client::builder()
+            .read_timeout(DOWNLOAD_SILENCE)
+            .timeout(DOWNLOAD_TIME)
+            // Never sent on: it could be to an address inside the owner's home, and the
+            // error would tell the server what answers there.
+            .redirect(reqwest::redirect::Policy::none())
+            .tls_backend_preconfigured(tls_config(opts.ca_pem.as_deref())?);
         if let (Some(addr), Some(host)) = (opts.connect_to, base.host_str()) {
             http = http.resolve(host, addr);
-        }
-        if let Some(pem) = &opts.ca_pem {
-            http = http.tls_certs_only(
-                reqwest::Certificate::from_pem_bundle(pem).context("reading the CA file")?,
-            );
         }
         Ok(Self {
             http: http.build()?,
             base,
             cache: HashMap::new(),
+            cached_bytes: 0,
         })
     }
 
@@ -581,19 +636,32 @@ impl Downloads {
         if let Some(bytes) = self.cache.get(sha256) {
             return Ok(bytes.clone());
         }
+        if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("the unit names its input by something that is not a hash");
+        }
         let url = self.base.join(&format!("{dir}/{sha256}{extension}"))?;
-        let bytes = self
-            .http
-            .get(url)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?;
+        let mut answer = self.http.get(url).send().await?;
+        let status = answer.status();
+        if !status.is_success() {
+            bail!("{dir}/{sha256}: the server answered {}", status.as_u16());
+        }
+        let most = largest(dir);
+        let mut bytes = Vec::new();
+        while let Some(piece) = answer.chunk().await? {
+            if bytes.len() + piece.len() > most {
+                bail!("{dir}/{sha256} is over {most} bytes; refusing to read it");
+            }
+            bytes.extend_from_slice(&piece);
+        }
         if hex::encode(Sha256::digest(&bytes)) != sha256 {
             bail!("{dir}/{sha256} hash mismatch; refusing to run");
         }
-        let bytes = Arc::new(bytes.to_vec());
+        let bytes = Arc::new(bytes);
+        if self.cached_bytes + bytes.len() > MAX_CACHED_BYTES {
+            self.cache.clear();
+            self.cached_bytes = 0;
+        }
+        self.cached_bytes += bytes.len();
         self.cache.insert(sha256.to_owned(), bytes.clone());
         Ok(bytes)
     }
@@ -608,11 +676,9 @@ const IDLE_ANSWERS: u32 = 3;
 const IDLE_RETRY: Duration = Duration::from_millis(50);
 
 async fn connect(opts: &Options) -> anyhow::Result<Socket> {
-    // aws-lc-rs, which offers the post-quantum X25519MLKEM768 first (spec 0023). Named
-    // here rather than left to rustls's crate features, so that a dependency switching on
-    // another provider cannot make the default ambiguous. Errors when already set.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let connector = opts.ca_pem.as_deref().map(private_ca).transpose()?;
+    let connector = Some(Connector::Rustls(Arc::new(tls_config(
+        opts.ca_pem.as_deref(),
+    )?)));
     let ws = match opts.connect_to {
         None => {
             connect_async_tls_with_config(&opts.url, None, false, connector)
@@ -629,21 +695,32 @@ async fn connect(opts: &Options) -> anyhow::Result<Socket> {
     Ok(ws)
 }
 
-/// A TLS client that trusts only the CA certificates in `pem` (spec 0023).
-pub fn private_ca(pem: &[u8]) -> anyhow::Result<Connector> {
+/// How an agent checks its server (spec 0023, L3), for the connection and for every file
+/// it takes from there: TLS 1.3 only, against the public authorities built into this
+/// program, or against nothing but `ca_pem` when the network has an authority of its own.
+/// What this computer's own list of authorities says does not matter, and nothing turns
+/// the check off.
+pub fn tls_config(ca_pem: Option<&[u8]>) -> anyhow::Result<rustls::ClientConfig> {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let mut roots = rustls::RootCertStore::empty();
-    for cert in CertificateDer::pem_slice_iter(pem) {
-        roots.add(cert.context("reading the CA file")?)?;
+    match ca_pem {
+        None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
+        Some(pem) => {
+            for cert in CertificateDer::pem_slice_iter(pem) {
+                roots.add(cert.context("reading the CA file")?)?;
+            }
+            anyhow::ensure!(!roots.is_empty(), "no certificate in the CA file");
+        }
     }
-    anyhow::ensure!(!roots.is_empty(), "no certificate in the CA file");
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+    // aws-lc-rs, which offers the post-quantum X25519MLKEM768 first (spec 0023). Named
+    // here rather than left to rustls's crate features, so that a dependency switching on
+    // another provider cannot make the default ambiguous.
+    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
-    .with_safe_default_protocol_versions()?
+    .with_protocol_versions(&[&rustls::version::TLS13])?
     .with_root_certificates(roots)
-    .with_no_client_auth();
-    Ok(Connector::Rustls(Arc::new(config)))
+    .with_no_client_auth())
 }
 
 /// How long a slot rests after a unit that took `elapsed`, computing `power` percent
@@ -800,6 +877,15 @@ impl std::fmt::Debug for DeviceKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "DeviceKey({})", self.device_id())
     }
+}
+
+/// Counts an answer of the coordinator. One that nothing was asked for ends the session:
+/// units nobody requested would pile up without end.
+fn answered(owed: &mut u32) -> anyhow::Result<()> {
+    *owed = owed
+        .checked_sub(1)
+        .context("the coordinator answered what was not asked")?;
+    Ok(())
 }
 
 /// Connects, then computes units with `engine` until the deadline, `max_units`, an
@@ -1145,27 +1231,32 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 params,
                 ..
             } => {
-                owed -= 1;
+                answered(&mut owed)?;
                 idle_answers = 0;
                 computing.insert(lease_id);
                 about.insert(lease_id, (template.id.clone(), 0));
-                let input = match needs_input(&template, &params) {
-                    None => None,
-                    Some((dir, sha256, ext)) => match downloads.get(dir, sha256, ext).await {
-                        Ok(bytes) => Some(bytes),
-                        Err(e) => {
-                            computing.remove(&lease_id);
-                            let msg = WorkerMessage::Failed {
-                                lease_id,
-                                reason: format!("{e:#}"),
-                                unfit: false,
-                            };
-                            sent.insert(lease_id, Instant::now());
-                            send(&mut ws, &mut stats, msg).await?;
-                            owed += 1;
-                            continue;
-                        }
+                let input = match within_limits(&template.id, &params) {
+                    Err(e) => Err(e),
+                    Ok(()) => match needs_input(&template, &params) {
+                        None => Ok(None),
+                        Some((dir, sha256, ext)) => downloads.get(dir, sha256, ext).await.map(Some),
                     },
+                };
+                let input = match input {
+                    Ok(input) => input,
+                    Err(e) => {
+                        tracing::warn!(template = template.id, "refused a unit: {e:#}");
+                        computing.remove(&lease_id);
+                        let msg = WorkerMessage::Failed {
+                            lease_id,
+                            reason: format!("{e:#}"),
+                            unfit: false,
+                        };
+                        sent.insert(lease_id, Instant::now());
+                        send(&mut ws, &mut stats, msg).await?;
+                        owed += 1;
+                        continue;
+                    }
                 };
                 let mut unit = Unit::new(template, params, input);
                 session.units.insert(lease_id, unit.stopped.clone());
@@ -1180,7 +1271,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             CoordinatorMessage::Ack {
                 lease_id, accepted, ..
             } => {
-                owed -= 1;
+                answered(&mut owed)?;
                 if let Some(at) = sent.remove(&lease_id) {
                     stats.round_trips_ms.push(at.elapsed().as_millis() as u32);
                 }
@@ -1228,7 +1319,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
             }
             CoordinatorMessage::NoWork { retry_after_ms } => {
-                owed -= 1;
+                answered(&mut owed)?;
                 idle_answers += 1;
                 let mut wait = Duration::from_millis(retry_after_ms.into());
                 if opts.exit_when_idle {

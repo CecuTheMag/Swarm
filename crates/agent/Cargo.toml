@@ -48,7 +48,16 @@ user-idle = { version = "0.6", default-features = false }
 windows = { version = "0.62.2", features = ["Networking_Connectivity", "Foundation"] }
 
 [dev-dependencies]
+aws-lc-rs = "1.18.2"
+axum = { version = "0.8.9", default-features = false, features = ["ws"] }
 minisign = "0.10.0"
+futures-util = "0.3.34"
+programs = { version = "0.1.0", path = "../programs", features = ["fixtures"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "aws_lc_rs"] }
+rustls = { version = "0.23.28", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+time = "0.3"
+timetable = { version = "0.1.0", path = "../timetable" }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tower = { version = "0.5", features = ["util"] }
 
 # Packages (spec 0022, step 5): built by .github/workflows/agent-packages.yml.

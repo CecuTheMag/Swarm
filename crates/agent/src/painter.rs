@@ -81,12 +81,9 @@ pub async fn prepare_runtime(
         sources.push(url);
     }
     sources.push(build.release_url(platform));
-    let mut http = reqwest::Client::builder().timeout(Duration::from_secs(900));
-    if let Some(pem) = ca_pem {
-        http = http.tls_certs_only(reqwest::Certificate::from_pem_bundle(pem)?);
-    }
+    let http = crate::llama::client(ca_pem)?;
     let target = state.join("runtimes").join(format!("sd-{}", build.build));
-    crate::llama::install_program(&target, platform, &sources, &http.build()?, "sd-server")
+    crate::llama::install_program(&target, platform, &sources, &http, "sd-server")
         .await
         .map(Some)
 }

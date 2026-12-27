@@ -48,14 +48,34 @@ pub async fn prepare(
         sources.push(url);
     }
     sources.push(build.release_url(platform));
-    let mut http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(900));
-    if let Some(pem) = ca_pem {
-        http = http.tls_certs_only(reqwest::Certificate::from_pem_bundle(pem)?);
-    }
-    install(&dir(state, &build), platform, &sources, &http.build()?)
+    install(&dir(state, &build), platform, &sources, &client(ca_pem)?)
         .await
         .map(Some)
 }
+
+/// The client that fetches what this program has the hash of: from the coordinator, or
+/// from where the project publishes it. GitHub sends its downloads on to another host; the
+/// coordinator never does, and one taken over could send this computer to look at an
+/// address inside the owner's home (spec 0057).
+pub(crate) fn client(ca_pem: Option<&[u8]>) -> anyhow::Result<reqwest::Client> {
+    let policy = reqwest::redirect::Policy::custom(|next| {
+        let ours = next.previous()[0].path().starts_with(RUNTIMES);
+        if ours || next.url().scheme() != "https" || next.previous().len() > 5 {
+            next.stop()
+        } else {
+            next.follow()
+        }
+    });
+    let mut http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(900))
+        .redirect(policy);
+    if let Some(pem) = ca_pem {
+        http = http.tls_certs_only(reqwest::Certificate::from_pem_bundle(pem)?);
+    }
+    Ok(http.build()?)
+}
+
+const RUNTIMES: &str = "/runtimes/";
 
 /// `/runtimes/<archive>` on the coordinator a worker URL names.
 pub(crate) fn coordinator_url(ws_url: &str, archive: &str) -> Option<String> {
@@ -66,7 +86,7 @@ pub(crate) fn coordinator_url(ws_url: &str, archive: &str) -> Option<String> {
         "http"
     };
     base.set_scheme(scheme).ok()?;
-    base.set_path(&format!("/runtimes/{archive}"));
+    base.set_path(&format!("{RUNTIMES}{archive}"));
     base.set_query(None);
     Some(base.to_string())
 }
@@ -362,6 +382,48 @@ fn set_mode(_: &Path, _: u32) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The coordinator cannot send this computer to an address of its choice; whoever else
+    /// has the file may, and only over HTTPS.
+    #[tokio::test]
+    async fn the_coordinator_sends_nobody_on() {
+        use axum::{Router, response::Redirect, routing::get};
+        let visits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = visits.clone();
+        let app = Router::new()
+            .route(
+                "/runtimes/a.zip",
+                get(async || Redirect::temporary("/at-home")),
+            )
+            .route(
+                "/agent/update/manifest.json",
+                get(async || Redirect::temporary("/at-home")),
+            )
+            .route("/release", get(async || Redirect::temporary("/at-home")))
+            .route(
+                "/at-home",
+                get(async move || {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    "a page"
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let ws = format!("ws://{addr}/ws/worker");
+        let http = client(None).unwrap();
+        for url in [
+            coordinator_url(&ws, "a.zip").unwrap(),
+            format!("http://{addr}/release"),
+        ] {
+            let status = http.get(url).send().await.unwrap().status();
+            assert_eq!(status.as_u16(), 307);
+        }
+        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let updater = crate::update::Updater::new(&ws, None, &key.pk.to_base64()).unwrap();
+        assert!(updater.check("0.1.0").await.is_err());
+        assert_eq!(visits.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
 
     #[test]
     fn the_pinned_build_names_five_platforms_by_hash() {

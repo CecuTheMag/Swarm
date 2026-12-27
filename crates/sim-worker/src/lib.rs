@@ -19,7 +19,7 @@ use worker_core::{Engine, Outcome, Unit};
 
 pub use worker_core::{
     DEFAULT_FUEL, Stats, compute, compute_program, compute_timetable, network, percentile,
-    private_ca,
+    tls_config,
 };
 
 #[derive(Debug, Clone)]

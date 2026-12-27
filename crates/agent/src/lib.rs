@@ -24,7 +24,7 @@ pub mod writer;
 use anyhow::bail;
 use protocol::{
     Backend, DeviceInfo,
-    templates::{ai, chat, code, nn, pi, pt, pytest, sw, tt},
+    templates::{ai, chat, code, img, nn, pi, pt, pytest, sw, tt},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -87,18 +87,20 @@ impl Default for Pins {
 }
 
 impl Pins {
-    fn get(&self, template: &str) -> Option<&str> {
-        match template {
-            pi::ID => Some(&self.pi),
-            pt::ID => Some(&self.pt),
-            nn::ID => Some(&self.nn),
-            tt::ID => Some(&self.tt),
-            sw::ID => Some(&self.sw),
-            pytest::ID => Some(&self.pytest),
-            code::ID | chat::ID => Some(&self.code),
-            protocol::templates::img::ID => Some(&self.img),
-            _ => None,
-        }
+    /// The version of `template` this agent has, and its hash.
+    fn get(&self, template: &str) -> Option<(u32, &str)> {
+        Some(match template {
+            pi::ID => (pi::VERSION, &self.pi),
+            pt::ID => (pt::VERSION, &self.pt),
+            nn::ID => (nn::VERSION, &self.nn),
+            tt::ID => (tt::VERSION, &self.tt),
+            sw::ID => (sw::VERSION, &self.sw),
+            pytest::ID => (pytest::VERSION, &self.pytest),
+            code::ID => (code::VERSION, &self.code),
+            chat::ID => (chat::VERSION, &self.code),
+            img::ID => (img::VERSION, &self.img),
+            _ => return None,
+        })
     }
 }
 
@@ -186,7 +188,15 @@ impl Engine for Agent {
                 unfit: true,
             };
         }
-        if let Some(pin) = self.pins.get(id)
+        let version = unit.template.version;
+        if let Some((has, _)) = self.pins.get(id)
+            && has != version
+        {
+            return Outcome::failed(format!(
+                "unsupported template {id} v{version}: this agent has v{has} and may be out of date"
+            ));
+        }
+        if let Some((_, pin)) = self.pins.get(id)
             && pin != unit.template.sha256
         {
             return Outcome::failed(format!(
@@ -207,7 +217,7 @@ impl Engine for Agent {
                 .answer(&unit.params, unit.partials.as_ref(), &|| unit.is_stopped())
                 .into();
         }
-        if id == protocol::templates::img::ID {
+        if id == img::ID {
             let Some(painter) = self.painter.get() else {
                 return Outcome::failed("no image model on this computer");
             };

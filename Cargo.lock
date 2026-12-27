@@ -43,17 +43,22 @@ name = "agent"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
  "clap",
  "flate2",
+ "futures-util",
  "hex",
  "kernels",
  "minisign",
  "minisign-verify",
  "os-probe",
  "pollster",
+ "programs",
  "protocol",
+ "rcgen",
  "reqwest",
+ "rustls",
  "sandbox",
  "serde",
  "serde_json",
@@ -61,7 +66,10 @@ dependencies = [
  "starship-battery",
  "sysinfo",
  "tar",
+ "time",
+ "timetable",
  "tokio",
+ "tokio-rustls",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -7119,6 +7127,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "uuid",
+ "webpki-roots 1.0.11",
 ]
 
 [[package]]

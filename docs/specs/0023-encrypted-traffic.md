@@ -176,6 +176,10 @@ Models are already pinned by SHA-256 (spec 0017); updates are signed (spec 0022)
 will be pinned the same way. Transport encryption is the second line here, the hash and
 signature the first.
 
+**L3 and L8 as built (27 December):** in [spec 0057](0057-a-taken-over-server.md), with a hostile
+server and bad certificates tried against the real agent. Pinning the certificate's key is left out,
+with the reason there.
+
 ## Performance
 
 I expect this to cost very little, but it is a claim until measured.

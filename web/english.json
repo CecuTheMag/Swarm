@@ -2129,6 +2129,8 @@
 		": описание по OpenAPI 3.1 с възможност да изпробвате всяка заявка.": ": an OpenAPI 3.1 description where you can try out every request.",
 		"Безопасно ли е за устройството ми?": "Is it safe for my device?",
 		"Да. Браузърът изпълнява кода в изолирана среда, мощността е ограничена, а изчисленията спират при скрита страница или слаба батерия.": "Yes. The browser runs the code in an isolated environment, the power is limited, and computing stops when the page is hidden or the battery is low.",
+		"А ако някой превземе сървъра?": "What if someone takes over the server?",
+		"Страницата идва от сървъра, затова той би могъл да изпрати на браузъра друга. И тя няма да стигне до файловете ви и спира, щом я затворите. Приложението е по-сигурно: то смята само с кода, с който е инсталирано, чуждите програми пуска без мрежа и без файлове, а обновяванията му са подписани с ключ, който не е на сървъра.": "The page comes from the server, so it could then send your browser a different one. That page still cannot reach your files, and it stops when you close it. The app is safer: it computes only with the code it was installed with, runs other people’s programs without a network or files, and its updates are signed with a key that is not on the server.",
 		"Събирате ли лични данни?": "Do you collect personal data?",
 		"Не. Доброволецът няма профил; устройството се разпознава само по случаен номер в браузъра.": "No. A volunteer has no account; the device is recognised only by a random number in the browser.",
 		"Какво ако някой върне грешен резултат нарочно?": "What if someone returns a wrong result on purpose?",
