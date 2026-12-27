@@ -207,6 +207,19 @@ test('two shifts and two rooms of a kind: set at once, through Excel, and search
 	await page.getByTestId('part-classes').click();
 	await shift(['8А', '8Б'], '1', '7');
 	await shift(['5А', '5Б'], '8', '14');
+	// Art, two hours that belong together, taught by someone who comes in once a week.
+	await page.getByTestId('part-plan').click();
+	await page.getByTestId('lesson-class').fill('8А');
+	await page.getByTestId('lesson-subject').fill('Рисуване');
+	await page.getByTestId('lesson-teacher').fill('Мая Дочева');
+	await page.getByTestId('lesson-per-week').fill('2');
+	await page.getByTestId('lesson-doubles').fill('1');
+	await expect(page.getByTestId('lesson-max')).toHaveValue('2');
+	await page.getByTestId('lesson-submit').click();
+	await page.getByTestId('part-teachers').click();
+	const maya = await entry(page, 'Мая Дочева');
+	await maya.getByTestId('teacher-days').fill('1');
+	await maya.getByTestId('teacher-days').press('Tab');
 	await page.getByTestId('part-rooms').click();
 	await page.getByTestId('room-count').fill('2');
 	await page.getByTestId('room-count').press('Tab');
@@ -233,6 +246,13 @@ test('two shifts and two rooms of a kind: set at once, through Excel, and search
 	);
 	await page.getByTestId('part-rooms').click();
 	await expect(page.getByTestId('room-count')).toHaveValue('2');
+	await page.getByTestId('part-teachers').click();
+	await expect((await entry(page, 'Мая Дочева')).getByTestId('teacher-days')).toHaveValue('1');
+	await page.getByTestId('part-plan').click();
+	// The plan opens on the first class.
+	await page.getByTestId('class-filter').selectOption('all');
+	const artRow = page.getByTestId('lesson').filter({ hasText: 'Рисуване' });
+	await expect(artRow.getByTestId('lesson-blocks')).toHaveText('1');
 
 	await page.getByTestId('school-searches').fill('2');
 	await page.getByTestId('school-quorum').selectOption('1');
@@ -256,6 +276,18 @@ test('two shifts and two rooms of a kind: set at once, through Excel, and search
 	for (const hour of await grid.getByTestId('hour').all()) {
 		await expect(hour).toContainText(/Компютърен кабинет [12]/);
 	}
+
+	// The art lessons are one after the other, on one day.
+	await page.getByTestId('timetable-pick').selectOption({ label: '8А' });
+	const art = grid.locator('tbody tr').filter({ hasText: 'Рисуване' });
+	await expect(art).toHaveCount(2);
+	const places = await art.evaluateAll((rows) =>
+		rows.map((r) => [
+			(r as HTMLTableRowElement).rowIndex,
+			[...(r as HTMLTableRowElement).cells].findIndex((c) => c.textContent?.includes('Рисуване'))
+		])
+	);
+	expect(places[1]).toEqual([places[0][0] + 1, places[0][1]]);
 
 	await device.context().close();
 	await deleteNetwork(page, url);

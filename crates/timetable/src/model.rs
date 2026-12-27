@@ -21,7 +21,7 @@ pub struct School {
     pub lessons: Vec<Lesson>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "TtTeacher"))]
 #[serde(deny_unknown_fields)]
 pub struct Teacher {
@@ -33,6 +33,10 @@ pub struct Teacher {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub max_per_day: Option<u8>,
+    /// Most days a week the teacher should come in (spec 0062).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub max_days: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,9 +74,11 @@ pub struct Room {
 
 impl School {
     /// Whether it has any of the rules of spec 0062, which devices of before refuse.
-    pub fn has_shifts_or_shared_rooms(&self) -> bool {
+    pub fn has_newer_rules(&self) -> bool {
         self.periods > 12
             || self.rooms.iter().any(|r| r.count.is_some())
+            || self.teachers.iter().any(|t| t.max_days.is_some())
+            || self.lessons.iter().any(|l| l.doubles.is_some())
             || self
                 .classes
                 .iter()
@@ -96,6 +102,11 @@ pub struct Lesson {
     /// Most hours of it a class should have in one day.
     #[serde(default = "one")]
     pub max_per_day: u8,
+    /// How many of its hours a week should be double lessons, two in a row (spec 0062):
+    /// no fewer and no more. Hours of it in one day then belong together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub doubles: Option<u8>,
     /// Slots fixed by hand (spec 0015): the lesson's first `pinned.len()` hours, in
     /// order, are at these slots, and no search moves them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

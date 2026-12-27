@@ -34,11 +34,11 @@ pub(crate) mod testing {
                     name: "Петрова".into(),
                     unavailable: vec![Slot { day: 1, period: 2 }],
                     max_per_day: Some(3),
+                    max_days: None,
                 },
                 Teacher {
                     name: "Иванов".into(),
-                    unavailable: vec![],
-                    max_per_day: None,
+                    ..Teacher::default()
                 },
             ],
             classes: vec![
@@ -63,6 +63,7 @@ pub(crate) mod testing {
                     per_week: 3,
                     room: None,
                     max_per_day: 2,
+                    doubles: None,
                     pinned: vec![],
                 },
                 Lesson {
@@ -72,6 +73,7 @@ pub(crate) mod testing {
                     per_week: 2,
                     room: Some(0),
                     max_per_day: 1,
+                    doubles: None,
                     pinned: vec![],
                 },
             ],

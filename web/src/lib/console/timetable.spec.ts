@@ -133,7 +133,9 @@ describe('timetables', () => {
 			subject_excess: 0,
 			teacher_excess: 0,
 			teacher_gaps: 0,
-			class_overload: 0
+			class_overload: 0,
+			doubles_off: 0,
+			teacher_days: 0
 		};
 		expect(brokenRules(none)).toEqual([]);
 		expect(brokenRules({ ...none, clashes: 2, teacher_gaps: 3 })).toEqual([

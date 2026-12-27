@@ -12,6 +12,7 @@ import {
 	rename,
 	setCount,
 	setShift,
+	setTeacherMost,
 	setWeek,
 	shiftOf,
 	togglePin,
@@ -28,6 +29,7 @@ const lesson = (more: Partial<LessonInput> = {}): LessonInput => ({
 	teacher: 'Петрова',
 	per_week: 4,
 	max_per_day: 2,
+	doubles: null,
 	room: '',
 	...more
 });
@@ -191,6 +193,41 @@ describe('editing a school', () => {
 		setWeek(s, 1, 1);
 		togglePin(s, 0, { day: 0, period: 0 });
 		expect('pinned' in s.lessons[0]).toBe(false);
+	});
+});
+
+describe('double lessons and the days of a teacher (spec 0062)', () => {
+	it('keeps the blocks a lesson wants, none said apart from none wanted', () => {
+		const s = emptySchool('ПМГ');
+		addLesson(s, lesson());
+		addLesson(s, lesson({ subject: 'Физика', doubles: 0 }));
+		addLesson(s, lesson({ subject: 'Химия', doubles: 2 }));
+		expect(s.lessons.map((l) => l.doubles)).toEqual([undefined, 0, 2]);
+		expect(s.lessons.map((_, i) => inputOf(s, i).doubles)).toEqual([null, 0, 2]);
+		expect(() => addLesson(s, lesson({ doubles: 3 }))).toThrow(
+			'Блоковете по 2 часа са от 0 до 2 при 4 седмично.'
+		);
+		expect(() => addLesson(s, lesson({ doubles: 1, max_per_day: 1 }))).toThrow('е поне 2');
+		// A week of one day has room for one block; a day of one period for none.
+		setWeek(s, 1, 7);
+		expect(s.lessons[2].doubles).toBe(1);
+		setWeek(s, 1, 1);
+		expect(s.lessons[2].doubles).toBe(0);
+	});
+
+	it('sets the most of a teacher, and forgets one that is no limit', () => {
+		const s = emptySchool('ПМГ');
+		addLesson(s, lesson());
+		setTeacherMost(s, 0, 'max_days', 3);
+		setTeacherMost(s, 0, 'max_per_day', 6);
+		expect(s.teachers[0]).toMatchObject({ max_days: 3, max_per_day: 6 });
+		expect(() => setTeacherMost(s, 0, 'max_days', 6)).toThrow('от 1 до 5');
+		expect(() => setTeacherMost(s, 0, 'max_per_day', 0)).toThrow('от 1 до 7');
+		setWeek(s, 3, 7);
+		expect(s.teachers[0].max_days).toBeUndefined();
+		setTeacherMost(s, 0, 'max_days', 2);
+		setTeacherMost(s, 0, 'max_days', null);
+		expect(s.teachers[0]).not.toHaveProperty('max_days');
 	});
 });
 

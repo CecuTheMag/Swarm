@@ -9,4 +9,8 @@ unavailable: Array<TtSlot>,
 /**
  * Most periods the teacher should teach in a day.
  */
-max_per_day?: number, };
+max_per_day?: number, 
+/**
+ * Most days a week the teacher should come in (spec 0062).
+ */
+max_days?: number, };

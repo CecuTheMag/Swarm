@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../../../../templates/tt/vectors.json';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 import { writeXlsx } from '#lib/files/xlsx.ts';
-import { setCount, setShift, setWeek } from './edit.ts';
+import { setCount, setShift, setTeacherMost, setWeek } from './edit.ts';
 import { exportPlan, importFile, importPlan, planTemplate, planXlsx } from './import.ts';
 
 const schools = (vectors as { school: TtSchool }[]).map((v) => v.school);
@@ -122,7 +122,7 @@ describe('importing a plan', () => {
 			undefined
 		]);
 		expect('pinned' in school.lessons[2]).toBe(false);
-		expect(exportPlan(school).split('\r\n')[1]).toBe('8А;Математика;Петрова;4;1;;Пн1 Ср3');
+		expect(exportPlan(school).split('\r\n')[1]).toBe('8А;Математика;Петрова;4;1;;Пн1 Ср3;');
 	});
 
 	it('says why pinned hours cannot be read', () => {
@@ -177,7 +177,13 @@ describe('importing a file', () => {
 	it('reads the Excel plan it writes as the plan in CSV', async () => {
 		for (const school of schools) {
 			const back = await importFile('Училище.xlsx', planXlsx(school));
-			expect(back).toEqual(importPlan(exportPlan(school), 'Училище'));
+			// A CSV is the plan alone; the workbook also carries what is asked of each teacher.
+			const plan = importPlan(exportPlan(school), 'Училище');
+			for (const t of 'school' in plan ? plan.school.teachers : []) {
+				const most = school.teachers.find((o) => o.name === t.name)!.max_per_day;
+				if (most != null) t.max_per_day = most;
+			}
+			expect(back).toEqual(plan);
 			expect('school' in back && back.school.lessons.length).toBe(school.lessons.length);
 		}
 		const template = await importFile('Учебен план.xlsx', planTemplate());
@@ -227,6 +233,28 @@ describe('importing a file', () => {
 	});
 });
 
+describe('double lessons in a plan (spec 0062)', () => {
+	const read = (doubles: string, perWeek = 4, most = '') =>
+		`Клас;Предмет;Учител;Часове;На ден;Блокове по 2 часа\n8А;Химия;Колев;${perWeek};${most};${doubles}\n`;
+
+	it('are read, and two a day follow from them', () => {
+		expect(schoolOf(read('1')).lessons[0]).toMatchObject({ doubles: 1, max_per_day: 2 });
+		expect(schoolOf(read('0')).lessons[0]).toMatchObject({ doubles: 0, max_per_day: 1 });
+		expect(schoolOf(read('')).lessons[0]).not.toHaveProperty('doubles');
+	});
+
+	it('are refused where they cannot be, by line', () => {
+		for (const text of ['3', 'два', '-1']) {
+			expect(errorsOf(read(text))).toEqual([
+				'Ред 2: блоковете по 2 часа са от 0 до 2 при 4 седмично.'
+			]);
+		}
+		expect(errorsOf(read('1', 4, '1'))).toEqual([
+			'Ред 2: за блок по 2 часа „най-много на ден“ е поне 2.'
+		]);
+	});
+});
+
 describe('the sheets beside the plan (spec 0062)', () => {
 	const plan = {
 		name: 'План',
@@ -248,6 +276,11 @@ describe('the sheets beside the plan (spec 0062)', () => {
 		setShift(r.school, [0], { from: 8, to: 13, max_per_day: 5 });
 		setShift(r.school, [1], { from: 1, to: 7, max_per_day: null });
 		setCount(r.school, 0, 3);
+		setTeacherMost(r.school, 0, 'max_days', 2);
+		setTeacherMost(r.school, 0, 'max_per_day', 6);
+		r.school.lessons[0].max_per_day = 2;
+		r.school.lessons[0].doubles = 1;
+		r.school.lessons[1].doubles = 0;
 		expect(await importFile('Училище.xlsx', planXlsx(r.school))).toEqual({ school: r.school });
 	});
 
@@ -263,6 +296,18 @@ describe('the sheets beside the plan (spec 0062)', () => {
 		expect(await errorsOfBook(classes(['5А', 5, 4], ['8А', 1, 9]))).toEqual([
 			'Лист „Смени“, ред 2: смяната свършва, преди да започне.',
 			'Лист „Смени“, ред 3: до час трябва да е от 1 до 7, а е 9.'
+		]);
+		const teachers = {
+			name: 'Учители',
+			rows: [
+				['Учител', 'Най-много дни'],
+				['Петрова', 6],
+				['Колев', 2]
+			]
+		};
+		expect(await errorsOfBook(teachers)).toEqual([
+			'Лист „Учители“, ред 2: най-много дни трябва да е от 1 до 5, а е 6.',
+			'Лист „Учители“, ред 3: в учебния план няма учител „Колев“.'
 		]);
 		const week = {
 			name: 'Седмица',

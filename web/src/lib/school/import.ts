@@ -7,7 +7,15 @@ import type { TtSlot } from '#lib/protocol/TtSlot.ts';
 import { MAX_FILE, readXlsx, writeXlsx, type Sheet } from '#lib/files/xlsx.ts';
 import { BadZip } from '#lib/files/zip.ts';
 import { parseCsv, writeCsv, type CsvRow } from './csv.ts';
-import { MAX_PERIODS, MAX_ROOMS, setCount, setShift, shiftOf } from './edit.ts';
+import {
+	doublesProblem,
+	MAX_PERIODS,
+	MAX_ROOMS,
+	setCount,
+	setShift,
+	setTeacherMost,
+	shiftOf
+} from './edit.ts';
 
 /** The columns, and the headers each is known by (compared ignoring case and spaces). */
 const COLUMNS = {
@@ -17,7 +25,8 @@ const COLUMNS = {
 	perWeek: ['часове седмично', 'часове', 'часа седмично', 'часа', 'lessons per week', 'hours'],
 	maxPerDay: ['най-много на ден', 'на ден', 'at most per day', 'max per day'],
 	room: ['стая', 'кабинет', 'room'],
-	pinned: ['закрепени', 'закрепени часове', 'pinned']
+	pinned: ['закрепени', 'закрепени часове', 'pinned'],
+	doubles: ['блокове по 2 часа', 'блокове', 'блок часове', 'слети часове', 'double lessons']
 } as const;
 type Column = keyof typeof COLUMNS;
 const REQUIRED: Column[] = ['class', 'subject', 'teacher', 'perWeek'];
@@ -30,7 +39,8 @@ export const PLAN_HEADERS = [
 	'Часове седмично',
 	'Най-много на ден',
 	'Стая',
-	'Закрепени'
+	'Закрепени',
+	'Блокове по 2 часа'
 ];
 
 /** The sheets beside the plan (spec 0062), each optional: what they say, by other names too. */
@@ -45,13 +55,23 @@ const BESIDE = {
 		to: ['до час', 'to lesson'],
 		max: ['най-много на ден', 'на ден', 'at most per day', 'max per day']
 	},
+	teachers: {
+		name: ['учител', 'преподавател', 'teacher'],
+		max: ['най-много на ден', 'на ден', 'at most per day', 'max per day'],
+		days: ['най-много дни', 'дни', 'at most days', 'max days']
+	},
 	rooms: {
 		name: ['стая', 'кабинет', 'room'],
 		count: ['брой', 'how many']
 	}
 } as const;
 /** The columns that tell one of those sheets from any other. */
-const TOLD_BY = { week: ['days', 'periods'], classes: ['name', 'from'], rooms: ['name', 'count'] };
+const TOLD_BY = {
+	week: ['days', 'periods'],
+	classes: ['name', 'from'],
+	teachers: ['name', 'days'],
+	rooms: ['name', 'count']
+};
 
 export const DEFAULT_DAYS = 5;
 export const DEFAULT_PERIODS = 7;
@@ -196,12 +216,22 @@ function importRows(rows: CsvRow[], name: string, days: number, periods: number)
 				? null
 				: count(cell('perWeek'), 'часовете седмично', days * periods);
 		if (typeof perWeek === 'string') problems.push(perWeek);
+		const doublesText = cell('doubles').trim();
+		const doubles =
+			doublesText === '' ? null : /^\d+$/.test(doublesText) ? Number(doublesText) : NaN;
 		const maxText = cell('maxPerDay');
 		const maxPerDay =
 			maxText.trim() === ''
-				? defaultMaxPerDay(typeof perWeek === 'number' ? perWeek : 1, days)
+				? Math.max(
+						defaultMaxPerDay(typeof perWeek === 'number' ? perWeek : 1, days),
+						doubles ? Math.min(2, periods) : 1
+					)
 				: count(maxText, 'най-много на ден', periods);
 		if (typeof maxPerDay === 'string') problems.push(maxPerDay);
+		if (doubles !== null && typeof perWeek === 'number' && typeof maxPerDay === 'number') {
+			const why = doublesProblem(doubles, perWeek, maxPerDay, days);
+			if (why) problems.push(why);
+		}
 		const pinned =
 			typeof perWeek === 'number' ? pinsOf(cell('pinned'), perWeek, days, periods) : [];
 		if (typeof pinned === 'string') problems.push(pinned);
@@ -224,6 +254,7 @@ function importRows(rows: CsvRow[], name: string, days: number, periods: number)
 			per_week: perWeek as number,
 			...(room === '' ? {} : { room: intern('room', room) }),
 			max_per_day: maxPerDay as number,
+			...(doubles === null ? {} : { doubles }),
 			...((pinned as TtSlot[]).length === 0 ? {} : { pinned: pinned as TtSlot[] })
 		});
 	}
@@ -307,6 +338,15 @@ function importBook(table: Table, name: string): Imported {
 		if (from > to) say(row, 'смяната свършва, преди да започне');
 		else setShift(school, [i], { from, to, max_per_day: max || null });
 	}
+	const teachers = new Set<number>();
+	for (const row of beside(table.sheets, 'teachers')) {
+		const i = named(row, school.teachers, teachers, 'в учебния план няма учител');
+		if (i < 0) continue;
+		const max = number(row, 'max', 'най-много на ден', periods, 0);
+		const most = number(row, 'days', 'най-много дни', days, 0);
+		setTeacherMost(school, i, 'max_per_day', max || null);
+		setTeacherMost(school, i, 'max_days', most || null);
+	}
 	const rooms = new Set<number>();
 	for (const row of beside(table.sheets, 'rooms')) {
 		const i = named(row, school.rooms, rooms, 'в учебния план няма стая');
@@ -329,7 +369,8 @@ export const planRows = (school: TtSchool): Sheet['rows'] => [
 		l.per_week,
 		l.max_per_day,
 		l.room == null ? '' : school.rooms[l.room].name,
-		pinsText(l.pinned)
+		pinsText(l.pinned),
+		l.doubles ?? ''
 	])
 ];
 
@@ -337,12 +378,14 @@ export const PLAN_SHEET = 'Учебен план';
 
 const WEEK_HEADERS = ['Учебни дни', 'Часове на ден'];
 const CLASS_HEADERS = ['Паралелка', 'От час', 'До час', 'Най-много на ден'];
+const TEACHER_HEADERS = ['Учител', 'Най-много на ден', 'Най-много дни'];
 const ROOM_HEADERS = ['Стая', 'Брой'];
 
-/** The week, each class's shift and longest day, and how many of each room there are. */
+/** The week, each class's shift and longest day, each teacher's most, and how many of each room there are. */
 function besideSheets(school: TtSchool): Sheet[] {
 	// Only what the plan names: the rest has no lessons, and would not be found when read.
 	const used = new Set(school.lessons.map((l) => l.class));
+	const teaches = new Set(school.lessons.map((l) => l.teacher));
 	const usedRooms = new Set(school.lessons.map((l) => l.room));
 	return [
 		{ name: 'Седмица', rows: [WEEK_HEADERS, [school.days, school.periods]] },
@@ -354,6 +397,15 @@ function besideSheets(school: TtSchool): Sheet[] {
 					const { from, to, max_per_day: max } = shiftOf(school, i);
 					return used.has(i) ? [[c.name, from, to, max ?? '']] : [];
 				})
+			]
+		},
+		{
+			name: 'Учители',
+			rows: [
+				TEACHER_HEADERS,
+				...school.teachers.flatMap((t, i) =>
+					teaches.has(i) ? [[t.name, t.max_per_day ?? '', t.max_days ?? '']] : []
+				)
 			]
 		},
 		{
@@ -377,12 +429,16 @@ export const planTemplate = () =>
 			name: PLAN_SHEET,
 			rows: [
 				PLAN_HEADERS,
-				['8А', 'Математика', 'Иванова', 4, 1, '', ''],
-				['8А', 'Физика', 'Петров', 2, 1, 'Лаборатория', 'Пн1']
+				['8А', 'Математика', 'Иванова', 4, 2, '', '', 1],
+				['8А', 'Физика', 'Петров', 2, 1, 'Лаборатория', 'Пн1', '']
 			]
 		},
 		{ name: 'Седмица', rows: [WEEK_HEADERS, [DEFAULT_DAYS, DEFAULT_PERIODS]] },
 		{ name: 'Паралелки', rows: [CLASS_HEADERS, ['8А', 1, DEFAULT_PERIODS, '']] },
+		{
+			name: 'Учители',
+			rows: [TEACHER_HEADERS, ['Иванова', 6, ''], ['Петров', '', 3]]
+		},
 		{ name: 'Стаи', rows: [ROOM_HEADERS, ['Лаборатория', 1]] }
 	]);
 

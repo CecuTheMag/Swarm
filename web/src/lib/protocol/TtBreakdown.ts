@@ -29,7 +29,8 @@ class_gaps: number,
  */
 late_starts: number, 
 /**
- * Hours of a subject beyond its most in a day.
+ * Hours of a subject beyond its most in a day, or apart from the others of the day
+ * where double lessons are wanted.
  */
 subject_excess: number, 
 /**
@@ -43,4 +44,12 @@ teacher_gaps: number,
 /**
  * Periods of a class beyond an even spread over the week.
  */
-class_overload: number, };
+class_overload: number, 
+/**
+ * Double lessons missing, or beyond those wanted (spec 0062).
+ */
+doubles_off: number, 
+/**
+ * Days a teacher comes in beyond the most they should (spec 0062).
+ */
+teacher_days: number, };

@@ -21,6 +21,7 @@
 		rename,
 		setCount,
 		setShift,
+		setTeacherMost,
 		setWeek,
 		shiftOf,
 		togglePin,
@@ -259,15 +260,11 @@
 		});
 	}
 
-	function maxPerDay(index: number, value: string) {
-		edit(() => {
-			const t = school!.teachers[index];
-			const n = Number(value);
-			if (value.trim() === '') delete t.max_per_day;
-			else if (!Number.isInteger(n) || n < 1 || n > school!.periods) {
-				throw new Error(`Най-много на ден е от 1 до ${school!.periods} или празно.`);
-			} else t.max_per_day = n;
-		});
+	function teacherMost(index: number, field: 'max_per_day' | 'max_days', input: HTMLInputElement) {
+		const text = input.value.trim();
+		if (!edit(() => setTeacherMost(school!, index, field, text === '' ? null : Number(text)))) {
+			input.value = String(school!.teachers[index][field] ?? '');
+		}
 	}
 
 	// The plan.
@@ -280,6 +277,7 @@
 		teacher: '',
 		per_week: 2,
 		max_per_day: 1,
+		doubles: null,
 		room: ''
 	});
 	let form = $state<LessonInput>({
@@ -288,6 +286,7 @@
 		teacher: '',
 		per_week: 2,
 		max_per_day: 1,
+		doubles: null,
 		room: ''
 	});
 	const shown = $derived(
@@ -303,7 +302,9 @@
 		const input = {
 			...form,
 			per_week: Number(form.per_week),
-			max_per_day: Number(form.max_per_day)
+			max_per_day: Number(form.max_per_day),
+			// An emptied number field is null or undefined, by the browser.
+			doubles: form.doubles ?? null
 		};
 		const ok =
 			editing === null
@@ -371,7 +372,14 @@
 
 	function perWeekChanged() {
 		// The usual spread over the week, until someone sets it.
-		if (editing === null) form.max_per_day = defaultMaxPerDay(Number(form.per_week), school!.days);
+		if (editing !== null) return;
+		form.max_per_day = defaultMaxPerDay(Number(form.per_week), school!.days);
+		doublesChanged();
+	}
+
+	/** Two hours in a row are two in a day. */
+	function doublesChanged() {
+		if (form.doubles && form.max_per_day < 2) form.max_per_day = 2;
 	}
 
 	// The search.
@@ -588,6 +596,7 @@
 							<th scope="col">Учител</th>
 							<th scope="col" class="num">Седмично</th>
 							<th scope="col" class="num">На ден</th>
+							<th scope="col" class="num">Блокове</th>
 							<th scope="col">Стая</th>
 							<th scope="col">Закрепени</th>
 							{#if admin}<th scope="col"><span class="sr-only">Действия</span></th>{/if}
@@ -601,6 +610,7 @@
 								<td>{school.teachers[l.teacher].name}</td>
 								<td class="num">{l.per_week}</td>
 								<td class="num">{l.max_per_day}</td>
+								<td class="num" data-testid="lesson-blocks">{l.doubles ?? ''}</td>
 								<td>{l.room == null ? '' : school.rooms[l.room].name}</td>
 								<td data-testid="lesson-pins">{pinsText(l.pinned)}</td>
 								{#if admin}
@@ -713,6 +723,16 @@
 							bind:value={form.max_per_day}
 							required
 							data-testid="lesson-max"
+						/>
+					</label>
+					<label>
+						Блокове по 2 часа (ако е важно) <input
+							type="number"
+							min="0"
+							max={Math.min(school.days, Math.floor(Number(form.per_week) / 2))}
+							bind:value={form.doubles}
+							oninput={doublesChanged}
+							data-testid="lesson-doubles"
 						/>
 					</label>
 					<label>
@@ -876,7 +896,19 @@
 										value={school.teachers[index].max_per_day ?? ''}
 										disabled={!admin}
 										data-testid="teacher-max"
-										onchange={(e) => maxPerDay(index, e.currentTarget.value)}
+										onchange={(e) => teacherMost(index, 'max_per_day', e.currentTarget)}
+									/>
+								</label>
+								<label class="inline">
+									най-много дни
+									<input
+										type="number"
+										min="1"
+										max={school.days}
+										value={school.teachers[index].max_days ?? ''}
+										disabled={!admin}
+										data-testid="teacher-days"
+										onchange={(e) => teacherMost(index, 'max_days', e.currentTarget)}
 									/>
 								</label>
 							{/if}

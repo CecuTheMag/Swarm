@@ -459,7 +459,9 @@
 		"Два часа на {0} {1} са закрепени {2}. Преместете единия.": "Two lessons of {0} {1} are pinned {2}. Move one of them.",
 		"часове над позволените на ден за класа": "lessons over the class's daily limit",
 		"{0} е {1}, извън смяната на паралелката.": "{0} is {1}, outside the class's shift.",
-		"{0} има {1} часа {2}, а най-много може {3}.": "{0} has {1} lessons {2}, and may have at most {3}."
+		"{0} има {1} часа {2}, а най-много може {3}.": "{0} has {1} lessons {2}, and may have at most {3}.",
+		"липсващи или излишни блокове по 2 часа": "double lessons missing or too many",
+		"дни на учители над желаните": "teachers' days beyond those wanted"
 	},
 	"lib/console/watch.svelte.ts": {
 		"Готово": "Done",
@@ -578,7 +580,10 @@
 		"{0} има {1} закрепени часа {2}: {3}.": "{0} has {1} pinned lessons {2}: {3}.",
 		"{0}, {1}: {2} седмично ": "{0}, {1}: {2} a week ",
 		"при най-много {0} на ден: някои дни ще имат повече.": "with at most {0} a day: some days will have more.",
-		"Смяната на {0} не се побира в деня: той има {1}.": "The shift of {0} does not fit in the day, which has {1}."
+		"Смяната на {0} не се побира в деня: той има {1}.": "The shift of {0} does not fit in the day, which has {1}.",
+		"{0} преподава {1} седмично: не се събират в {2}.": "{0} teaches {1} a week: they do not fit in {2}.",
+		"1 ден": "1 day",
+		"{0} дни": "{0} days"
 	},
 	"lib/school/csv.ts": {
 		"Ред {0}: кавичките не са затворени.": "Line {0}: the quotes are not closed."
@@ -605,7 +610,10 @@
 		"Часовете на смяната са от 1 до {0}.": "The lessons of a shift are from 1 to {0}.",
 		"Смяната свършва, преди да започне.": "The shift ends before it begins.",
 		"Най-много на ден е от 1 до {0} или празно.": "At most per day is from 1 to {0}, or empty.",
-		"Броят на стаите е от 1 до {0}.": "The number of rooms is from 1 to {0}."
+		"Броят на стаите е от 1 до {0}.": "The number of rooms is from 1 to {0}.",
+		"Най-много дни са от 1 до {0} или празно.": "Most days is from 1 to {0}, or empty.",
+		"блоковете по 2 часа са от 0 до {0} при {1} седмично": "double lessons are from 0 to {0} with {1} a week",
+		"за блок по 2 часа „най-много на ден“ е поне 2": "a double lesson needs “at most per day” of at least 2"
 	},
 	"lib/school/import.ts": {
 		"паралелка": "паралелка",
@@ -688,7 +696,17 @@
 		"Брой": "How many",
 		"Седмица": "Week",
 		"Паралелки": "Classes",
-		"Стаи": "Rooms"
+		"Стаи": "Rooms",
+		"блокове по 2 часа": "double lessons",
+		"блокове": "doubles",
+		"блок часове": "blocks",
+		"слети часове": "double periods",
+		"Блокове по 2 часа": "Double lessons",
+		"най-много дни": "at most days",
+		"дни": "days",
+		"в учебния план няма учител": "the plan has no teacher",
+		"Най-много дни": "At most days",
+		"Учители": "Teachers"
 	},
 	"lib/privacy.ts": {
 		"Отбележете, че хората в записа са съгласни. Без това не го изпращаме.": "Tick that the people in the recording agree. Without that we do not send it.",
@@ -1870,7 +1888,6 @@
 		"Има незапазени промени. Да се изоставят ли?": "There are unsaved changes. Discard them?",
 		"Запазено.": "Saved.",
 		"{0} Отворете училището отново, за да видите промените; вашите не са запазени.": "{0} Open the school again to see the changes; yours are not saved.",
-		"Най-много на ден е от 1 до {0} или празно.": "At most per day is from 1 to {0}, or empty.",
 		"{0} отсъства": "{0} is away",
 		"{0} няма часове": "{0} has no lessons",
 		"закрепен е {0} {1}": "{0} is pinned {1}",
@@ -1950,7 +1967,10 @@
 		"до час": "to lesson",
 		"Задай на избраните ({0})": "Set for the chosen ({0})",
 		"Избери {0}": "Choose {0}",
-		"брой такива стаи": "rooms like this"
+		"брой такива стаи": "rooms like this",
+		"Блокове": "Doubles",
+		"Блокове по 2 часа (ако е важно)": "Double lessons (if it matters)",
+		"най-много дни": "at most days"
 	},
 	"routes/app/n/[id]/start/recording/+page.svelte": {
 		"Записът се отваря…": "Opening the recording…",
@@ -2131,7 +2151,6 @@
 		"--model ФАЙЛ": "--model FILE",
 		"(вж. „Код с ИИ“).": "(see “Code with AI”).",
 		"В „Начало“ на вашата мрежа изберете „Направи разписание“. С „Примерно училище“ виждате как става, без да въвеждате нищо. За своето изберете „Добави своето училище“, после „Изтегли празна таблица“, попълнете я в Excel и я внесете с „Внеси от Excel“. Може и на ръка.": "In “Home” of your network choose “Make a timetable”. With “Example school” you see how it works without entering anything. For your own, choose “Add your own school”, then “Download an empty table”, fill it in with Excel and import it with “Import from Excel”. You can also do it by hand.",
-		"Попълнете учителите, паралелките и стаите. В „Отсъствия“ отбележете часовете, в които някой учител не може.": "Fill in the teachers, classes and rooms. Under “Absences” mark the lessons when a teacher cannot come.",
 		"„Проверка“ показва грешките в данните, преди да започне търсенето: например учител с повече часове, отколкото има в седмицата.": "“Check” shows mistakes in the data before the search starts: for example a teacher with more lessons than there are in the week.",
 		"Натиснете „Търси разписание“. Устройствата на мрежата търсят паралелно, а координаторът оценява всеки вариант. Колкото повече устройства, толкова по-добро разписание.": "Press “Search for a timetable”. The network's devices search in parallel, and the coordinator scores every version. The more devices, the better the timetable.",
 		"Разгледайте резултата по паралелки или по учители. С „Редактирай“ местите часове; цената на всяка промяна се вижда, преди да я направите. „Закрепи“ запазва час на мястото му, а „Търси отново около закрепените“ подобрява останалото.": "Look at the result by class or by teacher. With “Edit” you move lessons; you see the cost of every change before you make it. “Pin” keeps a lesson in its place, and “Search again around the pinned ones” improves the rest.",
@@ -2198,7 +2217,9 @@
 		"В „Начало“ на вашата мрежа натиснете „Превърни запис в текст“. Изберете файл (MP3, M4A, WAV, MP4 и други) или „Запиши сега“, после езика. Имената и термините, които се чуват, напишете в полето за тях: така се бъркат по-рядко.": "In “Home” of your network press “Turn a recording into text”. Choose a file (MP3, M4A, WAV, MP4 and others) or “Record now”, then the language. Write the names and terms that are said in the field for them: they are then wrong less often.",
 		"Текстът се появява, докато се смята. Натиснете част, за да я чуете и поправите. Сбъркано име се поправя наведнъж навсякъде.": "The text appears as it is computed. Click a part to hear and correct it. A name that is wrong is corrected everywhere at once.",
 		"Изтеглете го за Word, като субтитри за видео или само като текст.": "Download it for Word, as subtitles for a video, or as plain text.",
-		"Ако училището учи на две смени, в „Часове на ден“ напишете колко са часовете на двете заедно, например 14. После в „Паралелки“ отбележете паралелките от едната смяна и задайте от кой до кой час учат; така и за другата. Там се задава и най-много колко часа на ден може да има паралелка. Ако имате няколко еднакви стаи, например три компютърни кабинета, добавете една и напишете броя: всеки час получава номер на стая.": "If the school works in two shifts, enter in “Lessons per day” how many lessons both have together, for example 14. Then in “Classes” tick the classes of one shift and set from which to which lesson they study; then the same for the other. The most lessons a class may have in a day is set there too. If you have several rooms of a kind, for example three computer rooms, add one and enter how many: every lesson gets a room number."
+		"Ако училището учи на две смени, в „Часове на ден“ напишете колко са часовете на двете заедно, например 14. После в „Паралелки“ отбележете паралелките от едната смяна и задайте от кой до кой час учат; така и за другата. Там се задава и най-много колко часа на ден може да има паралелка. Ако имате няколко еднакви стаи, например три компютърни кабинета, добавете една и напишете броя: всеки час получава номер на стая.": "If the school works in two shifts, enter in “Lessons per day” how many lessons both have together, for example 14. Then in “Classes” tick the classes of one shift and set from which to which lesson they study; then the same for the other. The most lessons a class may have in a day is set there too. If you have several rooms of a kind, for example three computer rooms, add one and enter how many: every lesson gets a room number.",
+		"Попълнете учителите, паралелките и стаите. В „Отсъствия“ отбележете часовете, в които някой учител не може. На учител може да зададете и най-много колко часа на ден и колко дни в седмицата да идва.": "Fill in the teachers, classes and rooms. Under “Absences” mark the lessons when a teacher cannot come. You can also say how many lessons a day a teacher should have at most, and how many days a week they should come in.",
+		"Ако предмет трябва да е в два поредни часа, например рисуване или практика, напишете в „Блокове по 2 часа“ колко такива блока иска седмично. Празно значи, че не е важно.": "If a subject needs two lessons in a row, such as art or workshop, write in “Double lessons” how many of them it wants a week. Empty means that it does not matter."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",

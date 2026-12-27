@@ -647,6 +647,39 @@ computer running one search would risk. These example schools are easier than a 
 one (no class or room preferences beyond the gym and labs): the numbers for a real
 school's data are still to be measured.
 
+### Against published problems (spec 0062)
+
+2026-12-27, MacBook Pro M1 Max, release build, five searches at a time, all of the job on this one machine.
+[XHSTT-2014](https://www.utwente.nl/en/eemcs/dmmp/hstt/archives/XHSTT-2014/) of the University of Twente has 25
+problems of schools of ten countries. Three of them, of Brazilian schools, fit our rules. The other 22 need what
+we cannot say: students' own choices, a teacher or a room picked by the search, lessons of several classes or
+teachers, double lessons that must not be split. `scripts/published-timetables.py` turns each into our school,
+searches it with the code devices run, and scores the timetable by the archive's own rules, apart from our cost.
+The archive has no timetables to check that scorer with; the script only makes sure that no score is better than
+the best known, which for these three are proven optimal.
+
+Broken wishes by the archive's rules (fewer is better); every timetable in the table breaks no hard rule but the
+one marked:
+
+| Problem | Before (no double lessons, no teacher's days) | 32 searches of 2 000 000 | 32 of 8 000 000 | Best known |
+|---|---|---|---|---|
+| BR-SA-00 | 247 | 13 | 13 | 5 |
+| BR-SM-00 | 262, with 2 hard | 78 | 82, with 1 hard* | 51 |
+| BR-SN-00 | 675 | 66 | 66 | 35 |
+
+"Before" is 16 searches of 2 000 000 by the version that could not be told the two wishes, so it says what they
+are worth and not only what the search is. All three problems took 27 s with 2 000 000 iterations and 126 s with
+8 000 000.
+
+\* A subject twice in a day: a hard rule there, a wish of weight 50 here. Our cost was lower (635 against 640).
+
+What this says: the timetables are valid and close, and not the best there are. Searching four times longer
+did not help these schools: the searches settle before that. Longer histories (up to 10 000, at both budgets)
+and shaking a search that has settled (at 2 000 000) were tried, and none was better on all three.
+
+Speed with the new rules: one search of 2 000 000 takes 1.9 s for the example schools of 20 and of 60 classes with
+double lessons, against about 0.5 to 0.8 s without: a chain moves many hours, and is charged for them.
+
 ## Language models on the swarm (spec 0017)
 
 2026-11-21, MacBook Pro M1 Max (macOS 26.3.1, mains power), SmolLM2-360M-Instruct

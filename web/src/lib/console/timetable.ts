@@ -210,12 +210,14 @@ export const RULES: [keyof TtBreakdown, string, boolean][] = [
 	['subject_excess', 'твърде много от един предмет в ден', false],
 	['teacher_excess', 'твърде дълги дни за учители', false],
 	['teacher_gaps', 'прозорци за учителите', false],
-	['class_overload', 'неравномерни дни', false]
+	['class_overload', 'неравномерни дни', false],
+	['doubles_off', 'липсващи или излишни блокове по 2 часа', false],
+	['teacher_days', 'дни на учители над желаните', false]
 ];
 
 /** The rules a timetable breaks, said plainly, with how often: only those broken. */
 export function brokenRules(b: TtBreakdown): { label: string; count: number; hard: boolean }[] {
-	// Results from before pins existed have no count of them.
+	// Results from before a rule existed have no count of it.
 	return RULES.filter(([key]) => (b[key] ?? 0) > 0).map(([key, label, hard]) => ({
 		label,
 		count: b[key],

@@ -106,6 +106,7 @@ export function setWeek(school: TtSchool, days: number, periods: number) {
 		e.unavailable = e.unavailable.filter(inWeek);
 	for (const t of school.teachers) {
 		if (t.max_per_day != null && t.max_per_day > periods) t.max_per_day = periods;
+		if (t.max_days != null && t.max_days >= days) delete t.max_days;
 	}
 	for (const c of school.classes) {
 		// A shift that is gone from the day whole is forgotten; one cut short ends with it.
@@ -115,6 +116,7 @@ export function setWeek(school: TtSchool, days: number, periods: number) {
 	}
 	for (const l of school.lessons) {
 		l.max_per_day = Math.min(l.max_per_day, periods);
+		if (l.doubles != null) l.doubles = l.max_per_day < 2 ? 0 : Math.min(l.doubles, days);
 		setPins(l, (l.pinned ?? []).filter(inWeek));
 	}
 }
@@ -169,6 +171,42 @@ export function setCount(school: TtSchool, index: number, count: number) {
 	else school.rooms[index].count = count;
 }
 
+/** A teacher's most periods a day or most days a week; null for as many as it takes. */
+export function setTeacherMost(
+	school: TtSchool,
+	index: number,
+	field: 'max_per_day' | 'max_days',
+	most: number | null
+) {
+	const teacher = school.teachers[index];
+	const limit = field === 'max_days' ? school.days : school.periods;
+	if (most !== null && (!Number.isInteger(most) || most < 1 || most > limit)) {
+		throw new Error(
+			field === 'max_days'
+				? `Най-много дни са от 1 до ${limit} или празно.`
+				: `Най-много на ден е от 1 до ${limit} или празно.`
+		);
+	}
+	// Every day of the week is no wish at all.
+	if (most === null || (field === 'max_days' && most === limit)) delete teacher[field];
+	else teacher[field] = most;
+}
+
+/** Why a lesson cannot have so many blocks of two hours a week, or null if it can. */
+export function doublesProblem(
+	doubles: number,
+	perWeek: number,
+	maxPerDay: number,
+	days: number
+): string | null {
+	const most = Math.min(Math.floor(perWeek / 2), days);
+	if (!Number.isInteger(doubles) || doubles < 0 || doubles > most) {
+		return `блоковете по 2 часа са от 0 до ${most} при ${perWeek} седмично`;
+	}
+	if (doubles > 0 && maxPerDay < 2) return 'за блок по 2 часа „най-много на ден“ е поне 2';
+	return null;
+}
+
 type Lesson = TtSchool['lessons'][number];
 
 /** A lesson's pins in slot order, or none: a school without pins has no `pinned`. */
@@ -210,6 +248,8 @@ export interface LessonInput {
 	teacher: string;
 	per_week: number;
 	max_per_day: number;
+	/** Blocks of two hours in a row a week; null if it does not matter. */
+	doubles: number | null;
 	/** Empty for none. */
 	room: string;
 }
@@ -229,6 +269,10 @@ function lessonOf(school: TtSchool, input: LessonInput) {
 	) {
 		throw new Error(`Най-много на ден е от 1 до ${school.periods}.`);
 	}
+	if (input.doubles !== null) {
+		const why = doublesProblem(input.doubles, input.per_week, input.max_per_day, school.days);
+		if (why) throw new Error(`${why[0].toLocaleUpperCase('bg')}${why.slice(1)}.`);
+	}
 	// Names are checked before anything is added, so a refused lesson adds nothing.
 	for (const kind of ['class', 'teacher', 'room'] as const) {
 		const name = input[kind].trim();
@@ -243,7 +287,8 @@ function lessonOf(school: TtSchool, input: LessonInput) {
 		subject,
 		per_week: input.per_week,
 		...(room === '' ? {} : { room: findOrAdd(school, 'room', room) }),
-		max_per_day: input.max_per_day
+		max_per_day: input.max_per_day,
+		...(input.doubles === null ? {} : { doubles: input.doubles })
 	};
 }
 
@@ -273,6 +318,7 @@ export function inputOf(school: TtSchool, index: number): LessonInput {
 		teacher: school.teachers[l.teacher].name,
 		per_week: l.per_week,
 		max_per_day: l.max_per_day,
+		doubles: l.doubles ?? null,
 		room: l.room == null ? '' : school.rooms[l.room].name
 	};
 }

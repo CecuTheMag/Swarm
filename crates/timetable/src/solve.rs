@@ -51,6 +51,9 @@ struct Keys {
     class_slots: Vec<(usize, usize)>,
     teacher_slots: Vec<(usize, usize)>,
     room_slots: Vec<(usize, usize)>,
+    /// Lessons that want doubles, and teachers with a most of days: judged by the week.
+    lessons: Vec<usize>,
+    teachers: Vec<usize>,
 }
 
 fn push<T: PartialEq>(list: &mut Vec<T>, item: T) {
@@ -67,6 +70,8 @@ impl Keys {
         self.class_slots.clear();
         self.teacher_slots.clear();
         self.room_slots.clear();
+        self.lessons.clear();
+        self.teachers.clear();
     }
 }
 
@@ -84,11 +89,13 @@ const UNPLACED: u16 = u16::MAX;
 
 impl<'a> State<'a> {
     pub(crate) fn new(p: &'a Problem) -> Self {
+        let tally = Tally::new(p);
         State {
             p,
-            tally: Tally::new(p),
+            // An empty week lacks the double lessons wanted, and breaks no other rule.
+            cost: (0..p.lessons).map(|l| tally.lesson_week_cost(p, l)).sum(),
+            tally,
             slots: vec![UNPLACED; p.hours.len()],
-            cost: 0,
             keys: Keys::default(),
         }
     }
@@ -103,6 +110,12 @@ impl<'a> State<'a> {
                 usize::from(hour.teacher),
                 usize::from(hour.lesson),
             );
+            if p.doubles[l].is_some() {
+                push(&mut k.lessons, l);
+            }
+            if p.teacher_days[t].is_some() {
+                push(&mut k.teachers, t);
+            }
             for s in m.from.into_iter().chain([m.to]) {
                 let d = s / p.periods;
                 push(&mut k.class_days, (c, d));
@@ -144,6 +157,8 @@ impl<'a> State<'a> {
                     .iter()
                     .map(|&(r, s)| t.room_clash_cost(p, r, s)),
             )
+            .chain(k.lessons.iter().map(|&l| t.lesson_week_cost(p, l)))
+            .chain(k.teachers.iter().map(|&x| t.teacher_week_cost(p, x)))
             .sum()
     }
 
@@ -250,6 +265,82 @@ impl<'a> State<'a> {
     }
 }
 
+/// Most classes a chain may reach: a longer one is mostly another name for the same week.
+const CHAIN_CLASSES: usize = 32;
+
+/// Class `class` trades what it has at slots `a` and `b`, and so does every class whose
+/// teacher or only room would then be needed twice, and so on (a Kempe chain). In a full
+/// week a trade within one class nearly always makes a clash; this one makes none. Adds the
+/// moves to `moves`; says false if the chain is too long.
+fn chain(state: &State, class: u16, a: usize, b: usize, moves: &mut Vec<Move>) -> bool {
+    let p = state.p;
+    let at = |h: usize| usize::from(state.slots[h]);
+    let mut classes = vec![class];
+    let mut next = 0;
+    while next < classes.len() {
+        if classes.len() > CHAIN_CLASSES {
+            return false;
+        }
+        for &h in &p.class_hours[usize::from(classes[next])] {
+            let h = h as usize;
+            let to = match at(h) {
+                s if s == a => b,
+                s if s == b => a,
+                _ => continue,
+            };
+            moves.push(Move {
+                hour: h,
+                from: Some(at(h)),
+                to,
+            });
+            let hour = p.hours[h];
+            // The counts say at once that most teachers and rooms are free there.
+            let teacher = usize::from(hour.teacher);
+            let busy = state.tally.teacher_at[teacher * p.slots() + to] > 0;
+            let mut follow = |hours: &[u32]| {
+                for &o in hours {
+                    if at(o as usize) == to {
+                        push(&mut classes, p.hours[o as usize].class);
+                    }
+                }
+            };
+            if busy {
+                follow(&p.teacher_hours[teacher]);
+            }
+            if let Some(r) = hour.room.map(usize::from)
+                && p.room_count[r] == 1
+                && state.tally.room_at[r * p.slots() + to] > 0
+            {
+                follow(&p.room_hours[r]);
+            }
+        }
+        next += 1;
+    }
+    true
+}
+
+/// A chain from hour `h` to a random slot; for an hour of a double lesson, two chains that
+/// take both its hours: broken in two on the way, a double would cost too much to move.
+fn chain_move(state: &State, rng: &mut Rng, h: usize, moves: &mut Vec<Move>) -> bool {
+    let p = state.p;
+    let (hour, s) = (p.hours[h], usize::from(state.slots[h]));
+    let double = p.has_doubles
+        && (s + 1) % p.periods != 0
+        && p.class_hours[usize::from(hour.class)].iter().any(|&o| {
+            p.hours[o as usize].lesson == hour.lesson
+                && usize::from(state.slots[o as usize]) == s + 1
+        });
+    if double && rng.below(2) == 0 {
+        let to = rng.below(p.days) * p.periods + rng.below(p.periods - 1);
+        // Two places that overlap would move an hour twice.
+        return to.abs_diff(s) > 1
+            && chain(state, hour.class, s, to, moves)
+            && chain(state, hour.class, s + 1, to + 1, moves);
+    }
+    let to = rng.below(p.slots());
+    to != s && chain(state, hour.class, s, to, moves)
+}
+
 /// Searches for a good timetable and returns the best one it found: one slot per hour,
 /// in lesson order.
 pub fn solve(problem: &Problem, search: Search) -> Vec<u16> {
@@ -268,45 +359,57 @@ pub fn solve(problem: &Problem, search: Search) -> Vec<u16> {
     // Whether the current timetable is the best so far: it is copied only when the
     // search is about to leave it, not on every improvement.
     let mut at_best = true;
+    let mut moves = Vec::new();
 
-    for i in 0..search.iterations as usize {
+    // A chain counts for the hours it moves, so that a unit is about as much work in every
+    // school; without the newer rules each step counts for one.
+    let (mut i, mut step) = (0, 1);
+    while i < search.iterations as usize {
+        i += std::mem::replace(&mut step, 1);
         if best_cost == 0 || free.is_empty() {
             break;
         }
-        // Either one hour moves to another slot, or two hours of one class trade slots.
+        // Either one hour moves to another slot, or two hours of one class trade slots, or,
+        // with the newer rules only (any other school is searched as ever), a chain.
         let h1 = free[rng.below(free.len())] as usize;
         let s1 = usize::from(state.slots[h1]);
         let class = &problem.class_hours[usize::from(problem.hours[h1].class)];
-        let mut buf = [Move {
-            hour: h1,
-            from: Some(s1),
-            to: s1,
-        }; 2];
-        let n = if rng.below(2) == 0 && class.len() > 1 {
+        moves.clear();
+        if problem.newer && rng.below(2) == 0 {
+            let whole = chain_move(&state, &mut rng, h1, &mut moves);
+            step = 1 + moves.len() / 4;
+            if !whole {
+                continue;
+            }
+        } else if rng.below(2) == 0 && class.len() > 1 {
             let h2 = class[rng.below(class.len())] as usize;
             let s2 = usize::from(state.slots[h2]);
             if h2 == h1 || s2 == s1 {
                 continue;
             }
-            buf[0].to = s2;
-            buf[1] = Move {
-                hour: h2,
-                from: Some(s2),
-                to: s1,
-            };
-            2
+            for (hour, from, to) in [(h1, s1, s2), (h2, s2, s1)] {
+                moves.push(Move {
+                    hour,
+                    from: Some(from),
+                    to,
+                });
+            }
         } else {
-            buf[0].to = rng.below(slots);
-            if buf[0].to == s1 {
+            let to = rng.below(slots);
+            if to == s1 {
                 continue;
             }
-            1
-        };
-        let moves = &buf[..n];
+            moves.push(Move {
+                hour: h1,
+                from: Some(s1),
+                to,
+            });
+        }
+        let moves = &moves[..];
 
         let delta = state.attempt(moves);
         let candidate = (state.cost as i64 + delta) as u64;
-        let v = i % history_len;
+        let v = (i - 1) % history_len;
         if candidate <= state.cost || candidate <= history[v] {
             if at_best && candidate > best_cost {
                 // Leaving the best timetable so far: keep a copy of it first.
@@ -440,6 +543,32 @@ mod tests {
         }
     }
 
+    /// `school` with a double lesson wanted wherever there are hours for one, and every
+    /// third teacher in on at most three days.
+    fn with_doubles(mut school: crate::School) -> crate::School {
+        for l in &mut school.lessons {
+            l.max_per_day = 2;
+            l.doubles = Some(u8::from(l.per_week > 2));
+        }
+        for t in school.teachers.iter_mut().step_by(3) {
+            t.max_days = Some(3);
+        }
+        school
+    }
+
+    #[test]
+    fn double_lessons_are_found() {
+        let school = with_doubles(sample::school(5, 6));
+        let p = Problem::new(&school).unwrap();
+        let wanted: u32 = p.doubles.iter().flatten().map(|&n| u32::from(n)).sum();
+        let c = cost(&p, &solve(&p, Search::unit(1, 1, 300_000))).unwrap();
+        assert_eq!(c.hard, 0, "{c:?}");
+        assert!(
+            wanted > 10 && c.breakdown.doubles_off <= wanted / 20,
+            "{c:?}"
+        );
+    }
+
     #[test]
     fn a_school_with_every_hour_pinned_is_returned_as_pinned() {
         let mut school = tiny();
@@ -494,11 +623,15 @@ mod tests {
             classes in 1usize..8,
             one_in in 1usize..8,
             shifts in any::<bool>(),
+            doubles in any::<bool>(),
             moves in proptest::collection::vec((any::<u32>(), any::<u32>(), any::<bool>()), 1..200),
         ) {
             let mut school = pinned_school(seed, classes, one_in);
             if shifts {
                 school = in_two_shifts(school);
+            }
+            if doubles {
+                school = with_doubles(school);
             }
             let p = Problem::new(&school).unwrap();
             let mut state = State::new(&p);

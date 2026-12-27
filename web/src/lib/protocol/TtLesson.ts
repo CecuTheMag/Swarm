@@ -14,6 +14,11 @@ room?: number,
  */
 max_per_day: number, 
 /**
+ * How many of its hours a week should be double lessons, two in a row (spec 0062):
+ * no fewer and no more. Hours of it in one day then belong together.
+ */
+doubles?: number, 
+/**
  * Slots fixed by hand (spec 0015): the lesson's first `pinned.len()` hours, in
  * order, are at these slots, and no search moves them.
  */

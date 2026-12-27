@@ -14,6 +14,8 @@ const SUBJECT_EXCESS: u64 = 50;
 const TEACHER_EXCESS: u64 = 20;
 const TEACHER_GAP: u64 = 5;
 const CLASS_OVERLOAD: u64 = 20;
+const DOUBLE_OFF: u64 = 20;
+const TEACHER_DAY: u64 = 40;
 
 /// How many times each rule is broken.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +35,8 @@ pub struct Breakdown {
     pub class_gaps: u32,
     /// Empty periods of a class's shift before its first lesson of the day.
     pub late_starts: u32,
-    /// Hours of a subject beyond its most in a day.
+    /// Hours of a subject beyond its most in a day, or apart from the others of the day
+    /// where double lessons are wanted.
     pub subject_excess: u32,
     /// Periods of a teacher beyond their most in a day.
     pub teacher_excess: u32,
@@ -41,6 +44,12 @@ pub struct Breakdown {
     pub teacher_gaps: u32,
     /// Periods of a class beyond an even spread over the week.
     pub class_overload: u32,
+    /// Double lessons missing, or beyond those wanted (spec 0062).
+    #[serde(default)]
+    pub doubles_off: u32,
+    /// Days a teacher comes in beyond the most they should (spec 0062).
+    #[serde(default)]
+    pub teacher_days: u32,
 }
 
 impl Breakdown {
@@ -55,6 +64,8 @@ impl Breakdown {
             + u64::from(self.teacher_excess) * TEACHER_EXCESS
             + u64::from(self.teacher_gaps) * TEACHER_GAP
             + u64::from(self.class_overload) * CLASS_OVERLOAD
+            + u64::from(self.doubles_off) * DOUBLE_OFF
+            + u64::from(self.teacher_days) * TEACHER_DAY
     }
 
     pub fn total(&self) -> u64 {
@@ -119,6 +130,8 @@ pub(crate) struct Tally {
     pub(crate) room_at: Vec<u16>,
     /// Hours of each lesson on each day.
     pub(crate) lesson_day: Vec<u16>,
+    /// Hours of each lesson at each slot; kept only if some lesson wants doubles.
+    lesson_at: Vec<u16>,
 }
 
 /// Extra items beyond the first at one place.
@@ -156,6 +169,7 @@ impl Tally {
             teacher_at: vec![0; p.teachers * slots],
             room_at: vec![0; p.rooms * slots],
             lesson_day: vec![0; p.lessons * p.days],
+            lesson_at: vec![0; if p.has_doubles { p.lessons * slots } else { 0 }],
         }
     }
 
@@ -167,6 +181,9 @@ impl Tally {
             self.room_at[usize::from(r) * self.slots + slot] += 1;
         }
         self.lesson_day[usize::from(hour.lesson) * p.days + slot / self.periods] += 1;
+        if p.has_doubles {
+            self.lesson_at[usize::from(hour.lesson) * self.slots + slot] += 1;
+        }
     }
 
     pub(crate) fn remove(&mut self, p: &Problem, h: usize, slot: usize) {
@@ -177,6 +194,9 @@ impl Tally {
             self.room_at[usize::from(r) * self.slots + slot] -= 1;
         }
         self.lesson_day[usize::from(hour.lesson) * p.days + slot / self.periods] -= 1;
+        if p.has_doubles {
+            self.lesson_at[usize::from(hour.lesson) * self.slots + slot] -= 1;
+        }
     }
 
     fn day<'a>(&self, at: &'a [u16], entity: usize, day: usize) -> &'a [u16] {
@@ -214,6 +234,48 @@ impl Tally {
             * SUBJECT_EXCESS
     }
 
+    /// Of a lesson that says how many doubles it wants: hours apart from the others of
+    /// their day, and doubles missing or too many.
+    fn lesson_week(&self, p: &Problem, l: usize) -> (u64, u64) {
+        let Some(wanted) = p.doubles[l] else {
+            return (0, 0);
+        };
+        let (mut apart, mut made) = (0, 0);
+        for d in 0..p.days {
+            if self.lesson_day[l * p.days + d] < 2 {
+                continue;
+            }
+            let day = self.day(&self.lesson_at, l, d);
+            let runs = day.split(|&n| n == 0).filter(|run| !run.is_empty());
+            let (mut count, mut long) = (0, false);
+            for run in runs {
+                count += 1;
+                long |= run.len() > 1;
+            }
+            apart += count - 1;
+            made += u64::from(long);
+        }
+        (apart, made.abs_diff(u64::from(wanted)))
+    }
+
+    pub(crate) fn lesson_week_cost(&self, p: &Problem, l: usize) -> u64 {
+        let (apart, off) = self.lesson_week(p, l);
+        apart * SUBJECT_EXCESS + off * DOUBLE_OFF
+    }
+
+    /// Days a teacher comes in beyond the most they should.
+    fn teacher_week(&self, p: &Problem, t: usize) -> u64 {
+        let Some(most) = p.teacher_days[t] else {
+            return 0;
+        };
+        let days = (0..p.days).filter(|&d| self.day(&self.teacher_at, t, d).iter().any(|&n| n > 0));
+        (days.count() as u64).saturating_sub(u64::from(most))
+    }
+
+    pub(crate) fn teacher_week_cost(&self, p: &Problem, t: usize) -> u64 {
+        self.teacher_week(p, t) * TEACHER_DAY
+    }
+
     pub(crate) fn class_clash_cost(&self, c: usize, slot: usize) -> u64 {
         extra(self.class_at[c * self.slots + slot]) * HARD_WEIGHT
     }
@@ -240,6 +302,14 @@ impl Tally {
                 + u32::from(p.class_off[usize::from(hour.class) * self.slots + s]);
             b.pins_moved += u32::from(hour.pin.is_some_and(|pin| usize::from(pin) != s));
         }
+        for l in 0..p.lessons {
+            let (apart, off) = self.lesson_week(p, l);
+            b.subject_excess += apart as u32;
+            b.doubles_off += off as u32;
+        }
+        b.teacher_days = (0..p.teachers)
+            .map(|t| self.teacher_week(p, t))
+            .sum::<u64>() as u32;
         for d in 0..p.days {
             for c in 0..p.classes {
                 let (gaps, late, over, excess) = self.class_day(p, c, d);
@@ -368,6 +438,34 @@ mod tests {
         let early = [at(0, 0), at(0, 1), at(0, 2), at(1, 1), at(1, 0)];
         let b = cost(&p, &early).unwrap().breakdown;
         assert_eq!((b.unavailable, b.class_excess, b.hard()), (1, 1, 2));
+    }
+
+    #[test]
+    fn double_lessons_and_a_teachers_days() {
+        let mut school = tiny();
+        school.lessons[0].doubles = Some(1);
+        school.teachers[0].max_days = Some(1);
+        let p = Problem::new(&school).unwrap();
+        let of = |slots: [u16; 5]| cost(&p, &slots).unwrap().breakdown;
+        // Maths: two in a row on day 0, one on day 1. Only Петрова's second day is wrong.
+        let double = of([at(0, 0), at(0, 1), at(1, 0), at(0, 0), at(1, 0)]);
+        let day = Breakdown {
+            teacher_days: 1,
+            ..Breakdown::default()
+        };
+        assert_eq!((double, double.soft()), (day, 40));
+        // The two of day 0 apart: no double, and a subject twice in the day.
+        let apart = of([at(0, 0), at(0, 2), at(1, 0), at(0, 0), at(1, 0)]);
+        assert_eq!((apart.doubles_off, apart.subject_excess), (1, 1));
+        // Three in a row are one double and one too many in the day.
+        let three = of([at(0, 0), at(0, 1), at(0, 2), at(0, 0), at(1, 0)]);
+        let long = (three.doubles_off, three.subject_excess, three.teacher_days);
+        assert_eq!(long, (0, 1, 0));
+        // None wanted: the double is what is wrong.
+        school.lessons[0].doubles = Some(0);
+        let p = Problem::new(&school).unwrap();
+        let slots = [at(0, 0), at(0, 1), at(1, 0), at(0, 0), at(1, 0)];
+        assert_eq!(cost(&p, &slots).unwrap().breakdown.doubles_off, 1);
     }
 
     #[test]

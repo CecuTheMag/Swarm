@@ -166,6 +166,7 @@ pub fn school(seed: u64, classes: usize) -> School {
                         name: teacher_name(n),
                         unavailable: vec![],
                         max_per_day: Some(6),
+                        max_days: None,
                     });
                     current = Some((n as u16, 0));
                     n as u16
@@ -188,6 +189,7 @@ pub fn school(seed: u64, classes: usize) -> School {
                 per_week,
                 room,
                 max_per_day,
+                doubles: None,
                 pinned: vec![],
             });
         }

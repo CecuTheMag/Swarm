@@ -51,12 +51,23 @@ pub struct Problem {
     pub free: Vec<u32>,
     /// Free hours of each class, for moves that swap two of them.
     pub class_hours: Vec<Vec<u32>>,
+    /// Free hours of each teacher and in each room, for moves that follow a clash.
+    pub teacher_hours: Vec<Vec<u32>>,
+    pub room_hours: Vec<Vec<u32>>,
     /// `max_per_day` of each lesson.
     pub lesson_max: Vec<u8>,
     /// Lessons of the school, for counting a subject's hours in a day.
     pub lessons: usize,
     /// Each teacher's most periods a day; `u8::MAX` for no limit.
     pub teacher_max: Vec<u8>,
+    /// Each teacher's most days a week, if there is a wish.
+    pub teacher_days: Vec<Option<u8>>,
+    /// Double lessons wanted of each lesson, if it says.
+    pub doubles: Vec<Option<u8>>,
+    /// Whether the school uses any rule of spec 0062.
+    pub newer: bool,
+    /// Whether any lesson says how many doubles it wants.
+    pub has_doubles: bool,
     /// Most periods a class's day should hold for an even spread over the week.
     pub class_cap: Vec<u8>,
     /// The first period of each class's shift: a day begins late counted from here.
@@ -151,6 +162,9 @@ impl Problem {
                 Some(m) => teacher_max.push(m),
                 None => teacher_max.push(u8::MAX),
             }
+            if t.max_days == Some(0) {
+                return Err(format!("teacher {i}: max_days must be at least 1"));
+            }
         }
         let mut class_off = vec![false; school.classes.len() * slots];
         let (mut class_first, mut class_span, mut class_max) = (vec![], vec![], vec![]);
@@ -188,6 +202,8 @@ impl Problem {
         let mut hours = Vec::new();
         let mut free = Vec::new();
         let mut class_hours = vec![Vec::new(); school.classes.len()];
+        let mut teacher_hours = vec![Vec::new(); school.teachers.len()];
+        let mut room_hours = vec![Vec::new(); school.rooms.len()];
         let mut class_total = vec![0usize; school.classes.len()];
         let mut lesson_max = Vec::with_capacity(school.lessons.len());
         for (i, l) in school.lessons.iter().enumerate() {
@@ -208,6 +224,19 @@ impl Problem {
             }
             if l.max_per_day == 0 {
                 return Err(format!("lesson {i}: max_per_day must be at least 1"));
+            }
+            if let Some(n) = l.doubles.filter(|&n| n > 0) {
+                if l.max_per_day < 2 {
+                    return Err(format!(
+                        "lesson {i}: double lessons need max_per_day of at least 2"
+                    ));
+                }
+                if u16::from(n) * 2 > u16::from(l.per_week) || n > school.days {
+                    return Err(format!(
+                        "lesson {i}: {n} double lessons do not fit {} hours a week",
+                        l.per_week
+                    ));
+                }
             }
             if l.pinned.len() > usize::from(l.per_week) {
                 return Err(format!(
@@ -242,6 +271,10 @@ impl Problem {
                 if pin.is_none() {
                     free.push(hours.len() as u32);
                     class_hours[usize::from(l.class)].push(hours.len() as u32);
+                    teacher_hours[usize::from(l.teacher)].push(hours.len() as u32);
+                    if let Some(r) = l.room {
+                        room_hours[usize::from(r)].push(hours.len() as u32);
+                    }
                 }
                 class_total[usize::from(l.class)] += 1;
                 hours.push(Hour {
@@ -280,9 +313,15 @@ impl Problem {
             hours,
             free,
             class_hours,
+            teacher_hours,
+            room_hours,
+            newer: school.has_newer_rules(),
             lesson_max,
             lessons: school.lessons.len(),
             teacher_max,
+            teacher_days: school.teachers.iter().map(|t| t.max_days).collect(),
+            has_doubles: school.lessons.iter().any(|l| l.doubles.is_some()),
+            doubles: school.lessons.iter().map(|l| l.doubles).collect(),
             class_cap,
             class_first,
             class_max,
@@ -363,6 +402,18 @@ mod tests {
             (
                 "max_per_day",
                 Box::new(|s| s.teachers[0].max_per_day = Some(0)),
+            ),
+            (
+                "teacher 1: max_days",
+                Box::new(|s| s.teachers[1].max_days = Some(0)),
+            ),
+            (
+                "lesson 0: 2 double lessons do not fit 3 hours",
+                Box::new(|s| s.lessons[0].doubles = Some(2)),
+            ),
+            (
+                "lesson 1: double lessons need max_per_day",
+                Box::new(|s| s.lessons[1].doubles = Some(1)),
             ),
             (
                 "outside the week",

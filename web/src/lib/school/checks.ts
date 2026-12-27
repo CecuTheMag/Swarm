@@ -23,6 +23,19 @@ export function check(school: TtSchool): Finding[] {
 		week - new Set(unavailable.filter(inWeek).map((s) => s.day * school.periods + s.period)).size;
 	const sum = (pick: (l: TtSchool['lessons'][number]) => boolean) =>
 		school.lessons.filter(pick).reduce((n, l) => n + l.per_week, 0);
+	/** The most hours a teacher can have in their `most` freest days. */
+	const inDays = (t: TtSchool['teachers'][number], most: number) => {
+		const away = new Set(t.unavailable.map((s) => s.day * school.periods + s.period));
+		const open = Array.from({ length: school.days }, (_, day) => {
+			let n = 0;
+			for (let p = 0; p < school.periods; p++) if (!away.has(day * school.periods + p)) n++;
+			return Math.min(n, t.max_per_day ?? n);
+		});
+		return open
+			.sort((a, b) => b - a)
+			.slice(0, most)
+			.reduce((n, o) => n + o, 0);
+	};
 	const found: Finding[] = [];
 
 	school.classes.forEach((c, index) => {
@@ -59,6 +72,12 @@ export function check(school: TtSchool): Finding[] {
 				level: 'problem',
 				about: { kind: 'teacher', index },
 				text: `${t.name} преподава ${hours(need)} седмично, а е на разположение ${hours(can)}.`
+			});
+		} else if (t.max_days != null && need > inDays(t, t.max_days)) {
+			found.push({
+				level: 'warning',
+				about: { kind: 'teacher', index },
+				text: `${t.name} преподава ${hours(need)} седмично: не се събират в ${t.max_days === 1 ? '1 ден' : `${t.max_days} дни`}.`
 			});
 		} else if (t.max_per_day != null && need > t.max_per_day * school.days) {
 			found.push({

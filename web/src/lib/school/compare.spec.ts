@@ -138,6 +138,8 @@ describe('a school’s own timetable', () => {
 				teacher_excess: 0,
 				teacher_gaps: 0,
 				class_overload: 0,
+				doubles_off: 0,
+				teacher_days: 0,
 				...b
 			}
 		});

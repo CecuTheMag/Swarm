@@ -84,7 +84,9 @@ describe('WebAssembly timetable solver', () => {
 				subject_excess: 1,
 				teacher_excess: 0,
 				teacher_gaps: 0,
-				class_overload: 0
+				class_overload: 0,
+				doubles_off: 0,
+				teacher_days: 0
 			}
 		});
 		expect(() => score([0, 1, 2, 3])).toThrow('4 slots for 5');

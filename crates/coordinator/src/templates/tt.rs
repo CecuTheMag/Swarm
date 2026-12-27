@@ -64,9 +64,7 @@ impl Template for Tt {
 
     fn needs(&self, params: &Value) -> Option<String> {
         let p: JobParams = parse(params, "params").ok()?;
-        p.school
-            .has_shifts_or_shared_rooms()
-            .then(|| SHIFTS.to_owned())
+        p.school.has_newer_rules().then(|| SHIFTS.to_owned())
     }
 
     fn split(&self, params: &Value) -> Result<Vec<Value>, String> {
@@ -380,6 +378,19 @@ mod vectors {
         "/../../templates/tt/vectors-shifts.json"
     );
 
+    /// An example school that wants double lessons, some of its teachers on few days.
+    fn with_doubles(school_seed: u64, classes: usize) -> School {
+        let mut school = sample::school(school_seed, classes);
+        for l in &mut school.lessons {
+            l.max_per_day = 2;
+            l.doubles = Some(u8::from(l.per_week > 2));
+        }
+        for t in school.teachers.iter_mut().step_by(3) {
+            t.max_days = Some(3);
+        }
+        school
+    }
+
     /// An example school in two shifts of seven periods, its rooms of one kind counted.
     fn in_two_shifts(school_seed: u64, classes: usize) -> School {
         let mut school = sample::school(school_seed, classes);
@@ -447,6 +458,7 @@ mod vectors {
         let shifts = vec![
             (in_two_shifts(6, 4), 2026, 0, 30_000),
             (in_two_shifts(7, 8), 7, 3, 50_000),
+            (with_doubles(8, 6), 11, 2, 40_000),
         ];
         for (path, cases) in [(PATH, known_to_all()), (SHIFTS_PATH, shifts)] {
             let vectors = computed(cases);
@@ -471,6 +483,8 @@ mod vectors {
         };
         assert_eq!(Tt.needs(&params(sample::school(1, 2))), None);
         let needed = Tt.needs(&params(in_two_shifts(1, 2)));
+        assert_eq!(needed.as_deref(), Some(SHIFTS));
+        let needed = Tt.needs(&params(with_doubles(1, 2)));
         assert_eq!(needed.as_deref(), Some(SHIFTS));
     }
 }

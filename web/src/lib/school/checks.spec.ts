@@ -50,6 +50,20 @@ describe('school checks', () => {
 		expect(check(r)).toEqual([]);
 	});
 
+	it('warn of a teacher whose hours do not fit the days they come (spec 0062)', () => {
+		const s = school();
+		s.teachers[0].max_days = 1;
+		expect(check(s)).toEqual([
+			{
+				level: 'warning',
+				about: { kind: 'teacher', index: 0 },
+				text: 'Петрова преподава 4 часа седмично: не се събират в 1 ден.'
+			}
+		]);
+		s.lessons[0].per_week = 3;
+		expect(check(s).filter((f) => f.about.kind === 'teacher')).toEqual([]);
+	});
+
 	it('find a class with more hours than its week', () => {
 		const s = school();
 		s.classes[0].unavailable = [{ day: 0, period: 0 }];
