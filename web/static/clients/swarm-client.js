@@ -83,6 +83,11 @@ class Operations {
 		return this._call('POST', await this._path('/api/networks/{id}/jobs/{job}/cancel', { job }));
 	}
 
+	/** What the job took: time, answers, and which computers worked */
+	async jobEffort(job) {
+		return this._call('GET', await this._path('/api/networks/{id}/jobs/{job}/effort', { job }));
+	}
+
 	/** The image so far */
 	async jobImage(job) {
 		return this._call('GET', await this._path('/api/networks/{id}/jobs/{job}/image.png', { job }));
@@ -216,6 +221,11 @@ class Operations {
 	/** Cancelled (or already ended) */
 	async teamsCancel(run) {
 		return this._call('POST', await this._path('/api/networks/{id}/teams/{run}/cancel', { run }));
+	}
+
+	/** What the run's jobs took together */
+	async teamsEffort(run) {
+		return this._call('GET', await this._path('/api/networks/{id}/teams/{run}/effort', { run }));
 	}
 
 	/** Idle telemetry of the network's devices during opening hours */

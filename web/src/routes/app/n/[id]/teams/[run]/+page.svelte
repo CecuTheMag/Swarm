@@ -11,8 +11,14 @@
 		teamErrorText,
 		teamFinished
 	} from '#lib/console/teams.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import { teamReport } from '#lib/console/team-report.ts';
+	import Took from '#lib/console/Took.svelte';
+	import { DOCX_TYPE, writeDocx } from '#lib/files/docx.ts';
+	import { saveFile } from '#lib/files/save.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
+	import type { Effort } from '#lib/protocol/Effort.ts';
 	import type { TeamRun } from '#lib/protocol/TeamRun.ts';
 
 	// A team run (spec 0035): its phases as they happen, then who wrote and checked each
@@ -53,6 +59,12 @@
 	}
 
 	const result = $derived(run?.result ?? null);
+	async function word() {
+		if (!run) return;
+		// The report is worth having without the times too.
+		const effort = await api<Effort>(`${base}/effort`).catch(() => null);
+		saveFile('report.docx', DOCX_TYPE, writeDocx(teamReport(run, effort, network.name)));
+	}
 	const waves = $derived.by(() => {
 		const plan = run?.plan ?? [];
 		const byName = new Map(result?.parts.map((p) => [p.name, p]) ?? []);
@@ -106,10 +118,30 @@
 				{verdict}
 			</span>
 		</div>
-		{#if admin && !teamFinished(run)}
+		{#if result}
 			<div class="actions">
-				<ConfirmButton label="Спри" confirm="Да се спре ли работата?" onconfirm={stop} />
+				<button onclick={word} data-testid="team-word">Отчет за Word</button>
+				<button
+					class="secondary"
+					data-testid="team-file"
+					onclick={() => saveFile('solution.py', 'text/x-python', result.module)}
+				>
+					Изтегли solution.py
+				</button>
 			</div>
+		{/if}
+		{#if !teamFinished(run)}
+			{#if run.steps.length > 0}
+				<ReadyNote
+					job={run.steps.at(-1)!.job_id}
+					which="Трябват компютри с приложението на Рояк: един с модел за код и поне два, които пускат тестовете."
+				/>
+			{/if}
+			{#if admin}
+				<div class="actions">
+					<ConfirmButton label="Спри" confirm="Да се спре ли работата?" onconfirm={stop} />
+				</div>
+			{/if}
 		{/if}
 		{#if teamErrorText(run.error)}<p class="notice bad">{teamErrorText(run.error)}</p>{/if}
 	</section>
@@ -209,6 +241,7 @@
 					data-testid="team-module">{result.module}</pre>{/if}
 		</section>
 	{/if}
+	<Took of={base} />
 {/if}
 
 <style>
@@ -263,6 +296,7 @@
 	}
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--s-2);
 	}
 	.steps {

@@ -93,6 +93,8 @@ const ADDRESSES: &[(&str, &str, Least)] = &[
     ("get", "/api/networks/{id}/devices", Viewer),
     ("get", "/api/networks/{id}/health", Viewer),
     ("get", "/api/networks/{id}/jobs", Viewer),
+    ("get", "/api/networks/{id}/jobs/{job}/effort", Viewer),
+    ("get", "/api/networks/{id}/teams/{run}/effort", Viewer),
     ("get", "/api/networks/{id}/jobs/{job}", Viewer),
     ("get", "/api/networks/{id}/jobs/{job}/alignment", Viewer),
     ("get", "/api/networks/{id}/jobs/{job}/image.png", Viewer),
@@ -1089,8 +1091,16 @@ async fn a_large_body_is_not_read_from_a_stranger(db: PgPool) {
             if let Some(key) = &who.key {
                 req = req.bearer_auth(key);
             }
-            // A server that answers before reading may close the line on the sender.
-            let Ok(res) = req.send().await else { continue };
+            // A server that answers before reading may close the line on the sender, on a busy
+            // computer more often: asked again, so that enough answers are seen.
+            let mut answer = None;
+            for _ in 0..10 {
+                if let Ok(res) = req.try_clone().unwrap().send().await {
+                    answer = Some(res);
+                    break;
+                }
+            }
+            let Some(res) = answer else { continue };
             answered += 1;
             let status = res.status();
             if !status.is_client_error() {

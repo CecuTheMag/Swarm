@@ -8,7 +8,7 @@ export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordproc
 
 export interface Paragraph {
 	text: string;
-	style?: 'Title' | 'Note';
+	style?: 'Title' | 'Heading' | 'Note' | 'Code';
 	/** Set in grey before the text. */
 	lead?: string;
 }
@@ -59,6 +59,13 @@ export function writeDocx(paragraphs: Paragraph[]): Uint8Array<ArrayBuffer> {
 			) +
 			style('Title', 'Title', 'w:after="80"', '<w:b/><w:sz w:val="36"/>') +
 			style('Note', 'Note', 'w:after="240"', '<w:color w:val="7A7060"/><w:sz w:val="19"/>') +
+			style('Heading', 'Heading', 'w:before="240" w:after="80"', '<w:b/><w:sz w:val="26"/>') +
+			style(
+				'Code',
+				'Code',
+				'w:after="120"',
+				'<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="18"/>'
+			) +
 			'</w:styles>',
 		// A4, margins of 2 cm.
 		'word/document.xml':

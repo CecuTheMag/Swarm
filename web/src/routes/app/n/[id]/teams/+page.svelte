@@ -4,7 +4,10 @@
 	import { goto } from '$app/navigation';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import { TEAM_STATUS_TEXT, teamFinished } from '#lib/console/teams.ts';
+	import { GOALS, type Goal } from '#lib/console/goals.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import { TEAM_STATUS_TEXT, teamFinished, usualMs } from '#lib/console/teams.ts';
+	import { aboutText } from '#lib/console/ready.ts';
 	import { codeCatalogText } from '#lib/templates.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
@@ -25,6 +28,14 @@
 	let starting = $state(false);
 	const testsExample = "def test_score():\n    assert score('a1b2c3') == 6";
 
+	let goalField = $state<HTMLTextAreaElement>();
+	/** A ready goal in the form below, to be changed before it starts. */
+	function edit(g: Goal) {
+		goal = g.goal;
+		tests = g.tests;
+		goalField?.focus();
+	}
+
 	async function load() {
 		try {
 			runs = await api<TeamRun[]>(`/api/networks/${id}/teams`);
@@ -41,9 +52,11 @@
 		return () => clearInterval(timer);
 	});
 
-	async function start(e: SubmitEvent) {
-		e.preventDefault();
+	const usual = $derived(runs && usualMs(runs));
+
+	async function start(goal: string, tests: string) {
 		starting = true;
+		error = null;
 		try {
 			const run = await api<TeamRun>(`/api/networks/${id}/teams`, {
 				body: { model, goal, ...(tests.trim() ? { tests } : {}) }
@@ -73,18 +86,70 @@
 </section>
 
 {#if admin && !network.view?.public}
-	<form class="card form" onsubmit={start} data-testid="team-form">
-		<h3>Нова цел</h3>
-		<label>
-			Модел
-			<select bind:value={model} data-testid="team-model">
-				{#each models as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-			</select>
-		</label>
+	<section class="card form">
+		<h3>Опитайте с готова цел</h3>
+		<ReadyNote
+			template="code"
+			{model}
+			waits="Ако я пуснете сега, ще чака такъв компютър 10 минути и после ще се откаже."
+			which="Трябва компютър с приложението на Рояк и модел за код. Браузър и телефон не могат."
+		/>
+		<p class="muted">
+			Едно натискане стига: целта и тестовете ѝ са написани.
+			{#if usual}Последните готови работи тук са отнели {aboutText(usual)}.{/if}
+		</p>
+		<ul class="goals">
+			{#each GOALS as g (g.id)}
+				<li>
+					<div>
+						<strong id="goal-{g.id}">{g.name}</strong>
+						<p class="muted">{g.text}</p>
+					</div>
+					<div class="actions">
+						<button
+							type="button"
+							disabled={starting}
+							aria-describedby="goal-{g.id}"
+							data-testid="goal-{g.id}"
+							onclick={() => start(g.goal, g.tests)}
+						>
+							Пусни
+						</button>
+						<button
+							type="button"
+							class="secondary"
+							aria-describedby="goal-{g.id}"
+							onclick={() => edit(g)}
+						>
+							Промени
+						</button>
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</section>
+	<form
+		class="card form"
+		data-testid="team-form"
+		onsubmit={(e) => {
+			e.preventDefault();
+			void start(goal, tests);
+		}}
+	>
+		<h3>Ваша цел</h3>
+		{#if models.length > 1}
+			<label>
+				Модел
+				<select bind:value={model} data-testid="team-model">
+					{#each models as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+				</select>
+			</label>
+		{/if}
 		<label>
 			Какво трябва да прави модулът
 			<textarea
 				rows="4"
+				bind:this={goalField}
 				bind:value={goal}
 				required
 				maxlength="4096"
@@ -184,6 +249,25 @@
 	.actions {
 		display: flex;
 		gap: var(--s-2);
+	}
+	.form p {
+		margin: 0;
+	}
+	.goals {
+		display: grid;
+		gap: var(--s-3);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.goals li {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-2) var(--s-4);
+		align-items: center;
+	}
+	.goals li > div:first-child {
+		flex: 1 1 210px;
 	}
 	.runs {
 		display: grid;

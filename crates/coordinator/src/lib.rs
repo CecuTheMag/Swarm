@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod chaos;
 pub mod db;
 pub mod edits;
+pub mod effort;
 pub mod flags;
 pub mod heal;
 pub mod hours;
@@ -192,6 +193,7 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/jobs/{job}/outputs",
             get(catalog::outputs),
         )
+        .route("/api/networks/{id}/jobs/{job}/effort", get(effort::job))
         // Programs (spec 0012); a module of 4 MiB, as base64.
         .route(
             "/api/networks/{id}/programs",
@@ -252,6 +254,7 @@ pub fn router(state: AppState) -> Router {
             post(team::create).get(team::list_runs),
         )
         .route("/api/networks/{id}/teams/{run}", get(team::get_run))
+        .route("/api/networks/{id}/teams/{run}/effort", get(effort::run))
         .route(
             "/api/networks/{id}/teams/{run}/cancel",
             post(team::cancel_run),

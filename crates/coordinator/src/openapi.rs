@@ -3,8 +3,8 @@
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
 use crate::{
-    accounts, api, catalog, chaos, edits, flags, journal, lab, mcp, models, networks, old_jobs,
-    openai, own_account, privacy, ready, retention, schools, second_step, speech, team,
+    accounts, api, catalog, chaos, edits, effort, flags, journal, lab, mcp, models, networks,
+    old_jobs, openai, own_account, privacy, ready, retention, schools, second_step, speech, team,
     transcripts, ws,
 };
 use axum::{
@@ -100,6 +100,8 @@ use utoipa::{
         team::list_runs,
         team::get_run,
         team::cancel_run,
+        effort::run,
+        effort::job,
         networks::accept_unchecked,
         networks::job_image,
         networks::job_pictures,

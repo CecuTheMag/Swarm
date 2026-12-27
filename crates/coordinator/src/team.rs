@@ -1044,7 +1044,7 @@ pub async fn cancel(state: &AppState, id: Uuid) -> sqlx::Result<()> {
     Ok(())
 }
 
-async fn run_in(state: &AppState, network_id: Uuid, id: Uuid) -> Result<TeamRun, AppError> {
+pub async fn run_in(state: &AppState, network_id: Uuid, id: Uuid) -> Result<TeamRun, AppError> {
     get(&state.db, id)
         .await?
         .filter(|r| r.network_id == network_id)

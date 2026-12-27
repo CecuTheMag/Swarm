@@ -27,3 +27,13 @@ export function teamErrorText(error: string | undefined): string | null {
 	if (error === 'cancelled') return 'Спряна от собственика на мрежата.';
 	return error;
 }
+
+/** The median time of the last finished runs, or null: the page never guesses. */
+export function usualMs(runs: TeamRun[]): number | null {
+	const times = runs
+		.filter((r) => r.status === 'done' && r.finished_at !== null)
+		.slice(0, 5)
+		.map((r) => r.finished_at! - r.created_at)
+		.sort((a, b) => a - b);
+	return times.length ? times[Math.floor(times.length / 2)] : null;
+}

@@ -2268,7 +2268,6 @@
 		"Екипи · {0} · Рояк": "Teams · {0} · Royak",
 		"Един агент от много компютри": "One agent made of many computers",
 		"Модел разделя целта на части. Компютрите на мрежата пишат частите едновременно, всяка част се проверява от два други, после частите се сглобяват в един модул и той се тества цял.": "A model splits the goal into parts. The network's computers write the parts at the same time, every part is checked by two others, then the parts are put together into one module, which is tested as a whole.",
-		"Нова цел": "New goal",
 		"Модел": "Model",
 		"Какво трябва да прави модулът": "What the module should do",
 		"Функция score(s), която събира цифрите в низ; празен низ дава 0.": "A function score(s) that adds up the digits in a string; an empty string gives 0.",
@@ -2278,7 +2277,15 @@
 		"Зарежда се…": "Loading…",
 		"Още няма екипна работа в тази мрежа.": "No team work in this network yet.",
 		"· {0} части · {1} компютъра": "· {0} parts · {1} computers",
-		"не минава": "fails"
+		"не минава": "fails",
+		"Опитайте с готова цел": "Try a ready goal",
+		"Трябва компютър с приложението на Рояк и модел за код. Браузър и телефон не могат.": "A computer with the Royak app and a model for code is needed. A browser or a phone cannot.",
+		"Едно натискане стига: целта и тестовете ѝ са написани.": "One press is enough: the goal and its tests are written.",
+		"Последните готови работи тук са отнели {0}.": "The last finished runs here took {0}.",
+		"Пусни": "Start",
+		"Промени": "Change",
+		"Ваша цел": "Your goal",
+		"Ако я пуснете сега, ще чака такъв компютър 10 минути и после ще се откаже.": "If you start it now, it waits 10 minutes for such a computer and then gives up."
 	},
 	"routes/app/n/[id]/teams/[run]/+page.svelte": {
 		"минава всички тестове": "passes all tests",
@@ -2308,7 +2315,10 @@
 		"Тестове на целия модул, които не минават": "Tests of the whole module that fail",
 		"Модулът": "The module",
 		"Скрий": "Hide",
-		"Покажи": "Show"
+		"Покажи": "Show",
+		"Отчет за Word": "Report for Word",
+		"Изтегли solution.py": "Download solution.py",
+		"Трябват компютри с приложението на Рояк: един с модел за код и поне два, които пускат тестовете.": "Computers with the Royak app are needed: one with a model for code and at least two that run the tests."
 	},
 	"routes/dashboard/+page.svelte": {
 		"Към конзолата…": "To the console…"
@@ -2935,5 +2945,56 @@
 		"Досегашното": "Current",
 		"Новото": "New",
 		"обща оценка (по-малко е по-добре)": "overall score (lower is better)"
+	},
+	"lib/console/Took.svelte": {
+		"Какво отне досега": "What it has taken so far",
+		"Какво отне": "What it took",
+		"Работа на всички компютри": "Work of all computers",
+		"Компютри": "Computers",
+		"Отговори": "Answers",
+		"Рояк не взема пари за задачите. Струват само тока на компютрите, докато работят.": "Royak takes no money for jobs. They cost only the electricity of the computers while they work.",
+		"Частите са {0}, а отговорите са повече, защото една и съща част се дава на няколко компютъра и отговорите им се сравняват.": "There are {0} parts and more answers than that, because the same part is given to several computers and their answers are compared.",
+		"Старите части на тази задача са изтрити по правилото на мрежата, затова числата са само за останалите.": "Old parts of this job were deleted by the network's rule, so the numbers are only for those left.",
+		"Кой компютър колко работи": "How much each computer worked",
+		"Компютър": "Computer",
+		"Работа": "Work",
+		"без име": "no name",
+		"Време": "Time"
+	},
+	"lib/console/goals.ts": {
+		"Успехът на един клас": "The grades of a class",
+		"Средни оценки, най-добрите ученици и класиране.": "Averages, the best students and a ranking.",
+		"Модул за оценките на един клас. marks е речник: име на ученик → списък с оценките му.\naverage(grades): средното на списъка, закръглено до 2 знака; за празен списък 0.\nranking(marks): списък от двойки (име, средно), най-високото първо; при равни средни по азбучен ред на имената.\nbest(marks): списък с имената на всички ученици с най-високото средно, по азбучен ред; за празен речник празен списък.": "A module for the grades of a class. marks is a dictionary: a student's name → the list of their grades.\naverage(grades): the mean of the list, rounded to 2 decimals; 0 for an empty list.\nranking(marks): a list of pairs (name, average), the highest first; equal averages in alphabetical order of the names.\nbest(marks): the names of all students with the highest average, in alphabetical order; an empty list for an empty dictionary.",
+		"Таен шифър и разбиването му": "A secret cipher and how to break it",
+		"Шифърът на Цезар: скриване, четене и отгатване на ключа.": "Caesar's cipher: hiding, reading and guessing the key.",
+		"Модул за шифъра на Цезар с латинските букви.\nencode(text, key): всяка буква се мести с key места напред в азбуката, след z идва a; главните остават главни, другите знаци не се променят.\ndecode(text, key): обратното на encode.\ncounts(text): речник от всяка срещната буква, като малка, към броя ѝ; другите знаци не се броят.\nguess(text): ключът от 0 до 25, с който е шифрован английски текст, като най-честата буква в шифрования текст отговаря на e.": "A module for Caesar's cipher with the Latin letters.\nencode(text, key): every letter moves key places forward in the alphabet, a comes after z; capitals stay capitals, other characters do not change.\ndecode(text, key): the opposite of encode.\ncounts(text): a dictionary from every letter found, in lower case, to how many times it occurs; other characters are not counted.\nguess(text): the key from 0 to 25 with which an English text was encoded, taking the most frequent letter of the encoded text to stand for e.",
+		"Календар": "A calendar",
+		"Високосни години, дни в месеца, ден от седмицата.": "Leap years, days in a month, the day of the week.",
+		"Модул за календара, без да се използва модулът datetime.\nis_leap(year): дали годината е високосна по григорианския календар.\ndays_in(year, month): броят дни на месеца от 1 до 12.\nweekday(year, month, day): денят от седмицата, 1 за понеделник до 7 за неделя.\nmonth_table(year, month): списък от седмици, всяка от 7 числа от понеделник до неделя; 0, където денят е от друг месец.": "A module for the calendar, without using the datetime module.\nis_leap(year): whether the year is a leap year of the Gregorian calendar.\ndays_in(year, month): the number of days of the month from 1 to 12.\nweekday(year, month, day): the day of the week, 1 for Monday to 7 for Sunday.\nmonth_table(year, month): a list of weeks, each of 7 numbers from Monday to Sunday; 0 where the day is of another month."
+	},
+	"lib/console/team-report.ts": {
+		"Модул, написан от екип компютри": "A module written by a team of computers",
+		"Мрежа „{0}“ · {1} · модел {2}": "Network “{0}” · {1} · model {2}",
+		"Цел": "Goal",
+		"Резултат": "Result",
+		"Модулът минава всички {0} теста.": "The module passes all {0} tests.",
+		"Модулът минава {0} от {1} теста и не е готов за използване.": "The module passes {0} of {1} tests and is not ready for use.",
+		"След първото сглобяване имаше грешка и моделът я поправи.": "After it was first put together there was a mistake, and the model repaired it.",
+		"Кой какво направи": "Who did what",
+		"написа {0}, провериха {1}; ": "written by {0}, checked by {1}; ",
+		"минават {0} от {1} проверки{2}": "passes {0} of {1} checks{2}",
+		"; писана два пъти": "; written twice",
+		"Какво отне": "What it took",
+		"{0} от началото до края; {1} работа ": "{0} from start to end; {1} of work ",
+		"на всички компютри ({0}).": "by all computers ({0}).",
+		"Кодът е написан от езиков модел. Тестовете проверяват само това, което пише в тях: прочетете го, преди да го използвате.": "The code was written by a language model. The tests check only what they say: read it before you use it."
+	},
+	"lib/console/took.ts": {
+		"под секунда": "under a second",
+		"{0} с": "{0} s",
+		"{0} мин {1} с": "{0} min {1} s",
+		"{0} мин": "{0} min",
+		"{0} ч {1} мин": "{0} h {1} min",
+		"{0} ч": "{0} h"
 	}
 }

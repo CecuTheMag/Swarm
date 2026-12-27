@@ -66,6 +66,12 @@ test('a pendulum let go from many angles: a table, Excel, the devices, a chart',
 	}
 	await expect(experiment).toHaveAttribute('data-status', 'done', { timeout: 90_000 });
 	for (const context of devices) await context.close();
+	// What it took (spec 0066); here one answer per row is enough.
+	const took = page.getByTestId('took');
+	await expect(took.getByRole('heading')).toHaveText('Какво отне', { timeout: 15_000 });
+	await expect(took.locator('dl')).toContainText(/Отговори\s*9/);
+	await took.getByText('Кой компютър колко работи').click();
+	await expect(took.locator('tbody tr').first()).toContainText('под секунда');
 
 	// 2.5 m from 170°: exactly 7.73734 s, by the elliptic integral.
 	const last = page.getByTestId('results').getByRole('row').last();

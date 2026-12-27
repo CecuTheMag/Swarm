@@ -89,6 +89,10 @@ class Operations:
         """Cancelled (or already finished)"""
         return self._call("POST", self._path("/api/networks/{id}/jobs/{job}/cancel", job=job))
 
+    def job_effort(self, job):
+        """What the job took: time, answers, and which computers worked"""
+        return self._call("GET", self._path("/api/networks/{id}/jobs/{job}/effort", job=job))
+
     def job_image(self, job):
         """The image so far"""
         return self._call("GET", self._path("/api/networks/{id}/jobs/{job}/image.png", job=job))
@@ -196,6 +200,10 @@ class Operations:
     def teams_cancel(self, run):
         """Cancelled (or already ended)"""
         return self._call("POST", self._path("/api/networks/{id}/teams/{run}/cancel", run=run))
+
+    def teams_effort(self, run):
+        """What the run's jobs took together"""
+        return self._call("GET", self._path("/api/networks/{id}/teams/{run}/effort", run=run))
 
     def telemetry(self, *, from_=None, to=None, open_from=None, open_to=None, weekdays=None):
         """Idle telemetry of the network's devices during opening hours"""

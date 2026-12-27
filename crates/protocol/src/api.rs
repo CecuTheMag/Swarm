@@ -960,6 +960,45 @@ pub struct TeamRun {
     pub finished_at: Option<i64>,
 }
 
+/// What a job, or a team run's jobs together, took (spec 0066).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct Effort {
+    /// False once the job's parts were thinned out (spec 0060): the rest counts only what is
+    /// left.
+    pub complete: bool,
+    pub parts: u32,
+    /// Answers the computers sent; more than the parts when these are checked by others.
+    pub answers: u32,
+    /// The computers' working time together, in milliseconds.
+    #[ts(type = "number")]
+    pub work_ms: i64,
+    /// When the first part was given to a computer.
+    #[ts(type = "number | null")]
+    pub started_at: Option<i64>,
+    /// When the latest answer came.
+    #[ts(type = "number | null")]
+    pub last_at: Option<i64>,
+    /// When the job or the run ended, whatever its result; empty while it goes on.
+    #[ts(type = "number | null")]
+    pub finished_at: Option<i64>,
+    pub computers: u32,
+    /// Who did what, most work first; empty for volunteers' computers.
+    pub by_computer: Vec<EffortOf>,
+}
+
+/// One computer's share of an [`Effort`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct EffortOf {
+    pub name: String,
+    pub answers: u32,
+    #[ts(type = "number")]
+    pub work_ms: i64,
+}
+
 /// What an administrator did (spec 0053).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

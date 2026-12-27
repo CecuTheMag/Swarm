@@ -481,6 +481,25 @@ async fn a_networks_devices_work_only_for_it_unless_it_lends_them(db: PgPool) {
     assert_eq!(p.units_done, 4);
     assert_eq!(owner.job(b.id, job_b.id).await.units_done, 0, "never B");
 
+    // What each took (spec 0066): a network's own computers by name, volunteers only
+    // counted, another network's job not at all.
+    let effort = async |network: Uuid, job: Uuid| {
+        owner
+            .get(&format!("/api/networks/{network}/jobs/{job}/effort"))
+            .await
+    };
+    let own: protocol::api::Effort = effort(a.id, job_a.id).await.json().await.unwrap();
+    assert_eq!((own.parts, own.computers, own.by_computer.len()), (4, 1, 1));
+    assert!(!own.by_computer[0].name.is_empty());
+    let lent: protocol::api::Effort = effort(PUBLIC_NETWORK, public.id)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!((lent.computers, lent.answers), (1, 4));
+    assert!(lent.by_computer.is_empty(), "{lent:?}");
+    assert_eq!(effort(a.id, job_b.id).await.status(), StatusCode::NOT_FOUND);
+
     // A device with an unknown join code is turned away.
     let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
         .await
@@ -3031,7 +3050,7 @@ async fn run_tests_through_mcp_on_two_sandboxes(db: PgPool) {
 /// fails the goal's tests and is repaired. Needs CPython for WASI (`SWARM_PYTHON_WASI`).
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn a_team_plans_writes_in_waves_checks_merges_and_repairs(db: PgPool) {
-    use protocol::api::{TeamRun, TeamStatus};
+    use protocol::api::{Effort, EffortOf, TeamRun, TeamStatus};
     use protocol::templates::code;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
@@ -3231,6 +3250,38 @@ async fn a_team_plans_writes_in_waves_checks_merges_and_repairs(db: PgPool) {
         assert_eq!(p.passed, p.total, "{p:?}");
     }
     assert_eq!(result.computers, 4);
+
+    // Spec 0066: what it took is what the answers say, honeypots aside.
+    let effort: Effort = http
+        .get(format!(
+            "http://{addr}/api/networks/{}/teams/{}/effort",
+            network.id, run.id
+        ))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let jobs: Vec<Uuid> = run.steps.iter().map(|s| s.job_id).collect();
+    let (answers, work): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(sum(l.elapsed_ms), 0)::bigint
+         FROM leases l JOIN units u ON u.id = l.unit_id
+         WHERE u.job_id = ANY($1) AND l.completed_at IS NOT NULL AND NOT l.honeypot",
+    )
+    .bind(&jobs)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(effort.complete && answers > 0, "{effort:?}");
+    assert_eq!((i64::from(effort.answers), effort.work_ms), (answers, work));
+    assert_eq!((effort.computers, effort.by_computer.len()), (4, 4));
+    let shares = |of: fn(&EffortOf) -> i64| effort.by_computer.iter().map(of).sum::<i64>();
+    assert_eq!(shares(|c| i64::from(c.answers)), answers);
+    assert_eq!(shares(|c| c.work_ms), work);
+    assert!(effort.started_at.unwrap() <= effort.last_at.unwrap());
+    assert_eq!(effort.finished_at, run.finished_at);
 }
 
 /// Team runs (spec 0035): who may start them, what is refused, cancelling one stops its

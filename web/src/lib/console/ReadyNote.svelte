@@ -19,6 +19,7 @@
 		job,
 		parts,
 		which,
+		waits,
 		single = $bindable(false)
 	}: {
 		template?: string;
@@ -30,6 +31,8 @@
 		parts?: number;
 		/** Which computers can, when the connected ones cannot. */
 		which: string;
+		/** What happens if it is started now, when it does not wait for as long as it takes. */
+		waits?: string;
 		/** Chosen here when one computer is all there is: no second check (quorum 1). */
 		single?: boolean;
 	} = $props();
@@ -131,7 +134,7 @@
 				{/if}
 				{#if !job && !single}
 					<p class="muted">
-						Можете да пуснете задачата и сега: ще започне сама, щом стане възможно.
+						{waits ?? 'Можете да пуснете задачата и сега: ще започне сама, щом стане възможно.'}
 					</p>
 				{/if}
 				{#if obstacle.way === 'unpause'}
