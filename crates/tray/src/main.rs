@@ -52,7 +52,8 @@ struct Ui {
 }
 
 impl Ui {
-    fn new() -> Result<Self, String> {
+    /// On a shared computer the icon says when somebody uses it, so there is no closing it.
+    fn new(shared: bool) -> Result<Self, String> {
         let line = MenuItem::new("Рояк", false, None);
         let pause = MenuItem::new("Пауза", true, None);
         let powers: Vec<CheckMenuItem> = POWERS
@@ -65,7 +66,7 @@ impl Ui {
             .collect();
         let power_menu = Submenu::with_items("Мощност", true, &refs).map_err(|e| e.to_string())?;
         let open = MenuItem::new("Отвори Рояк", true, None);
-        let quit = MenuItem::new("Затвори иконата", true, None);
+        let quit = MenuItem::new("Затвори иконата", !shared, None);
         let menu = Menu::with_items(&[
             &line,
             &PredefinedMenuItem::separator(),
@@ -113,7 +114,7 @@ impl Ui {
             "Пауза"
         });
         self.pause.set_enabled(v.reachable);
-        self.power_menu.set_enabled(v.reachable);
+        self.power_menu.set_enabled(v.may_set_power);
         self.open.set_enabled(v.reachable);
         for (item, p) in self.powers.iter().zip(POWERS) {
             item.set_checked(v.power == Some(p));
@@ -238,6 +239,28 @@ fn poll(agent: Agent, poke: mpsc::Receiver<()>, send: impl Fn(Msg) -> bool + Sen
     });
 }
 
+/// Tells the agent of a shared computer how this session is used, at every look.
+#[cfg(windows)]
+fn say_who_is_here(agent: Agent) {
+    let Some(session) = os_probe::this_session() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        loop {
+            let idle = user_idle::UserIdle::get_time()
+                .ok()
+                .map(|t| t.duration().as_millis() as u64);
+            let screen = os_probe::screen_busy() == Some(true);
+            // An agent that does not answer computes nothing either.
+            let _ = agent.report(session, idle, screen);
+            std::thread::sleep(POLL);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn say_who_is_here(_: Agent) {}
+
 fn port_from_args() -> u16 {
     let args: Vec<String> = std::env::args().collect();
     match args.iter().position(|a| a == "--port") {
@@ -257,7 +280,11 @@ fn main() {
     let agent = Agent {
         port: port_from_args(),
     };
-    if let Err(e) = run(agent) {
+    let shared = std::env::args().any(|a| a == "--shared");
+    if shared {
+        say_who_is_here(agent);
+    }
+    if let Err(e) = run(agent, shared) {
         eprintln!("swarm-tray: {e}");
         std::process::exit(1);
     }
@@ -265,14 +292,14 @@ fn main() {
 
 /// Linux: the StatusNotifierItem backend runs its own thread, so a plain loop will do.
 #[cfg(target_os = "linux")]
-fn run(agent: Agent) -> Result<(), String> {
+fn run(agent: Agent, shared: bool) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<Msg>();
     let menu_tx = tx.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         let _ = menu_tx.send(Msg::Menu(e.id));
     })));
     let (poke_tx, poke_rx) = mpsc::channel();
-    let mut ui = Ui::new()?;
+    let mut ui = Ui::new(shared)?;
     poll(agent, poke_rx, move |m| tx.send(m).is_ok());
     for msg in rx {
         match msg {
@@ -289,7 +316,7 @@ fn run(agent: Agent) -> Result<(), String> {
 
 /// macOS and Windows: the tray and its menu live on the main thread's event loop.
 #[cfg(not(target_os = "linux"))]
-fn run(agent: Agent) -> Result<(), String> {
+fn run(agent: Agent, shared: bool) -> Result<(), String> {
     use tao::{
         event::{Event, StartCause},
         event_loop::{ControlFlow, EventLoopBuilder},
@@ -314,7 +341,7 @@ fn run(agent: Agent) -> Result<(), String> {
         *control_flow = ControlFlow::Wait;
         match event {
             // The tray must be made once the loop runs (macOS).
-            Event::NewEvents(StartCause::Init) => match Ui::new() {
+            Event::NewEvents(StartCause::Init) => match Ui::new(shared) {
                 Ok(u) => {
                     ui = Some(u);
                     if let Some(rx) = poke_rx.take() {

@@ -5514,10 +5514,12 @@ dependencies = [
 name = "tray"
 version = "0.1.1"
 dependencies = [
+ "os-probe",
  "serde",
  "serde_json",
  "tao",
  "tray-icon",
+ "user-idle",
 ]
 
 [[package]]

@@ -10,6 +10,9 @@ pub struct Status {
     pub completed: u64,
     pub paused_here: bool,
     pub power: u32,
+    /// Installed for the whole computer (spec 0051): its power is not this person's to set.
+    #[serde(default)]
+    pub shared: bool,
     #[serde(default)]
     pub hold: Option<serde_json::Value>,
     #[serde(default)]
@@ -38,6 +41,8 @@ pub struct View {
     pub power: Option<u32>,
     /// Whether the agent answers, so its items make sense.
     pub reachable: bool,
+    /// Whether the power can be set here.
+    pub may_set_power: bool,
 }
 
 /// The menu and icon for `status`, or for an agent that does not answer.
@@ -49,6 +54,7 @@ pub fn view(status: Option<&Status>) -> View {
             paused: false,
             power: None,
             reachable: false,
+            may_set_power: false,
         };
     };
     let reason = s
@@ -118,6 +124,7 @@ pub fn view(status: Option<&Status>) -> View {
         paused: s.paused_here,
         power: Some(s.power),
         reachable: true,
+        may_set_power: !s.shared,
     }
 }
 
@@ -197,6 +204,8 @@ mod tests {
         let paused = view(Some(&status(json!({"paused_here": true, "power": 50}))));
         assert!(paused.paused);
         assert_eq!(paused.power, Some(50));
+        assert!(paused.may_set_power);
+        assert!(!view(Some(&status(json!({"shared": true})))).may_set_power);
     }
 
     #[test]

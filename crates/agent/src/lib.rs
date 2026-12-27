@@ -13,6 +13,7 @@ pub mod probe;
 pub mod python;
 pub mod rules;
 pub mod service;
+pub mod sessions;
 pub mod status;
 pub mod telemetry;
 pub mod tray_start;
@@ -384,6 +385,18 @@ pub fn state_dir() -> anyhow::Result<PathBuf> {
     match base {
         Some(base) => Ok(base.join("swarm-agent")),
         None => bail!("no place for the agent's state: set SWARM_AGENT_STATE"),
+    }
+}
+
+/// Where an agent installed for the whole computer keeps its state (spec 0051): a folder
+/// `install --machine` leaves to administrators and the agent alone. Windows only.
+pub fn machine_state_dir() -> anyhow::Result<PathBuf> {
+    if !cfg!(windows) {
+        bail!("installing for the whole computer is for Windows");
+    }
+    match std::env::var_os("ProgramData").filter(|v| !v.is_empty()) {
+        Some(base) => Ok(PathBuf::from(base).join("swarm-agent")),
+        None => bail!("Windows does not say where ProgramData is"),
     }
 }
 

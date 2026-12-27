@@ -125,6 +125,44 @@ jobs:
           if (Test-Path $tray) { throw 'tray left behind' }
           if (Test-Path $state) { throw 'state left behind' }
           $global:LASTEXITCODE = 0
+      - name: Installed for the whole computer (spec 0051), and removed
+        shell: pwsh
+        run: |
+          # The runner is an administrator, with a person's session or without one.
+          $src = "target\release\swarm-agent.exe"
+          & $src install --machine --url ws://127.0.0.1:9/ws/worker --when always --status-port 17712
+          if ($LASTEXITCODE -ne 0) { throw 'install --machine failed' }
+          $exe = "$env:ProgramFiles\Swarm Agent\swarm-agent.exe"
+          $state = "$env:ProgramData\swarm-agent"
+          if (-not (Test-Path $exe)) { throw "not at $exe" }
+          for ($i = 0; $i -lt 60; $i++) {
+            try { $s = Invoke-RestMethod http://127.0.0.1:17712/status; break } catch { Start-Sleep 1 }
+          }
+          if (-not $s.shared) { throw 'the agent does not answer as a shared one' }
+          $p = Get-CimInstance Win32_Process -Filter "Name='swarm-agent.exe'"
+          $owner = ($p | Invoke-CimMethod -MethodName GetOwnerSid).Sid
+          if ($owner -ne 'S-1-5-19') { throw "runs as $owner, not as Local Service" }
+          # Only Local Service, administrators and the system in the state's rules, and
+          # nobody else may write the program.
+          $may = (Get-Acl $state).Access.IdentityReference |
+            ForEach-Object { $_.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+          $want = 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544'
+          if (Compare-Object $may $want) { throw "the state is open to: $may" }
+          $key = (Get-Acl "$state\device.key").Access.IdentityReference |
+            ForEach-Object { $_.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+          if ($key | Where-Object { $_ -notin $want }) { throw "the key is open to: $key" }
+          schtasks /Query /TN "Swarm agent tray" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'no task for the tray' }
+          & $src uninstall --machine
+          if ($LASTEXITCODE -ne 0) { throw 'uninstall --machine failed' }
+          if (Test-Path $state) { throw 'state left behind' }
+          foreach ($task in 'Swarm agent', 'Swarm agent tray') {
+            schtasks /Query /TN $task 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { throw "left behind: $task" }
+          }
+          if (Get-Process swarm-agent, swarm-tray -ErrorAction SilentlyContinue) { throw 'still running' }
+          if (Test-Path $exe) { throw 'program left behind' }
+          $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
         with:
           name: windows

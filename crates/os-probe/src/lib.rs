@@ -69,6 +69,80 @@ pub fn screen_busy() -> Option<bool> {
     ))
 }
 
+/// Windows: the sessions with a person at a screen now, at the computer itself or over
+/// remote desktop: connected, and signed in. None when the system does not say.
+#[cfg(windows)]
+pub fn people() -> Option<Vec<u32>> {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSEnumerateSessionsW,
+        WTSFreeMemory,
+    };
+    let mut list: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
+    let mut count = 0u32;
+    // SAFETY: two out-parameters, written by the call; version 1 is the only one.
+    let ok =
+        unsafe { WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut list, &mut count) };
+    if ok == 0 || list.is_null() {
+        return None;
+    }
+    // SAFETY: the call succeeded, so `list` points to `count` entries, freed only below.
+    let active: Vec<u32> = unsafe { std::slice::from_raw_parts(list, count as usize) }
+        .iter()
+        .filter(|s| s.State == WTSActive)
+        .map(|s| s.SessionId)
+        .collect();
+    // SAFETY: allocated by WTSEnumerateSessionsW and not used after this.
+    unsafe { WTSFreeMemory(list.cast()) };
+    let mut signed_in = Vec::new();
+    for session in active {
+        // The sign-in screen is an active session without a user.
+        if user_in(session)? {
+            signed_in.push(session);
+        }
+    }
+    Some(signed_in)
+}
+
+/// Whether `session` belongs to a user; None when the system does not say.
+#[cfg(windows)]
+fn user_in(session: u32) -> Option<bool> {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
+    };
+    let mut name: *mut u16 = std::ptr::null_mut();
+    let mut bytes = 0u32;
+    // SAFETY: two out-parameters, written by the call.
+    let ok = unsafe {
+        WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            session,
+            WTSUserName,
+            &mut name,
+            &mut bytes,
+        )
+    };
+    if ok == 0 || name.is_null() {
+        return None;
+    }
+    // SAFETY: the call succeeded, so `name` is a string that ends with a zero.
+    let named = unsafe { *name } != 0;
+    // SAFETY: allocated by WTSQuerySessionInformationW and not used after this.
+    unsafe { WTSFreeMemory(name.cast()) };
+    Some(named)
+}
+
+/// Windows: the number of the session this program runs in.
+#[cfg(windows)]
+pub fn this_session() -> Option<u32> {
+    use windows_sys::Win32::System::{
+        RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId,
+    };
+    let mut session = 0;
+    // SAFETY: one out-parameter, written by the call; the process id is this program's.
+    let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+    (ok != 0).then_some(session)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -81,5 +155,12 @@ mod tests {
     #[cfg(windows)]
     fn the_shell_answers() {
         assert!(super::screen_busy().is_some());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_sessions_are_listed() {
+        assert!(super::people().is_some());
+        assert!(super::this_session().is_some());
     }
 }

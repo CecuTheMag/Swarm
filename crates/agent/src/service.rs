@@ -202,6 +202,46 @@ pub fn windows_task(bin: &Path, args: &[String], state: &Path) -> String {
     )
 }
 
+/// The task of an agent installed for the whole computer (spec 0051): it starts with the
+/// computer, before anyone signs in, as Local Service, an account that can neither open
+/// people's files nor change the computer.
+pub fn windows_machine_task(bin: &Path, args: &[String], state: &Path) -> String {
+    let own = windows_task(bin, args, state);
+    let start = own
+        .replacen("<LogonTrigger>", "<BootTrigger>", 1)
+        .replacen("</LogonTrigger>", "</BootTrigger>", 1)
+        .replacen(
+            "<LogonType>InteractiveToken</LogonType>",
+            "<UserId>S-1-5-19</UserId>",
+            1,
+        );
+    start.replacen(
+        "swarm-agent uninstall removes it",
+        "swarm-agent uninstall --machine removes it",
+        1,
+    )
+}
+
+/// What leaves the state folder to the agent (Local Service), administrators and the
+/// system alone. Anyone may make a folder in ProgramData: one that is there already gets
+/// a new owner and loses its own rules first.
+pub fn lock_commands(state: &str) -> Vec<Vec<String>> {
+    let to = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+    vec![
+        to(&[state, "/setowner", "*S-1-5-32-544", "/T", "/C", "/L", "/Q"]),
+        to(&[state, "/reset", "/T", "/C", "/L", "/Q"]),
+        to(&[
+            state,
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-19:(OI)(CI)F",
+            "*S-1-5-32-544:(OI)(CI)F",
+            "*S-1-5-18:(OI)(CI)F",
+            "/Q",
+        ]),
+    ]
+}
+
 /// Runs a command; its output becomes the error if it fails.
 pub(crate) fn run(program: &str, args: &[&str]) -> anyhow::Result<()> {
     let out = Command::new(program)
@@ -331,6 +371,59 @@ pub fn install(state: &Path, args: &[String], tray_port: Option<u16>) -> anyhow:
     Ok(())
 }
 
+/// Installs the agent for the whole computer and starts it: the program where only
+/// administrators can change it, the state where only the agent can read it, and the
+/// tray icon in every session, which says when somebody uses the computer.
+#[cfg(windows)]
+pub fn install_machine(state: &Path, args: &[String], tray_port: u16) -> anyhow::Result<()> {
+    const ADMIN: &str = "installing for the whole computer needs an administrator: \
+                         open the terminal with \"Run as administrator\"";
+    let me = std::env::current_exe().context("finding this program")?;
+    let _ = stop_service();
+    let _ = crate::tray_start::stop_everywhere();
+    let bin = if from_package(&me) {
+        me.clone()
+    } else {
+        let bin = machine_program()?;
+        copy_to(&me, &bin).context(ADMIN)?;
+        let tray = me.with_file_name(crate::tray_start::TRAY_EXE);
+        copy_to(&tray, &bin.with_file_name(crate::tray_start::TRAY_EXE)).with_context(|| {
+            format!(
+                "{} must be next to this program",
+                crate::tray_start::TRAY_EXE
+            )
+        })?;
+        bin
+    };
+    std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
+    for args in lock_commands(&state.display().to_string()) {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        run("icacls", &args).context(ADMIN)?;
+    }
+    install_task(&windows_machine_task(&bin, args, state), state).context(ADMIN)?;
+    println!("Installed the task \"{TASK_NAME}\". It starts with the computer.");
+    crate::tray_start::install_everywhere(
+        &bin.with_file_name(crate::tray_start::TRAY_EXE),
+        tray_port,
+        state,
+    )
+}
+
+#[cfg(not(windows))]
+pub fn install_machine(_: &Path, _: &[String], _: u16) -> anyhow::Result<()> {
+    bail!("installing for the whole computer is for Windows")
+}
+
+/// Where the program of a whole-computer installation goes when no package put it there.
+#[cfg(windows)]
+fn machine_program() -> anyhow::Result<PathBuf> {
+    let base =
+        std::env::var_os("ProgramFiles").context("Windows does not say where Program Files is")?;
+    Ok(PathBuf::from(base)
+        .join("Swarm Agent")
+        .join("swarm-agent.exe"))
+}
+
 /// Whether `exe` sits where the project's packages put it (`packaging/`): `/usr/bin`
 /// (.deb, .rpm), `/usr/local/bin` (macOS .pkg), or a `Swarm Agent` folder (Windows
 /// .msi).
@@ -348,20 +441,41 @@ pub fn from_package(exe: &Path) -> bool {
 /// Stops and removes the service, then the state directory with the executable, the
 /// client id and the log.
 pub fn uninstall(state: &Path) -> anyhow::Result<()> {
+    // The tray may run in other sessions too, where a task's end does not reach.
+    #[cfg(windows)]
+    let machine = crate::machine_state_dir().is_ok_and(|d| d == state);
+    #[cfg(windows)]
+    if machine {
+        let _ = crate::tray_start::stop_everywhere();
+    }
     crate::tray_start::remove()?;
     remove_service()?;
-    // A process that just ended may hold its files a moment longer (Windows locks a
-    // running executable): try again for a few seconds.
+    // The program `install --machine` copied; one that a package put there is the
+    // package's to remove, and a program cannot delete itself while it runs.
+    #[cfg(windows)]
+    if machine {
+        let copy = machine_program()?;
+        let me = std::env::current_exe()?.canonicalize().ok();
+        if copy.exists() && copy.canonicalize().ok() != me {
+            remove_folder(copy.parent().expect("a folder"))?;
+        }
+    }
+    remove_folder(state)
+}
+
+/// Removes a folder. A process that just ended may hold its files a moment longer
+/// (Windows locks a running executable): tries again for a few seconds.
+fn remove_folder(dir: &Path) -> anyhow::Result<()> {
     let mut tries = 0;
-    while state.exists() {
-        match std::fs::remove_dir_all(state) {
+    while dir.exists() {
+        match std::fs::remove_dir_all(dir) {
             Ok(()) => break,
             Err(_) if tries < 50 => {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
             Err(e) => {
-                return Err(e).with_context(|| format!("removing {}", state.display()));
+                return Err(e).with_context(|| format!("removing {}", dir.display()));
             }
         }
     }
@@ -460,10 +574,18 @@ fn remove_service() -> anyhow::Result<()> {
 
 #[cfg(windows)]
 fn install_service(bin: &Path, args: &[String], state: &Path) -> anyhow::Result<()> {
+    install_task(&windows_task(bin, args, state), state)?;
+    println!("Installed the task \"{TASK_NAME}\". It starts when you log on.");
+    Ok(())
+}
+
+/// Registers the agent's task from its definition and starts it.
+#[cfg(windows)]
+fn install_task(xml: &str, state: &Path) -> anyhow::Result<()> {
     // Task Scheduler reads the XML as UTF-16 with a byte-order mark.
     let task = state.join("task.xml");
     let utf16: Vec<u8> = std::iter::once(0xfeffu16)
-        .chain(windows_task(bin, args, state).encode_utf16())
+        .chain(xml.encode_utf16())
         .flat_map(u16::to_le_bytes)
         .collect();
     std::fs::write(&task, utf16)?;
@@ -478,9 +600,7 @@ fn install_service(bin: &Path, args: &[String], state: &Path) -> anyhow::Result<
             "/F",
         ],
     )?;
-    run("schtasks", &["/Run", "/TN", TASK_NAME])?;
-    println!("Installed the task \"{TASK_NAME}\". It starts when you log on.");
-    Ok(())
+    run("schtasks", &["/Run", "/TN", TASK_NAME])
 }
 
 #[cfg(windows)]
@@ -541,6 +661,30 @@ mod tests {
             "--power".into(),
             "50".into(),
         ]
+    }
+
+    #[test]
+    fn a_whole_computer_task_starts_before_anyone_signs_in_as_local_service() {
+        let t = windows_machine_task(
+            Path::new(r"C:\Program Files\Swarm Agent\swarm-agent.exe"),
+            &["--machine".into()],
+            Path::new(r"C:\ProgramData\swarm-agent"),
+        );
+        assert!(t.contains("<BootTrigger>") && !t.contains("LogonTrigger"));
+        assert!(t.contains("<UserId>S-1-5-19</UserId>") && !t.contains("InteractiveToken"));
+        assert!(t.contains("<RunLevel>LeastPrivilege</RunLevel>"));
+        assert!(t.contains("run --machine"));
+    }
+
+    #[test]
+    fn the_shared_state_is_the_agents_and_administrators_alone() {
+        let c = lock_commands(r"C:\ProgramData\swarm-agent");
+        // A folder somebody made there first is taken over before its rules are written.
+        assert_eq!(c[0][1], "/setowner");
+        let last = c.last().unwrap().join(" ");
+        assert!(last.contains("/inheritance:r"));
+        // Neither Users (545) nor Everyone (1-1-0).
+        assert!(!last.contains("S-1-5-32-545") && !last.contains("S-1-1-0"));
     }
 
     #[test]

@@ -8,6 +8,7 @@
 
 use crate::activity::Activity;
 use crate::rules::Hold;
+use crate::sessions::{Report, Sessions};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -106,6 +107,8 @@ pub struct Status {
     pub activity: Option<Arc<Activity>>,
     /// The faults self-healing found and what it did (spec 0034).
     pub heal: Option<Arc<crate::heal::Ledger>>,
+    /// What the sessions say, on a computer many people share (spec 0051).
+    pub sessions: Option<Arc<Sessions>>,
 }
 
 impl Status {
@@ -128,6 +131,7 @@ impl Status {
             update: Mutex::new(None),
             activity: None,
             heal: None,
+            sessions: None,
         }
     }
 
@@ -138,6 +142,14 @@ impl Status {
 
     pub fn with_heal(mut self, ledger: Arc<crate::heal::Ledger>) -> Self {
         self.heal = Some(ledger);
+        self
+    }
+
+    /// The computer is shared: people at it say how they use it, the power is not theirs
+    /// to change, and a pause does not outlast them (spec 0051).
+    pub fn with_sessions(mut self, sessions: Arc<Sessions>) -> Self {
+        self.sessions = Some(sessions);
+        self.paused_here.store(false, Ordering::Relaxed);
         self
     }
 
@@ -159,7 +171,9 @@ impl Status {
     }
 
     pub fn set_paused_here(&self, paused: bool) -> std::io::Result<()> {
-        if paused {
+        if self.sessions.is_some() {
+            // Not kept: the next person did not ask for it.
+        } else if paused {
             std::fs::write(&self.pause_file, b"paused on the status page\n")?;
         } else if self.pause_file.exists() {
             std::fs::remove_file(&self.pause_file)?;
@@ -183,6 +197,7 @@ impl Status {
             }),
             hold: self.hold.lock().ok().and_then(|h| *h),
             paused_here: self.paused_here(),
+            shared: self.sessions.is_some(),
             power: self.power.load(Ordering::Relaxed),
             update: self.update.lock().ok().and_then(|u| u.clone()),
             recent: p
@@ -205,6 +220,8 @@ struct Snapshot {
     control: Option<serde_json::Value>,
     hold: Option<Hold>,
     paused_here: bool,
+    /// Installed for the whole computer: the power is its administrator's to set.
+    shared: bool,
     /// The share of time to compute now, in percent.
     power: u32,
     /// A newer version waiting for the package manager.
@@ -235,6 +252,7 @@ pub fn router(status: Arc<Status>, port: u16) -> Router {
         .route("/pause", post(pause))
         .route("/resume", post(resume))
         .route("/power", post(set_power))
+        .route("/session", post(session))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
@@ -329,7 +347,7 @@ async fn set_power(
     headers: HeaderMap,
     Json(body): Json<PowerBody>,
 ) -> StatusCode {
-    if !from_this_page(&headers) {
+    if !from_this_page(&headers) || app.status.sessions.is_some() {
         return StatusCode::FORBIDDEN;
     }
     match app.status.set_power(body.power) {
@@ -342,6 +360,25 @@ async fn set_power(
             tracing::warn!("keeping the power: {e}");
             StatusCode::INTERNAL_SERVER_ERROR
         }
+    }
+}
+
+/// `POST /session`: the tray icon in each session of a shared computer says how long ago
+/// its person did something (spec 0051).
+async fn session(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(report): Json<Report>,
+) -> StatusCode {
+    if !from_this_page(&headers) {
+        return StatusCode::FORBIDDEN;
+    }
+    match &app.status.sessions {
+        Some(s) => {
+            s.report(report, std::time::Instant::now());
+            StatusCode::NO_CONTENT
+        }
+        None => StatusCode::NOT_FOUND,
     }
 }
 
@@ -515,6 +552,52 @@ mod tests {
             204
         );
         assert!(!status(&dir).paused_here());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn on_a_shared_computer_people_say_they_are_there_and_change_little() {
+        let dir = std::env::temp_dir().join(format!("swarm-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let post = |path: &str, body: &str, header: bool| {
+            let mut r = req("POST", path, "127.0.0.1:7710", header);
+            r.headers_mut()
+                .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+            *r.body_mut() = Body::from(body.to_owned());
+            r
+        };
+        // What the tray sends (crates/tray/src/client.rs).
+        let report = r#"{"idle_ms":1500,"screen_busy":false,"session":2}"#;
+
+        // A computer of one person has no use for it.
+        let own = router(status(&dir), 7710);
+        let res = own.oneshot(post("/session", report, true)).await.unwrap();
+        assert_eq!(res.status(), 404);
+
+        let sessions = Arc::new(Sessions::default());
+        let s = Arc::new(
+            Status::new(status(&dir).setup.clone(), Arc::default(), &dir)
+                .with_sessions(sessions.clone()),
+        );
+        let app = router(s.clone(), 7710);
+        let call = |r| app.clone().oneshot(r);
+        let res = call(post("/session", report, false)).await.unwrap();
+        assert_eq!(res.status(), 403, "another site");
+        let res = call(post("/session", report, true)).await.unwrap();
+        assert_eq!(res.status(), 204);
+        let idle = sessions.in_use(&[2], std::time::Instant::now()).idle;
+        assert!((1500..5000).contains(&idle.as_millis()), "{idle:?}");
+        assert_eq!(json(&app, "/status").await["shared"], true);
+
+        let res = call(post("/power", r#"{"power":100}"#, true))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 403, "the administrator's to set");
+        // A pause holds, but not for the next person.
+        let res = call(post("/pause", "", true)).await.unwrap();
+        assert_eq!(res.status(), 204);
+        assert!(s.paused_here());
+        assert!(!status(&dir).paused_here(), "kept for the next start");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

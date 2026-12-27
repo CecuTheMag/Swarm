@@ -5,14 +5,16 @@ use agent::{
     activity::Activity,
     check_url,
     gpu::Gpu,
-    heal, probe,
+    heal, machine_state_dir, probe,
     rules::{self, Readings, Rules, When},
-    service, state_dir,
+    service,
+    sessions::{NOBODY, Sessions, Use},
+    state_dir,
     status::{self, Setup, Status},
     telemetry::{CpuMeter, Minute, Telemetry},
     update,
 };
-use anyhow::Context;
+use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use std::{
     path::PathBuf,
@@ -43,7 +45,11 @@ enum Command {
     /// Task Scheduler), with these options; a second install replaces the first.
     Install(RunArgs),
     /// Stop and remove the service, and everything the agent keeps on this computer.
-    Uninstall,
+    Uninstall {
+        /// What `install --machine` installed; needs an administrator.
+        #[arg(long)]
+        machine: bool,
+    },
     /// Show what this machine would compute with: cores, GPU, idle time, battery.
     Info,
     /// Ask the coordinator whether a newer signed version is out (spec 0022). An
@@ -66,6 +72,10 @@ struct RunArgs {
     /// Join this network (the code from its join link) instead of the public one.
     #[arg(long)]
     join: Option<String>,
+    /// Windows, as an administrator: install for the whole computer, whoever uses it and
+    /// when nobody has signed in, under the account Local Service (spec 0051).
+    #[arg(long)]
+    machine: bool,
     /// Share of the time to compute, in percent. The network's own cap lowers it.
     #[arg(long, default_value_t = 75, value_parser = clap::value_parser!(u32).range(1..=100))]
     power: u32,
@@ -181,6 +191,9 @@ impl RunArgs {
             "--status-port".into(),
             self.status_port.to_string(),
         ]);
+        if self.machine {
+            a.push("--machine".into());
+        }
         if self.cpu_only {
             a.push("--cpu-only".into());
         }
@@ -235,6 +248,15 @@ impl RunArgs {
         Ok(a)
     }
 
+    /// Where an agent with these options keeps its state.
+    fn state(&self) -> anyhow::Result<PathBuf> {
+        if self.machine {
+            machine_state_dir()
+        } else {
+            state_dir()
+        }
+    }
+
     fn rules(&self) -> Rules {
         Rules {
             when: match self.when.as_str() {
@@ -258,9 +280,17 @@ async fn main() -> anyhow::Result<()> {
         Command::Run(args) => run(args).await,
         Command::Install(args) => {
             check_url(&args.url)?;
-            let state = state_dir()?;
-            let tray = (args.status_port != 0 && !args.no_tray).then_some(args.status_port);
-            service::install(&state, &args.argv()?, tray)?;
+            let state = args.state()?;
+            if args.machine {
+                // Without the tray nobody says that the computer is in use.
+                if args.status_port == 0 || args.no_tray {
+                    bail!("--machine needs the status page and the tray icon");
+                }
+                service::install_machine(&state, &args.argv()?, args.status_port)?;
+            } else {
+                let tray = (args.status_port != 0 && !args.no_tray).then_some(args.status_port);
+                service::install(&state, &args.argv()?, tray)?;
+            }
             // Installing again with --power changes it (docs/agent.md); stopped by
             // install, the service has not read the old value yet.
             match std::fs::remove_file(status::power_file(&state)) {
@@ -297,8 +327,12 @@ async fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Command::Uninstall => {
-            let state = state_dir()?;
+        Command::Uninstall { machine } => {
+            let state = if machine {
+                machine_state_dir()?
+            } else {
+                state_dir()?
+            };
             service::uninstall(&state)?;
             println!("Removed the service and {}.", state.display());
             Ok(())
@@ -444,7 +478,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .as_ref()
         .map(|p| std::fs::read(p).with_context(|| format!("reading {}", p.display())))
         .transpose()?;
-    let state = state_dir()?;
+    let state = args.state()?;
     std::fs::create_dir_all(&state).with_context(|| format!("creating {}", state.display()))?;
     // A new version that keeps failing to start goes back to the one before (spec 0034).
     let version = env!("CARGO_PKG_VERSION");
@@ -603,39 +637,50 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let rules = args.rules();
     let progress = Arc::new(Progress::default());
     let activity = Arc::new(Activity::open(&state));
-    let status = Arc::new(
-        Status::new(
-            Setup {
-                version: env!("CARGO_PKG_VERSION"),
-                url: args.url.clone(),
-                network: args.join.clone(),
-                power: args.power,
-                threads: parallel,
-                gpu: gpu_name,
-                gpu_templates,
-                telemetry: args.telemetry,
-                // A model file gone missing must not stop the agent: then the app sees none.
-                args: args.argv().unwrap_or_default(),
-                started_at: unix_now(),
-                machine: status::Machine::probe(cores()),
-                model: args
-                    .model
-                    .as_ref()
-                    .and_then(|m| m.file_name())
-                    .map(|n| n.to_string_lossy().into_owned()),
-                when: match rules.when {
-                    When::Always => "винаги".into(),
-                    When::Idle(d) => {
-                        format!("след {} мин без работа на компютъра", d.as_secs() / 60)
-                    }
-                },
+    let sessions = args.machine.then(|| Arc::new(Sessions::default()));
+    let mut page = Status::new(
+        Setup {
+            version: env!("CARGO_PKG_VERSION"),
+            url: args.url.clone(),
+            // People at a shared computer need not know the code that lets one join.
+            network: args
+                .join
+                .clone()
+                .map(|code| if args.machine { "···".into() } else { code }),
+            power: args.power,
+            threads: parallel,
+            gpu: gpu_name,
+            gpu_templates,
+            telemetry: args.telemetry,
+            // A model file gone missing must not stop the agent: then the app sees none.
+            args: if args.machine {
+                Vec::new()
+            } else {
+                args.argv().unwrap_or_default()
             },
-            progress.clone(),
-            &state,
-        )
-        .with_activity(activity.clone())
-        .with_heal(ledger.clone()),
-    );
+            started_at: unix_now(),
+            machine: status::Machine::probe(cores()),
+            model: args
+                .model
+                .as_ref()
+                .and_then(|m| m.file_name())
+                .map(|n| n.to_string_lossy().into_owned()),
+            when: match rules.when {
+                When::Always => "винаги".into(),
+                When::Idle(d) => {
+                    format!("след {} мин без работа на компютъра", d.as_secs() / 60)
+                }
+            },
+        },
+        progress.clone(),
+        &state,
+    )
+    .with_activity(activity.clone())
+    .with_heal(ledger.clone());
+    if let Some(s) = &sessions {
+        page = page.with_sessions(s.clone());
+    }
+    let status = Arc::new(page);
     tokio::spawn(keep_activity(activity, progress.clone()));
     if args.status_port != 0 {
         let (status, port) = (status.clone(), args.status_port);
@@ -673,6 +718,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::spawn(sample(
             telemetry,
             progress.clone(),
+            sessions.clone(),
             Duration::from_secs(args.idle_minutes * 60),
             Duration::from_secs(args.telemetry_every.max(1)),
         ));
@@ -888,6 +934,20 @@ fn restart_updated(engine: &Agent) -> ! {
     std::process::exit(update::EXIT_UPDATED)
 }
 
+/// Since somebody last used this computer, and whether a program keeps the screen on:
+/// read in the agent's own session, or as the sessions of a shared computer say.
+async fn person(sessions: Option<Arc<Sessions>>) -> (Option<Duration>, Option<bool>) {
+    tokio::task::spawn_blocking(move || match sessions {
+        None => (probe::idle_time(), probe::screen_in_use()),
+        Some(s) => {
+            let now = probe::people().map_or(Use::UNKNOWN, |p| s.in_use(&p, Instant::now()));
+            (Some(now.idle), Some(now.screen_busy))
+        }
+    })
+    .await
+    .unwrap_or((None, None))
+}
+
 /// Reads the machine every [`RULES_EVERY`] and tells the loop whether to hold back.
 async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<bool>) {
     let mut power = None;
@@ -896,10 +956,11 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
     let mut warned = false;
     let mut last = None;
     loop {
-        let idle = tokio::task::spawn_blocking(probe::idle_time)
-            .await
-            .ok()
-            .flatten();
+        let (idle, screen_in_use) = person(status.sessions.clone()).await;
+        // Whoever paused a shared computer has signed out.
+        if status.sessions.is_some() && status.paused_here() && idle == Some(NOBODY) {
+            let _ = status.set_paused_here(false);
+        }
         if power_read.is_none_or(|at| at.elapsed() >= POWER_EVERY) {
             power = tokio::task::spawn_blocking(probe::power)
                 .await
@@ -911,10 +972,6 @@ async fn watch_rules(rules: Rules, status: Arc<Status>, hold_tx: watch::Sender<b
                 .flatten();
             power_read = Some(Instant::now());
         }
-        let screen_in_use = tokio::task::spawn_blocking(probe::screen_in_use)
-            .await
-            .ok()
-            .flatten();
         if idle.is_none() && matches!(rules.when, When::Idle(_)) && !warned {
             tracing::warn!(
                 "cannot tell whether someone uses this computer; computing at low priority \
@@ -968,6 +1025,7 @@ fn unix_now() -> i64 {
 async fn sample(
     telemetry: Arc<Telemetry>,
     progress: Arc<Progress>,
+    sessions: Option<Arc<Sessions>>,
     idle_after: Duration,
     every: Duration,
 ) {
@@ -980,9 +1038,11 @@ async fn sample(
     tick.tick().await;
     loop {
         tick.tick().await;
-        let (idle, power) = tokio::task::spawn_blocking(|| (probe::idle_time(), probe::power()))
+        let (idle, _) = person(sessions.clone()).await;
+        let power = tokio::task::spawn_blocking(probe::power)
             .await
-            .unwrap_or((None, None));
+            .ok()
+            .flatten();
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);

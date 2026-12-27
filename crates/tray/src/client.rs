@@ -31,6 +31,12 @@ impl Agent {
         self.expect_ok("/power", Some(&format!(r#"{{"power":{power}}}"#)))
     }
 
+    /// `POST /session`: on a shared computer, what this session's person does.
+    #[cfg(any(windows, test))]
+    pub fn report(&self, session: u32, idle_ms: Option<u64>, screen: bool) -> Result<(), String> {
+        self.expect_ok("/session", Some(&session_body(session, idle_ms, screen)))
+    }
+
     fn expect_ok(&self, path: &str, body: Option<&str>) -> Result<(), String> {
         match self.request("POST", path, body)? {
             (200..=299, _) => Ok(()),
@@ -70,6 +76,13 @@ impl Agent {
         s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
         parse_response(&raw)
     }
+}
+
+/// The body of `POST /session` (agent::sessions::Report).
+#[cfg(any(windows, test))]
+fn session_body(session: u32, idle_ms: Option<u64>, screen_busy: bool) -> String {
+    serde_json::json!({ "session": session, "idle_ms": idle_ms, "screen_busy": screen_busy })
+        .to_string()
 }
 
 /// The status code and body of a raw HTTP/1.1 response, chunked or not.
@@ -113,6 +126,38 @@ pub fn parse_response(raw: &[u8]) -> Result<(u16, Vec<u8>), String> {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_report_reaches_the_agent_as_it_reads_it() {
+        use std::io::BufRead;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let got = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut r = std::io::BufReader::new(s.try_clone().unwrap());
+            let (mut head, mut length) = (String::new(), 0);
+            loop {
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                if let Some(n) = line.strip_prefix("Content-Length: ") {
+                    length = n.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            r.read_exact(&mut body).unwrap();
+            s.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+            (head, String::from_utf8(body).unwrap())
+        });
+        Agent { port }.report(2, Some(1500), false).unwrap();
+        let (head, body) = got.join().unwrap();
+        assert!(head.starts_with("POST /session "));
+        assert!(head.contains("x-swarm-agent: 1"));
+        assert_eq!(body, r#"{"idle_ms":1500,"screen_busy":false,"session":2}"#);
+    }
 
     #[test]
     fn plain_and_chunked_responses() {

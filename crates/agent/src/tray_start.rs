@@ -115,6 +115,24 @@ pub fn windows_tray_task(bin: &Path, port: u16) -> String {
     )
 }
 
+/// The tray's task on a shared computer (spec 0051): in the session of everyone who signs
+/// in, one in each, with that person's rights.
+pub fn windows_shared_tray_task(bin: &Path, port: u16) -> String {
+    windows_tray_task(bin, port)
+        .replacen(
+            "<LogonType>InteractiveToken</LogonType>",
+            "<GroupId>S-1-5-32-545</GroupId>",
+            1,
+        )
+        .replacen("IgnoreNew", "Parallel", 1)
+        .replacen(
+            &format!("--port {port}<"),
+            &format!("--port {port} --shared<"),
+            1,
+        )
+        .replacen("<Count>3</Count>", "<Count>999</Count>", 1)
+}
+
 #[cfg(target_os = "macos")]
 fn plist_path() -> anyhow::Result<PathBuf> {
     Ok(crate::service::home()?
@@ -232,10 +250,36 @@ pub fn remove() -> anyhow::Result<()> {
 #[cfg(windows)]
 pub fn install(bin: &Path, port: u16, state: &Path) -> anyhow::Result<()> {
     let _ = stop();
+    register(&windows_tray_task(bin, port), state)?;
+    run("schtasks", &["/Run", "/TN", TRAY_TASK])?;
+    println!("The tray icon starts when you log on.");
+    Ok(())
+}
+
+/// The same for everyone who signs in, and for whoever is signed in now.
+#[cfg(windows)]
+pub fn install_everywhere(bin: &Path, port: u16, state: &Path) -> anyhow::Result<()> {
+    register(&windows_shared_tray_task(bin, port), state)?;
+    // Nobody may be signed in (a silent install over the network): then there is no
+    // session to show it in yet.
+    let _ = run("schtasks", &["/Run", "/TN", TRAY_TASK]);
+    println!("The tray icon starts for everyone who signs in.");
+    Ok(())
+}
+
+/// Ends the tray in every session, which only an administrator can.
+#[cfg(windows)]
+pub fn stop_everywhere() -> anyhow::Result<()> {
+    let _ = stop();
+    run("taskkill", &["/F", "/IM", TRAY_EXE])
+}
+
+#[cfg(windows)]
+fn register(xml: &str, state: &Path) -> anyhow::Result<()> {
     // Task Scheduler reads the XML as UTF-16 with a byte-order mark.
     let task = state.join("tray-task.xml");
     let utf16: Vec<u8> = std::iter::once(0xfeffu16)
-        .chain(windows_tray_task(bin, port).encode_utf16())
+        .chain(xml.encode_utf16())
         .flat_map(u16::to_le_bytes)
         .collect();
     std::fs::write(&task, utf16)?;
@@ -249,10 +293,7 @@ pub fn install(bin: &Path, port: u16, state: &Path) -> anyhow::Result<()> {
             &task.display().to_string(),
             "/F",
         ],
-    )?;
-    run("schtasks", &["/Run", "/TN", TRAY_TASK])?;
-    println!("The tray icon starts when you log on.");
-    Ok(())
+    )
 }
 
 /// Ends the tray's task and waits until it no longer runs (its executable stays locked
@@ -306,6 +347,16 @@ pub fn remove() -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn a_shared_computers_tray_runs_in_every_session() {
+        let t = windows_shared_tray_task(Path::new(r"C:\x\swarm-tray.exe"), 7710);
+        assert!(t.contains("<GroupId>S-1-5-32-545</GroupId>") && !t.contains("InteractiveToken"));
+        assert!(t.contains("<MultipleInstancesPolicy>Parallel<"));
+        assert!(t.contains("<Arguments>--port 7710 --shared</Arguments>"));
+        // Ended by its person, it comes back: without it the computer counts as in use.
+        assert!(t.contains("<Count>999</Count>"));
+    }
 
     #[test]
     fn the_tray_starts_with_the_port_it_watches() {

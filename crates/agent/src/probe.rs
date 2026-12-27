@@ -40,6 +40,17 @@ pub fn idle_time() -> Option<Duration> {
     None
 }
 
+/// The sessions with a person at a screen, for an agent that runs in none (spec 0051).
+#[cfg(windows)]
+pub fn people() -> Option<Vec<u32>> {
+    os_probe::people()
+}
+
+#[cfg(not(windows))]
+pub fn people() -> Option<Vec<u32>> {
+    None
+}
+
 /// Parses `loginctl show-user` output: idle since `IdleSinceHint` (µs since the epoch)
 /// when `IdleHint=yes`, otherwise in use right now.
 pub fn logind_idle(text: &str, now_us: u64) -> Option<Duration> {

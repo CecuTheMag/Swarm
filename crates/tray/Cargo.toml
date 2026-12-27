@@ -26,3 +26,8 @@ tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tray-icon = { version = "0.28", default-features = false }
 tao = "0.38"
+
+# How long ago the person of this session did something (spec 0051).
+[target.'cfg(windows)'.dependencies]
+os-probe = { version = "0.1.0", path = "../os-probe" }
+user-idle = { version = "0.6", default-features = false }
