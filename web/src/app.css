@@ -156,6 +156,12 @@ html {
 	scroll-padding-top: 96px;
 	background: var(--bg);
 }
+@media (max-width: 760px) {
+	html {
+		/* Nor does the keyboard's focus stop under the floating tab bar. */
+		scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom));
+	}
+}
 
 body {
 	margin: 0;
@@ -1061,6 +1067,9 @@ label {
 /* ---------- Tables ---------- */
 
 .table-wrap {
+	/* Labels only a screen reader hears are placed absolutely: they scroll with the table
+	   instead of making the page as wide as it. */
+	position: relative;
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
 	margin: 0 calc(-1 * var(--s-2));

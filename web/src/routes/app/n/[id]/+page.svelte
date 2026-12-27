@@ -176,8 +176,16 @@
 			мрежа{view.join_mode === 'approval' ? ' и чака вашето одобрение' : ''}.
 		</p>
 		<!-- The SVG is generated locally from this network's own link. -->
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		<div class="qr" data-testid="join-qr" data-url={joinUrl}>{@html qr}</div>
+		<div
+			class="qr"
+			role="img"
+			aria-label="QR код на връзката за включване"
+			data-testid="join-qr"
+			data-url={joinUrl}
+		>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+			{@html qr}
+		</div>
 		<CopyField value={joinUrl} label="Връзка за включване" testid="join-link" />
 		<a class="button secondary sm poster" href={resolve('/app/n/[id]/poster', { id })}>
 			Плакат за вратата на кабинета

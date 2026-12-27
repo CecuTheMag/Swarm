@@ -517,7 +517,8 @@
 		"части изчислени": "parts computed",
 		"готово": "done",
 		"за {0}": "in {0}",
-		"изминало време": "time passed"
+		"изминало време": "time passed",
+		"QR код на връзката за включване": "QR code of the join link"
 	},
 	"lib/dashboard/SwarmMap.svelte": {
 		"{0} устройства: {1} с видеокарта, {2} с процесор, {3} сървърни": "{0} devices: {1} with a graphics card, {2} with a processor, {3} servers",
@@ -1109,7 +1110,8 @@
 		"Плакат за вратата на кабинета": "Poster for the classroom door",
 		"Без камера (компютри в кабинет): отворете": "No camera (computers in a lab): open",
 		"и въведете кода": "and enter the code",
-		". Можете да смените връзката в „Правила“.": ". You can change the link under “Rules”."
+		". Можете да смените връзката в „Правила“.": ". You can change the link under “Rules”.",
+		"QR код на връзката за включване": "QR code of the join link"
 	},
 	"routes/app/n/[id]/api/+page.svelte": {
 		"API · {0} · Рояк": "API · {0} · Royak",

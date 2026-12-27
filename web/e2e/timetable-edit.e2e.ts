@@ -123,7 +123,9 @@ test('a deputy director pins lessons, edits the timetable found, and searches ag
 	// Where Иван Петров teaches 8Б, 8А's maths breaks a hard rule: said before, and
 	// named after.
 	const clash = await target(grid, 'any');
-	await clash.t.click();
+	// By keyboard, which goes on from the hour in its new place.
+	await clash.t.press('Enter');
+	await expect(cell(grid, clash.period, clash.day).locator(`[data-hour="${hour}"]`)).toBeFocused();
 	await expect(page.getByTestId('timetable-valid')).toHaveAttribute('data-valid', 'false');
 	await expect(page.getByTestId('conflict').first()).toContainText(/има 2 часа/);
 	await expect(page.getByTestId('edit-state')).toHaveAttribute('data-dirty', 'true');

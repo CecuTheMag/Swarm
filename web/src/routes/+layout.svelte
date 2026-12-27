@@ -462,6 +462,9 @@
 		font-variation-settings: 'SHRP' 60;
 	}
 	.cols {
+		/* Above the wordmark, whose tall letters reach over the last links. */
+		position: relative;
+		z-index: 1;
 		display: grid;
 		grid-template-columns: 1.6fr 1fr 1fr;
 		gap: var(--s-6);

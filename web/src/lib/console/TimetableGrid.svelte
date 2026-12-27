@@ -2,6 +2,7 @@
 	// One class's or teacher's week: periods down, days across. While a timetable is
 	// edited (spec 0015), an hour is picked with a click and put with another: every cell
 	// then says what putting it there would change.
+	import { tick } from 'svelte';
 	import { rail } from '#lib/ui/rail.ts';
 	import { DAY_NAMES, type Placed } from './timetable.ts';
 
@@ -41,10 +42,19 @@
 		pins?: Set<number>;
 	} = $props();
 
+	let week: HTMLTableElement | undefined = $state();
 	const pinned = $derived(edit?.pins ?? pins);
 	const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 	function badge(p: Preview) {
 		return p.hard !== 0 ? `${signed(p.hard)} конфл.` : signed(p.soft);
+	}
+	/** Puts the picked hour there. The cell's button goes with that, so the focus moves to
+	 * the hour in its new place: whoever uses the keyboard goes on from it. */
+	async function put(day: number, period: number) {
+		const hour = edit?.selected;
+		edit?.oncell(day, period);
+		await tick();
+		week?.querySelector<HTMLElement>(`button[data-hour="${hour}"]`)?.focus();
 	}
 	const describe = (h: Placed) =>
 		`${h.subject}, ${kind === 'class' ? h.teacher : h.class}, ${DAY_NAMES[h.day] ?? h.day + 1} ${h.period + 1}. час`;
@@ -65,7 +75,7 @@
 {/snippet}
 
 <div class="table-wrap" use:rail>
-	<table class="week" class:editing={edit !== null} data-testid="timetable-grid">
+	<table bind:this={week} class="week" class:editing={edit !== null} data-testid="timetable-grid">
 		<thead>
 			<tr>
 				<th scope="col">Час</th>
@@ -97,7 +107,7 @@
 									data-period={period}
 									data-hard={preview?.hard}
 									data-soft={preview?.soft}
-									onclick={() => edit.oncell(day, period)}
+									onclick={() => put(day, period)}
 								>
 									{#each hours as h (h.hour)}
 										<span class="hour">{@render hourText(h)}</span>

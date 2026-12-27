@@ -9,11 +9,22 @@ const cookie = (page: Page) => ({
 });
 
 const inBulgarian = (page: Page) =>
-	page.evaluate(() => {
+	page.evaluate(async () => {
 		const found: string[] = [];
+		// The example school's name is part of its data. What people called their networks stays as it is; the public one's name is ours.
+		const mine = await fetch('/api/networks').then((r) => (r.ok ? r.json() : []));
+		const names = new Set(
+			(mine as { name: string; public: boolean }[]).filter((n) => !n.public).map((n) => n.name)
+		);
 		const say = (what: string, text: string | null, at: Element | null) => {
 			// Marked as Bulgarian: the switch back, and names that are nobody's to translate.
-			if (text && /[а-я]/i.test(text) && !at?.closest('[lang="bg"]')) {
+			if (
+				text &&
+				/[а-я]/i.test(text) &&
+				!names.has(text.trim()) &&
+				!/^Примерна гимназия/.test(text.trim()) &&
+				!at?.closest('[lang="bg"]')
+			) {
 				found.push(`${what}: ${text.trim().slice(0, 80)}`);
 			}
 		};

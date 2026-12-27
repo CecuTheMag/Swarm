@@ -230,8 +230,16 @@
 			<aside class="side">
 				<div class="join">
 					<!-- The SVG is generated locally from the page's own address. -->
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-					<div class="qr" data-testid="join-qr" data-url={joinUrl}>{@html joinQr}</div>
+					<div
+						class="qr"
+						role="img"
+						aria-label="QR код на връзката за включване"
+						data-testid="join-qr"
+						data-url={joinUrl}
+					>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+						{@html joinQr}
+					</div>
 					<p>
 						<strong>Включете устройство</strong><br />
 						Сканирайте кода или отворете

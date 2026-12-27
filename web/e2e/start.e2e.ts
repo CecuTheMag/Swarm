@@ -129,8 +129,9 @@ test('nothing is cut off on a small phone, and the keyboard is enough', async ({
 	await page.goto(`${url}/start/timetable`);
 	await page.getByTestId('sample').focus();
 	await page.keyboard.press('Space');
+	await expect(page.getByTestId('start')).toBeEnabled();
 	await page.keyboard.press('Enter');
-	await expect(page).toHaveURL(/\/timetable$/);
+	await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+\/timetable$/);
 	await expect(page.getByTestId('timetable-job')).toBeVisible();
 	await deleteNetwork(page, url);
 });
@@ -150,7 +151,7 @@ test('without a connection the page says so, and the work can be sent again', as
 	);
 	await context.setOffline(false);
 	await page.getByTestId('start').click();
-	await expect(page).toHaveURL(/\/timetable$/);
+	await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+\/timetable$/);
 	await deleteNetwork(page, url);
 });
 
