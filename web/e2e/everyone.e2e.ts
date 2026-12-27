@@ -50,7 +50,7 @@ const WITH_DATA = [
 		'/alignment'
 	].map((view) => `/app/n/[id]/jobs/[job]${view}`)
 ];
-const CONSOLE = ROUTES.filter((r) => /^\/app(\/(admin|me))?$/.test(r));
+const CONSOLE = ROUTES.filter((r) => /^\/app(\/(admin|admin\/changes|me))?$/.test(r));
 const NETWORK = ROUTES.filter((r) => /^\/app\/n\/\[id\](\/[^[]*)?$/.test(r));
 
 test('no page is left out', () => {
