@@ -933,6 +933,22 @@ public address:
   kernels. The agent now refuses a renderer in software (`SWARM_SOFTWARE_GPU=1` allows one,
   for tests).
 
+## The lab installer on the same office PC (spec 0051, 2026-12-27)
+
+The Esprimo above, on a network of its own that cannot reach the server's home address;
+`swarm-lab-0.1.1` built from `8d2eaf1`, against the live site over its public address:
+
+- Silent install (`msiexec /qn`) with `JOIN=`: **4 s**, exit 0; it joined at once. Under a
+  file name with the code and no parameter it joined too.
+- After a restart, with nobody signed in, it was connected again within **50 s** of
+  Windows' start. It runs as Local Service; its folder is closed to ordinary users.
+- Silent removal left no process, task, folder or entry in the list of programs.
+- With the ThinkPad (Radeon) and King (RTX 4060) in one network, three results wanted for
+  every part: π (24 parts), a render (16), networks (2), a timetable (4) and a sequence
+  search (1) finished in 0–2 s each; **no result was wrong** (92 judged).
+
+Not yet seen there: stepping aside for a person at the keyboard (criterion 3).
+
 ## Twelve hours without a break (spec 0026, 2026-12-12)
 
 08:28–20:28 local time, coordinator 0.1.1 (release build of `dc7bc3c`; King's agent from
