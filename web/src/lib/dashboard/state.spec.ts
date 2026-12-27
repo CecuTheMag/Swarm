@@ -31,7 +31,8 @@ const job = (id: string, created_at: number, units_done = 0): JobSummary => ({
 	result: null,
 	created_at,
 	finished_at: null,
-	hidden: false
+	hidden: false,
+	no_device: false
 });
 
 const worker = (id: string): WorkerSummary => ({

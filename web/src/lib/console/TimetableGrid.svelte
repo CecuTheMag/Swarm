@@ -32,7 +32,8 @@
 		days,
 		kind,
 		edit = null,
-		pins = new Set<number>()
+		pins = new Set<number>(),
+		periods = cells.map((_, p) => p)
 	}: {
 		cells: Placed[][][];
 		days: number;
@@ -40,6 +41,8 @@
 		edit?: Editing | null;
 		/** Hours pinned by hand, marked while not editing too. */
 		pins?: Set<number>;
+		/** The periods to show, from 0: all, unless the class has a shift. */
+		periods?: number[];
 	} = $props();
 
 	let week: HTMLTableElement | undefined = $state();
@@ -85,10 +88,10 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each cells as row, period (period)}
+			{#each periods as period (period)}
 				<tr>
 					<th scope="row">{period + 1}</th>
-					{#each row as hours, day (day)}
+					{#each cells[period] as hours, day (day)}
 						{@const preview = edit?.preview?.[period]?.[day] ?? null}
 						{@const holdsPicked = hours.some((h) => h.hour === edit?.selected)}
 						<td class:clash={hours.length > 1} class:empty={hours.length === 0}>

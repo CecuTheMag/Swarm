@@ -19,4 +19,8 @@ owner_network_id: string | null, created_at: number, finished_at: number | null,
 /**
  * Put away by its network (spec 0038): left out of the list of jobs.
  */
-hidden: boolean, };
+hidden: boolean, 
+/**
+ * It waits for a capability that no connected device of its network has (spec 0062).
+ */
+no_device: boolean, };

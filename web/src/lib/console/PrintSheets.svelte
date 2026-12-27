@@ -2,7 +2,7 @@
 	// Timetables for the staff room's notice board (spec 0014): one A4 page per class or
 	// teacher. Shown only when printing; the rest of the page is left off the paper.
 	import TimetableGrid from './TimetableGrid.svelte';
-	import { grid, type Placed, type View } from './timetable.ts';
+	import { grid, periodsShown, type Placed, type View } from './timetable.ts';
 	import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 
 	let { school, placed, sheets }: { school: TtSchool; placed: Placed[]; sheets: View[] } = $props();
@@ -18,6 +18,7 @@
 
 <div class="print-root" use:portal data-testid="print-sheets">
 	{#each sheets as view (view.kind + view.index)}
+		{@const cells = grid(school, placed, view)}
 		<section class="sheet" data-testid="print-sheet">
 			<header>
 				<span>{school.name}</span>
@@ -27,7 +28,12 @@
 						: school.teachers[view.index].name}
 				</h1>
 			</header>
-			<TimetableGrid cells={grid(school, placed, view)} days={school.days} kind={view.kind} />
+			<TimetableGrid
+				{cells}
+				days={school.days}
+				kind={view.kind}
+				periods={periodsShown(school, cells, view)}
+			/>
 			<footer>Отпечатано на {printed} · Рояк</footer>
 		</section>
 	{/each}

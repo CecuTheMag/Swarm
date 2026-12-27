@@ -57,6 +57,7 @@ struct JobRow {
     created_at: OffsetDateTime,
     finished_at: Option<OffsetDateTime>,
     hidden: bool,
+    no_device: bool,
 }
 
 impl From<JobRow> for JobSummary {
@@ -77,6 +78,7 @@ impl From<JobRow> for JobSummary {
             created_at: unix_ms(r.created_at),
             finished_at: r.finished_at.map(unix_ms),
             hidden: r.hidden,
+            no_device: r.no_device,
         }
     }
 }
@@ -85,7 +87,11 @@ impl From<JobRow> for JobSummary {
 macro_rules! job_columns {
     () => {
         "id, network_id, template, status, params, units_total, units_done, result, error, quorum,
-         owner_network_id, created_at, finished_at, hidden_at IS NOT NULL AS hidden"
+         owner_network_id, created_at, finished_at, hidden_at IS NOT NULL AS hidden,
+         (needs IS NOT NULL AND status IN ('queued', 'running') AND NOT EXISTS (
+             SELECT 1 FROM workers w WHERE w.network_id = jobs.network_id
+                AND w.disconnected_at IS NULL AND w.capabilities @> ARRAY[jobs.needs]
+         )) AS no_device"
     };
 }
 

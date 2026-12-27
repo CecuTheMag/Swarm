@@ -1,6 +1,7 @@
 // A school's data in the console (spec 0014): imported from a spreadsheet, corrected,
 // kept between visits, searched for on the school's devices, and printed.
 
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { createNetwork, deleteNetwork } from './submit.ts';
 
@@ -164,6 +165,98 @@ test('a deputy director imports the plan, corrects it, searches and prints', asy
 	await expect(page.getByTestId('network-title')).toBeVisible();
 
 	// Clean up: later tests start with an empty network list.
+	await device.context().close();
+	await deleteNetwork(page, url);
+});
+
+test('two shifts and two rooms of a kind: set at once, through Excel, and searched for', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(180_000);
+	page.on('dialog', (d) => void d.accept());
+	const { url, link } = await createNetwork(page, 'Училище на смени');
+	await page.goto(`${url}/schools`);
+	// Each class needs the computer room every day for four of its shift's lessons, so the
+	// four classes, two in a shift, cannot share one room.
+	const plan = ['5А;Соня Илиева', '5Б;Петър Колев', '8А;Соня Илиева', '8Б;Петър Колев'].map(
+		(c) => `${c.split(';')[0]};Информатика;${c.split(';')[1]};20;4;Компютърен кабинет`
+	);
+	await upload(
+		page,
+		'Смени.csv',
+		`Паралелка;Предмет;Учител;Часове седмично;Най-много на ден;Стая\n${plan.join('\n')}\n`
+	);
+	await page.waitForURL(/\/schools\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('problem').last()).toContainText('Компютърен кабинет');
+	await page.getByTestId('school-periods').fill('14');
+	await page.getByTestId('school-periods').press('Tab');
+
+	const shift = async (classes: string[], from: string, to: string) => {
+		for (const name of classes) await (await entry(page, name)).getByTestId('choose').check();
+		await page.getByTestId('shift-from').fill(from);
+		await page.getByTestId('shift-to').fill(to);
+		await page.getByTestId('shift-max').fill('5');
+		await page.getByTestId('shift-apply').click();
+		for (const name of classes) {
+			await expect((await entry(page, name)).getByTestId('class-day')).toHaveText(
+				`от ${from}. до ${to}. час, най-много 5 на ден`
+			);
+		}
+	};
+	await page.getByTestId('part-classes').click();
+	await shift(['8А', '8Б'], '1', '7');
+	await shift(['5А', '5Б'], '8', '14');
+	await page.getByTestId('part-rooms').click();
+	await page.getByTestId('room-count').fill('2');
+	await page.getByTestId('room-count').press('Tab');
+	await expect(page.getByTestId('no-findings')).toBeVisible();
+	await page.getByTestId('save-school').click();
+	await expect(page.getByTestId('save-state')).toHaveAttribute('data-dirty', 'false');
+
+	// Out to Excel and in again as another school: nothing is lost.
+	const download = page.waitForEvent('download');
+	await page.getByTestId('export-excel').click();
+	const file = await (await download).path();
+	await page.goto(`${url}/schools`);
+	await page.getByTestId('school-file').setInputFiles({
+		name: 'Отново.xlsx',
+		mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		buffer: await readFile(file)
+	});
+	await page.waitForURL(/\/schools\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('school-name')).toHaveValue('Отново');
+	await expect(page.getByTestId('school-periods')).toHaveValue('14');
+	await page.getByTestId('part-classes').click();
+	await expect((await entry(page, '5Б')).getByTestId('class-day')).toHaveText(
+		'от 8. до 14. час, най-много 5 на ден'
+	);
+	await page.getByTestId('part-rooms').click();
+	await expect(page.getByTestId('room-count')).toHaveValue('2');
+
+	await page.getByTestId('school-searches').fill('2');
+	await page.getByTestId('school-quorum').selectOption('1');
+	await page.getByTestId('school-search').click();
+	await page.waitForURL(/\/jobs$/);
+	const job = page.getByTestId('job').first();
+	const device = await (await browser.newContext()).newPage();
+	await device.goto(`${link}?background`);
+	await device.getByRole('button', { name: 'Включи се' }).click();
+	await expect(job).toHaveAttribute('data-status', 'done', { timeout: 120_000 });
+	await job.getByTestId('timetable-link').click();
+	await expect(page.getByTestId('timetable-valid')).toHaveAttribute('data-valid', 'true', {
+		timeout: 30_000
+	});
+	// The afternoon's class has only its own lessons in the grid, each with a numbered room.
+	await page.getByTestId('timetable-pick').selectOption({ label: '5А' });
+	const grid = page.getByTestId('timetable-grid');
+	await expect(grid.locator('tbody tr')).toHaveCount(7);
+	await expect(grid.locator('tbody th').first()).toHaveText('8');
+	await expect(grid.getByTestId('hour')).toHaveCount(20);
+	for (const hour of await grid.getByTestId('hour').all()) {
+		await expect(hour).toContainText(/Компютърен кабинет [12]/);
+	}
+
 	await device.context().close();
 	await deleteNetwork(page, url);
 });

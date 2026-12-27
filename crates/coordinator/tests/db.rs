@@ -1947,7 +1947,7 @@ async fn a_timetable_with_shifts_only_goes_to_a_device_that_knows_them(db: PgPoo
     let params = json!({"school": school, "searches": 1, "iterations": 10_000, "seed": 1});
     let t = templates::get(tt::ID).unwrap();
     let units = t.template.split(&params).unwrap();
-    db::create_job(&db, db::NewJob::new(PUBLIC_NETWORK, t, &params, units, 1))
+    let job = db::create_job(&db, db::NewJob::new(PUBLIC_NETWORK, t, &params, units, 1))
         .await
         .unwrap();
     let claim = async |w| {
@@ -1957,12 +1957,16 @@ async fn a_timetable_with_shifts_only_goes_to_a_device_that_knows_them(db: PgPoo
     };
     let old = worker_with(&db, vec!["python".into()]).await;
     assert!(claim(old).await.is_none());
+    // Said on the job until an able device is there.
+    let waits = async || db::get_job(&db, job.id).await.unwrap().unwrap().no_device;
+    assert!(waits().await);
     let new = worker_with(&db, vec![tt::SHIFTS.into()]).await;
     sqlx::query("UPDATE workers SET community = false WHERE id = $1")
         .bind(new)
         .execute(&db)
         .await
         .unwrap();
+    assert!(!waits().await);
     assert!(claim(new).await.is_some());
 }
 

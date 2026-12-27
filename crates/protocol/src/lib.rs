@@ -447,6 +447,9 @@ pub struct JobSummary {
     /// Put away by its network (spec 0038): left out of the list of jobs.
     #[serde(default)]
     pub hidden: bool,
+    /// It waits for a capability that no connected device of its network has (spec 0062).
+    #[serde(default)]
+    pub no_device: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

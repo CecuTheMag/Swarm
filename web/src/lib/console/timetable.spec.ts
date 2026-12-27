@@ -12,6 +12,7 @@ import {
 	drop,
 	encodeSlots,
 	grid,
+	periodsShown,
 	placeAll,
 	withPins
 } from './timetable.ts';
@@ -258,5 +259,42 @@ describe('shifts, rooms of a kind and a longest day (spec 0062)', () => {
 			'8Б Физическо е във вторник, 3. час, извън смяната на паралелката.',
 			'8А има 2 часа в понеделник, а най-много може 1.'
 		]);
+	});
+
+	it('shows a class its shift, and an hour outside it all the same', () => {
+		const s = two(2);
+		const shown = (slots: number[], kind: 'class' | 'teacher') => {
+			const view = { kind, index: 0 };
+			return periodsShown(s, grid(s, placeAll(s, slots), view), view);
+		};
+		expect(shown([1, 4, 1], 'class')).toEqual([1, 2]);
+		expect(shown([0, 4, 1], 'class')).toEqual([0, 1, 2]);
+		expect(shown([1, 4, 1], 'teacher')).toEqual([0, 1, 2]);
+	});
+
+	it('gives no room of a kind twice at one time, whatever the timetable', () => {
+		const lessons = Array.from({ length: 12 }, (_, i) => ({
+			class: 0,
+			teacher: 0,
+			subject: `П${i}`,
+			per_week: 3,
+			room: 0,
+			max_per_day: 3
+		}));
+		let seed = 1;
+		const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+		for (let round = 0; round < 200; round++) {
+			const s: TtSchool = { ...school, lessons, rooms: [{ name: 'Салон', count: 1 + random(9) }] };
+			const slots = Array.from({ length: 36 }, () => random(6));
+			const numbered = placeAll(s, slots).filter((p) => p.room !== 'Салон');
+			const taken = numbered.map((p) => `${p.day} ${p.period} ${p.room}`);
+			expect(new Set(taken).size).toBe(taken.length);
+			// Every room there is, is used before an hour is left without a number.
+			for (let at = 0; at < 6; at++) {
+				const here = numbered.filter((p) => p.day * 3 + p.period === at).length;
+				const wanted = slots.filter((x) => x === at).length;
+				if (s.rooms[0].count! > 1) expect(here).toBe(Math.min(wanted, s.rooms[0].count!));
+			}
+		}
 	});
 });

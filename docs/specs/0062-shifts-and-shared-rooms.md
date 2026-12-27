@@ -1,6 +1,6 @@
 # 0062 — Two shifts, several rooms of a kind, a class's longest day
 
-Status: the solver, the devices and the checks are built; the editor and Excel are next (criteria 7 and 8)
+Status: built; the measurement on published problems (criterion 8) is left
 
 ## Problem
 
@@ -18,8 +18,8 @@ Bulgarian schools cannot be described that way:
 
 Three optional fields; a school without them is searched exactly as before.
 
-1. **A class's shift**: `from` and `to`, the first and the last period it may have lessons, as people
-   count them. Outside is a hard violation, like an unavailable slot. A late start is counted from
+1. **A class's shift**: `from` and `to`, the first and the last period it may have lessons, from 0
+   in the data and from 1 wherever people see them. Outside is a hard violation, like an unavailable slot. A late start is counted from
    `from`, not from the first period of the day. The most periods in a day grows from 12 to 14.
 2. **How many of a room there are**: `count`, 1 unless said. That many lessons at once are no clash;
    each one more is. The found timetable says which of them each lesson gets („Компютърен кабинет 2“),
@@ -27,9 +27,10 @@ Three optional fields; a school without them is searched exactly as before.
 3. **A class's most periods in a day**: `max_per_day`. Each period beyond it is a hard violation: it is
    a rule for the children's sake, not a wish.
 
-In the editor the shift is a choice, „първа смяна / втора смяна / цял ден“, set once for the school
-(which periods each is) and picked per class, for many classes at a time. Excel import and export carry
-all three.
+In the editor classes are ticked, one or many at a time, and given their first and last period and their
+longest day together. A class's grid, on the screen and on paper, shows only its shift. An Excel plan has
+three more sheets, each optional: „Седмица“ (days, periods), „Паралелки“ (from, to, longest day) and
+„Стаи“ (how many).
 
 **Devices with an older version** refuse a school with fields they do not know. A device says that its
 solver knows these rules (`tt:shifts`), and such a job is given only to those; the job's page says so if

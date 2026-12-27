@@ -9,6 +9,9 @@ import type { TtSlot } from '#lib/protocol/TtSlot.ts';
 export type Kind = 'class' | 'teacher' | 'room';
 
 export const MAX_NAME = 80;
+/** Two shifts of seven (spec 0062). */
+export const MAX_PERIODS = 14;
+export const MAX_ROOMS = 50;
 
 const LIST = { class: 'classes', teacher: 'teachers', room: 'rooms' } as const;
 const WHAT = { class: 'паралелка', teacher: 'учител', room: 'стая' } as const;
@@ -93,8 +96,8 @@ export function toggleUnavailable(
 /** Changes the week; slots outside it are forgotten, limits kept within it. */
 export function setWeek(school: TtSchool, days: number, periods: number) {
 	if (!Number.isInteger(days) || days < 1 || days > 7) throw new Error('Дните са от 1 до 7.');
-	if (!Number.isInteger(periods) || periods < 1 || periods > 12) {
-		throw new Error('Часовете на ден са от 1 до 12.');
+	if (!Number.isInteger(periods) || periods < 1 || periods > MAX_PERIODS) {
+		throw new Error(`Часовете на ден са от 1 до ${MAX_PERIODS}.`);
 	}
 	school.days = days;
 	school.periods = periods;
@@ -104,10 +107,66 @@ export function setWeek(school: TtSchool, days: number, periods: number) {
 	for (const t of school.teachers) {
 		if (t.max_per_day != null && t.max_per_day > periods) t.max_per_day = periods;
 	}
+	for (const c of school.classes) {
+		// A shift that is gone from the day whole is forgotten; one cut short ends with it.
+		if ((c.from ?? 0) >= periods) delete c.from;
+		if (c.to != null && c.to >= periods - 1) delete c.to;
+		if (c.max_per_day != null && c.max_per_day > periods) c.max_per_day = periods;
+	}
 	for (const l of school.lessons) {
 		l.max_per_day = Math.min(l.max_per_day, periods);
 		setPins(l, (l.pinned ?? []).filter(inWeek));
 	}
+}
+
+/** When some classes may have lessons (spec 0062), periods counted from 1 as people do. */
+export interface ShiftInput {
+	from: number;
+	to: number;
+	/** Most periods in a day; null for as many as the shift has. */
+	max_per_day: number | null;
+}
+
+/** Gives every class in `classes` the same shift and longest day. */
+export function setShift(school: TtSchool, classes: Iterable<number>, input: ShiftInput) {
+	const { from, to, max_per_day: max } = input;
+	const inDay = (n: number) => Number.isInteger(n) && n >= 1 && n <= school.periods;
+	if (!inDay(from) || !inDay(to)) {
+		throw new Error(`Часовете на смяната са от 1 до ${school.periods}.`);
+	}
+	if (from > to) throw new Error('Смяната свършва, преди да започне.');
+	if (max !== null && (!Number.isInteger(max) || max < 1 || max > school.periods)) {
+		throw new Error(`Най-много на ден е от 1 до ${school.periods} или празно.`);
+	}
+	for (const i of classes) {
+		const c = school.classes[i];
+		// The whole day and no limit are said by leaving them out, as in a school without shifts.
+		delete c.from;
+		delete c.to;
+		delete c.max_per_day;
+		if (from > 1) c.from = from - 1;
+		if (to < school.periods) c.to = to - 1;
+		if (max !== null) c.max_per_day = max;
+	}
+}
+
+/** A class's shift and longest day as `setShift` takes them. */
+export function shiftOf(school: TtSchool, index: number): ShiftInput {
+	const c = school.classes[index];
+	return {
+		from: (c.from ?? 0) + 1,
+		to: (c.to ?? school.periods - 1) + 1,
+		max_per_day: c.max_per_day ?? null
+	};
+}
+
+/** How many rooms of a kind there are. */
+export function setCount(school: TtSchool, index: number, count: number) {
+	if (!Number.isInteger(count) || count < 1 || count > MAX_ROOMS) {
+		throw new Error(`Броят на стаите е от 1 до ${MAX_ROOMS}.`);
+	}
+	if (count === 1) delete school.rooms[index].count;
+	else school.rooms[index].count = count;
 }
 
 type Lesson = TtSchool['lessons'][number];

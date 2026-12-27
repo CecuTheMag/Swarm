@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../../../../templates/tt/vectors.json';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 import { writeXlsx } from '#lib/files/xlsx.ts';
+import { setCount, setShift, setWeek } from './edit.ts';
 import { exportPlan, importFile, importPlan, planTemplate, planXlsx } from './import.ts';
 
 const schools = (vectors as { school: TtSchool }[]).map((v) => v.school);
@@ -223,5 +224,65 @@ describe('importing a file', () => {
 		expect(await errors(planXlsx(schools[0]).slice(0, 900))).toContain('запазете го наново');
 		expect(await errors(Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0))).toContain('.xls');
 		expect(await errors(new Uint8Array(5_000_001))).toContain('5 MB');
+	});
+});
+
+describe('the sheets beside the plan (spec 0062)', () => {
+	const plan = {
+		name: 'План',
+		rows: [
+			['Клас', 'Предмет', 'Учител', 'Часове', 'Стая'],
+			['5А', 'Информатика', 'Петрова', 2, 'Кабинет'],
+			['8А', 'Информатика', 'Петрова', 2, 'Кабинет']
+		]
+	};
+	const errorsOfBook = async (...sheets: Parameters<typeof writeXlsx>[0]) => {
+		const r = await importFile('x.xlsx', writeXlsx([plan, ...sheets]));
+		return 'errors' in r ? r.errors : [];
+	};
+
+	it('carry the week, shifts, longest days and room counts out and in', async () => {
+		const r = await importFile('Училище.xlsx', writeXlsx([plan]));
+		if ('errors' in r) throw new Error(r.errors.join());
+		setWeek(r.school, 6, 14);
+		setShift(r.school, [0], { from: 8, to: 13, max_per_day: 5 });
+		setShift(r.school, [1], { from: 1, to: 7, max_per_day: null });
+		setCount(r.school, 0, 3);
+		expect(await importFile('Училище.xlsx', planXlsx(r.school))).toEqual({ school: r.school });
+	});
+
+	it('say which sheet and line is wrong', async () => {
+		const classes = (...rows: (string | number)[][]) => ({
+			name: 'Смени',
+			rows: [['Паралелка', 'От час', 'До час'], ...rows]
+		});
+		expect(await errorsOfBook(classes(['5А', 1, 4], ['9Я', 1, 4], ['5а', 2, 4]))).toEqual([
+			'Лист „Смени“, ред 3: в учебния план няма паралелка „9Я“.',
+			'Лист „Смени“, ред 4: „5а“ е втори път.'
+		]);
+		expect(await errorsOfBook(classes(['5А', 5, 4], ['8А', 1, 9]))).toEqual([
+			'Лист „Смени“, ред 2: смяната свършва, преди да започне.',
+			'Лист „Смени“, ред 3: до час трябва да е от 1 до 7, а е 9.'
+		]);
+		const week = {
+			name: 'Седмица',
+			rows: [
+				['Учебни дни', 'Часове на ден'],
+				[5, 20]
+			]
+		};
+		expect(await errorsOfBook(week)).toEqual([
+			'Лист „Седмица“, ред 2: часовете на ден трябва да е от 1 до 14, а е 20.'
+		]);
+		const rooms = {
+			name: 'Стаи',
+			rows: [
+				['Стая', 'Брой'],
+				['Кабинет', 'три']
+			]
+		};
+		expect(await errorsOfBook(rooms)).toEqual([
+			'Лист „Стаи“, ред 2: броят трябва да е цяло число, а е „три“.'
+		]);
 	});
 });

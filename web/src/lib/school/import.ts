@@ -7,6 +7,7 @@ import type { TtSlot } from '#lib/protocol/TtSlot.ts';
 import { MAX_FILE, readXlsx, writeXlsx, type Sheet } from '#lib/files/xlsx.ts';
 import { BadZip } from '#lib/files/zip.ts';
 import { parseCsv, writeCsv, type CsvRow } from './csv.ts';
+import { MAX_PERIODS, MAX_ROOMS, setCount, setShift, shiftOf } from './edit.ts';
 
 /** The columns, and the headers each is known by (compared ignoring case and spaces). */
 const COLUMNS = {
@@ -31,6 +32,26 @@ export const PLAN_HEADERS = [
 	'Стая',
 	'Закрепени'
 ];
+
+/** The sheets beside the plan (spec 0062), each optional: what they say, by other names too. */
+const BESIDE = {
+	week: {
+		days: ['учебни дни', 'school days'],
+		periods: ['часове на ден', 'lessons per day']
+	},
+	classes: {
+		name: ['паралелка', 'клас', 'class'],
+		from: ['от час', 'from lesson'],
+		to: ['до час', 'to lesson'],
+		max: ['най-много на ден', 'на ден', 'at most per day', 'max per day']
+	},
+	rooms: {
+		name: ['стая', 'кабинет', 'room'],
+		count: ['брой', 'how many']
+	}
+} as const;
+/** The columns that tell one of those sheets from any other. */
+const TOLD_BY = { week: ['days', 'periods'], classes: ['name', 'from'], rooms: ['name', 'count'] };
 
 export const DEFAULT_DAYS = 5;
 export const DEFAULT_PERIODS = 7;
@@ -209,6 +230,91 @@ function importRows(rows: CsvRow[], name: string, days: number, periods: number)
 	return errors.length > 0 ? { errors } : { school };
 }
 
+interface Found {
+	sheet: string;
+	line: number;
+	/** The cell under a column, trimmed; empty if the sheet has no such column. */
+	cell: (column: string) => string;
+}
+
+/** The rows of the sheet of a kind, if the workbook has one. */
+function beside(sheets: Table['sheets'], kind: keyof typeof BESIDE): Found[] {
+	const columns = Object.entries(BESIDE[kind]) as [string, readonly string[]][];
+	for (const { name, rows } of sheets) {
+		if (rows.length === 0) continue;
+		const at = new Map(
+			columns.map(([c, names]) => [c, rows[0].fields.findIndex((h) => names.includes(key(h)))])
+		);
+		if (TOLD_BY[kind].some((c) => at.get(c) === -1)) continue;
+		return rows
+			.slice(1)
+			.map((r) => ({
+				sheet: name,
+				line: r.line,
+				cell: (c: string) => (r.fields[at.get(c)!] ?? '').trim()
+			}))
+			.filter((r) => columns.some(([c]) => r.cell(c) !== ''));
+	}
+	return [];
+}
+
+/** A whole workbook: the plan, and the sheets beside it (spec 0062). */
+function importBook(table: Table, name: string): Imported {
+	const errors: string[] = [];
+	const say = (row: Found, what: string) =>
+		errors.push(`Лист „${row.sheet}“, ред ${row.line}: ${what}.`);
+	/** The number in a cell; `other` if it is empty, or if it is wrong, which is said. */
+	const number = (row: Found, column: string, what: string, max: number, other: number) => {
+		const text = row.cell(column);
+		if (text === '') return other;
+		const n = count(text, what, max);
+		if (typeof n === 'number') return n;
+		say(row, n);
+		return other;
+	};
+
+	const week = beside(table.sheets, 'week').at(0);
+	const days = week ? number(week, 'days', 'учебните дни', 7, DEFAULT_DAYS) : DEFAULT_DAYS;
+	const periods = week
+		? number(week, 'periods', 'часовете на ден', MAX_PERIODS, DEFAULT_PERIODS)
+		: DEFAULT_PERIODS;
+	// A wrong week would make mistakes of cells that are right.
+	if (errors.length > 0) return { errors };
+	const read = importRows(table.rows, name, days, periods);
+	if ('errors' in read) return read;
+	const { school } = read;
+
+	/** Where the row's name is in the plan; -1, and said, if it is not or came before. */
+	const named = (row: Found, list: { name: string }[], seen: Set<number>, none: string) => {
+		const text = row.cell('name');
+		const i = list.findIndex((e) => key(e.name) === key(text));
+		if (text === '') say(row, 'липсва име');
+		else if (i < 0) say(row, `${none} „${text}“`);
+		else if (seen.has(i)) say(row, `„${text}“ е втори път`);
+		else {
+			seen.add(i);
+			return i;
+		}
+		return -1;
+	};
+	const classes = new Set<number>();
+	for (const row of beside(table.sheets, 'classes')) {
+		const i = named(row, school.classes, classes, 'в учебния план няма паралелка');
+		if (i < 0) continue;
+		const from = number(row, 'from', 'от час', periods, 1);
+		const to = number(row, 'to', 'до час', periods, periods);
+		const max = number(row, 'max', 'най-много на ден', periods, 0);
+		if (from > to) say(row, 'смяната свършва, преди да започне');
+		else setShift(school, [i], { from, to, max_per_day: max || null });
+	}
+	const rooms = new Set<number>();
+	for (const row of beside(table.sheets, 'rooms')) {
+		const i = named(row, school.rooms, rooms, 'в учебния план няма стая');
+		if (i >= 0) setCount(school, i, number(row, 'count', 'броят', MAX_ROOMS, 1));
+	}
+	return errors.length > 0 ? { errors } : read;
+}
+
 /** The school's plan as a spreadsheet reads it, and as `importPlan` reads it back. */
 export const exportPlan = (school: TtSchool): string =>
 	// The mark tells Excel that the file is UTF-8; without it Cyrillic is garbled.
@@ -229,9 +335,40 @@ export const planRows = (school: TtSchool): Sheet['rows'] => [
 
 export const PLAN_SHEET = 'Учебен план';
 
+const WEEK_HEADERS = ['Учебни дни', 'Часове на ден'];
+const CLASS_HEADERS = ['Паралелка', 'От час', 'До час', 'Най-много на ден'];
+const ROOM_HEADERS = ['Стая', 'Брой'];
+
+/** The week, each class's shift and longest day, and how many of each room there are. */
+function besideSheets(school: TtSchool): Sheet[] {
+	// Only what the plan names: the rest has no lessons, and would not be found when read.
+	const used = new Set(school.lessons.map((l) => l.class));
+	const usedRooms = new Set(school.lessons.map((l) => l.room));
+	return [
+		{ name: 'Седмица', rows: [WEEK_HEADERS, [school.days, school.periods]] },
+		{
+			name: 'Паралелки',
+			rows: [
+				CLASS_HEADERS,
+				...school.classes.flatMap((c, i) => {
+					const { from, to, max_per_day: max } = shiftOf(school, i);
+					return used.has(i) ? [[c.name, from, to, max ?? '']] : [];
+				})
+			]
+		},
+		{
+			name: 'Стаи',
+			rows: [
+				ROOM_HEADERS,
+				...school.rooms.flatMap((r, i) => (usedRooms.has(i) ? [[r.name, r.count ?? 1]] : []))
+			]
+		}
+	];
+}
+
 /** The plan as an Excel workbook, which `importFile` reads back. */
 export const planXlsx = (school: TtSchool) =>
-	writeXlsx([{ name: PLAN_SHEET, rows: planRows(school) }]);
+	writeXlsx([{ name: PLAN_SHEET, rows: planRows(school) }, ...besideSheets(school)]);
 
 /** An empty plan to fill in: the headers and two rows that show how. */
 export const planTemplate = () =>
@@ -243,7 +380,10 @@ export const planTemplate = () =>
 				['8А', 'Математика', 'Иванова', 4, 1, '', ''],
 				['8А', 'Физика', 'Петров', 2, 1, 'Лаборатория', 'Пн1']
 			]
-		}
+		},
+		{ name: 'Седмица', rows: [WEEK_HEADERS, [DEFAULT_DAYS, DEFAULT_PERIODS]] },
+		{ name: 'Паралелки', rows: [CLASS_HEADERS, ['8А', 1, DEFAULT_PERIODS, '']] },
+		{ name: 'Стаи', rows: [ROOM_HEADERS, ['Лаборатория', 1]] }
 	]);
 
 /** Text of a file from a spreadsheet: UTF-8, or Windows-1251 as older Excels save CSV. */
@@ -255,6 +395,13 @@ export function decodeText(bytes: Uint8Array): string {
 	}
 }
 
+export interface Table {
+	/** Of the sheet asked for. */
+	rows: CsvRow[];
+	/** Every sheet of the workbook; none for a CSV. */
+	sheets: { name: string; rows: CsvRow[] }[];
+}
+
 /**
  * The rows of a spreadsheet someone picked: of an Excel workbook, the first sheet that
  * `fits` or else the first with anything in it; or why the file cannot be read.
@@ -262,7 +409,7 @@ export function decodeText(bytes: Uint8Array): string {
 export async function readTable(
 	bytes: Uint8Array<ArrayBuffer>,
 	fits: (head: CsvRow | undefined) => boolean
-): Promise<{ rows: CsvRow[] } | { errors: string[] }> {
+): Promise<Table | { errors: string[] }> {
 	if (bytes.length > MAX_FILE)
 		return { errors: ['Файлът е над 5 MB. Трябва да е много по-малък.'] };
 	// Told by content, not by name: every ZIP begins with PK, the old .xls with D0 CF.
@@ -274,10 +421,12 @@ export async function readTable(
 		};
 	}
 	try {
-		if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { rows: parseCsv(decodeText(bytes)) };
+		if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+			return { rows: parseCsv(decodeText(bytes)), sheets: [] };
+		}
 		const sheets = await readXlsx(bytes);
 		const sheet = sheets.find((s) => fits(s.rows[0])) ?? sheets.find((s) => s.rows.length > 0);
-		return { rows: sheet?.rows ?? [] };
+		return { rows: sheet?.rows ?? [], sheets };
 	} catch (e) {
 		if (!(e instanceof BadZip)) return { errors: [(e as Error).message] };
 		return {
@@ -310,5 +459,5 @@ export async function importFile(
 		}
 	}
 	const table = await readTable(bytes, isPlan);
-	return 'errors' in table ? table : importRows(table.rows, name, DEFAULT_DAYS, DEFAULT_PERIODS);
+	return 'errors' in table ? table : importBook(table, name);
 }

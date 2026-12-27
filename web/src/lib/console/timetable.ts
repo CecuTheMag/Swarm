@@ -131,6 +131,17 @@ export function grid(school: TtSchool, placed: Placed[], view: View): Placed[][]
 	return cells;
 }
 
+/**
+ * The periods worth a row in the grid of a class or teacher: of a class only its shift
+ * (spec 0062), and any other it has an hour in all the same.
+ */
+export function periodsShown(school: TtSchool, cells: Placed[][][], view: View): number[] {
+	const all = cells.map((_, p) => p);
+	if (view.kind === 'teacher') return all;
+	const c = school.classes[view.index];
+	return all.filter((p) => inShift(school, c, p) || cells[p].some((day) => day.length > 0));
+}
+
 /** One row per lesson hour, with headers. */
 function hourRows(placed: Placed[]): string[][] {
 	const head = ['Ден', 'Час', 'Паралелка', 'Предмет', 'Учител', 'Стая'];

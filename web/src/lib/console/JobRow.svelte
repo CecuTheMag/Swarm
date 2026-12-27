@@ -245,6 +245,13 @@
 			{/if}
 		</div>
 	{/if}
+	{#if unfinished && job.no_device && job.template === 'tt' && (network.view?.devices_online ?? 0) > 0}
+		<p class="needs-more muted small" data-testid="no-device" role="status">
+			Разписанието има смени, няколко еднакви стаи или най-много часове на ден за паралелка, а никое
+			от включените устройства още не може да ги смята. Презаредете страницата на устройството или
+			обновете програмата му.
+		</p>
+	{/if}
 	{#if unfinished && !network.view?.public && job.quorum > (network.view?.devices_online ?? 0)}
 		<div class="needs-more" data-testid="needs-more" role="status">
 			<p class="muted small">

@@ -10,7 +10,10 @@ import {
 	remove,
 	removeLesson,
 	rename,
+	setCount,
+	setShift,
 	setWeek,
+	shiftOf,
 	togglePin,
 	toggleUnavailable,
 	updateLesson,
@@ -142,7 +145,7 @@ describe('editing a school', () => {
 		expect(s.teachers[0].max_per_day).toBe(5);
 		expect(s.lessons.every((l) => l.max_per_day <= 5)).toBe(true);
 		expect(() => setWeek(s, 0, 5)).toThrow('Дните');
-		expect(() => setWeek(s, 5, 13)).toThrow('Часовете');
+		expect(() => setWeek(s, 5, 15)).toThrow('Часовете');
 		expect([s.days, s.periods]).toEqual([4, 5]);
 	});
 
@@ -188,5 +191,52 @@ describe('editing a school', () => {
 		setWeek(s, 1, 1);
 		togglePin(s, 0, { day: 0, period: 0 });
 		expect('pinned' in s.lessons[0]).toBe(false);
+	});
+});
+
+describe('shifts and rooms of a kind (spec 0062)', () => {
+	it('gives several classes one shift, and says nothing of the whole day', () => {
+		const s = example();
+		setWeek(s, 5, 14);
+		setShift(s, [0, 1], { from: 8, to: 14, max_per_day: 6 });
+		expect(s.classes[0]).toMatchObject({ from: 7, max_per_day: 6 });
+		expect('to' in s.classes[0]).toBe(false);
+		expect(shiftOf(s, 1)).toEqual({ from: 8, to: 14, max_per_day: 6 });
+		setShift(s, [0], { from: 1, to: 14, max_per_day: null });
+		expect(Object.keys(s.classes[0]).sort()).toEqual(['name', 'unavailable']);
+	});
+
+	it('refuses a shift outside the day or backwards, changing nothing', () => {
+		const s = example();
+		const before = structuredClone(s);
+		for (const [from, to, max] of [
+			[0, 3, null],
+			[1, s.periods + 1, null],
+			[4, 3, null],
+			[1, 3, 0]
+		] as const) {
+			expect(() => setShift(s, [0], { from, to, max_per_day: max })).toThrow();
+		}
+		expect(s).toEqual(before);
+	});
+
+	it('keeps shifts within a day made shorter', () => {
+		const s = example();
+		setWeek(s, 5, 14);
+		setShift(s, [0], { from: 8, to: 13, max_per_day: 7 });
+		setShift(s, [1], { from: 2, to: 9, max_per_day: null });
+		setWeek(s, 5, 6);
+		expect(shiftOf(s, 0)).toEqual({ from: 1, to: 6, max_per_day: 6 });
+		expect(shiftOf(s, 1)).toEqual({ from: 2, to: 6, max_per_day: null });
+		expect(() => setWeek(s, 5, 15)).toThrow('14');
+	});
+
+	it('counts rooms, and leaves out a count of one', () => {
+		const s = example();
+		setCount(s, 0, 3);
+		expect(s.rooms[0].count).toBe(3);
+		setCount(s, 0, 1);
+		expect('count' in s.rooms[0]).toBe(false);
+		expect(() => setCount(s, 0, 0)).toThrow();
 	});
 });

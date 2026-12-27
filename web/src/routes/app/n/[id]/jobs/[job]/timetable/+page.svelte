@@ -23,6 +23,7 @@
 		drop,
 		encodeSlots,
 		grid,
+		periodsShown,
 		placeAll,
 		timetableXlsx,
 		withPins,
@@ -555,6 +556,7 @@
 				{cells}
 				days={school.days}
 				kind={view.kind}
+				periods={periodsShown(school, cells, view)}
 				{pins}
 				edit={editing ? { selected, pins, moved, preview, onhour: pick, oncell: put } : null}
 			/>

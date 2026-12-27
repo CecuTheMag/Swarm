@@ -2,6 +2,7 @@
 	// A school's data, as a deputy director keeps it (spec 0014): the week, teachers,
 	// classes, rooms and the plan of lessons; what makes it impossible, said before a
 	// search; and the search itself.
+	import { SvelteSet } from 'svelte/reactivity';
 	import { rail } from '#lib/ui/rail.ts';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -13,10 +14,15 @@
 		add,
 		addLesson,
 		inputOf,
+		MAX_PERIODS,
+		MAX_ROOMS,
 		remove,
 		removeLesson,
 		rename,
+		setCount,
+		setShift,
 		setWeek,
+		shiftOf,
 		togglePin,
 		toggleUnavailable,
 		updateLesson,
@@ -26,6 +32,7 @@
 	import { saveFile } from '#lib/files/save.ts';
 	import { XLSX_TYPE } from '#lib/files/xlsx.ts';
 	import { defaultMaxPerDay, exportPlan, pinsText, planXlsx } from '#lib/school/import.ts';
+	import { inShift } from '#lib/console/timetable.ts';
 	import WeekPicker from '#lib/school/WeekPicker.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -197,6 +204,52 @@
 	function removeEntry(kind: Kind, index: number) {
 		if (edit(() => remove(school!, kind, index))) {
 			if (picking && picking.kind === kind) picking = null;
+			// Those after it have moved up a place.
+			if (kind === 'class') chosen.clear();
+		}
+	}
+
+	// Shifts (spec 0062): set for all the chosen classes at once.
+	const chosen = new SvelteSet<number>();
+	let shift = $state<{ from: number; to: number; max: number | null }>({
+		from: 1,
+		to: 1,
+		max: null
+	});
+
+	/** Chooses classes or lets them go; the form shows what the first chosen one has. */
+	function choose(classes: number[], on: boolean) {
+		const first = chosen.size === 0;
+		for (const i of classes) {
+			if (on) chosen.add(i);
+			else chosen.delete(i);
+		}
+		if (on && first && classes.length > 0) {
+			const now = shiftOf(school!, classes[0]);
+			shift = { from: now.from, to: now.to, max: now.max_per_day };
+		}
+	}
+
+	function applyShift(event: SubmitEvent) {
+		event.preventDefault();
+		const done = edit(() =>
+			setShift(school!, chosen, { from: shift.from, to: shift.to, max_per_day: shift.max })
+		);
+		if (done) chosen.clear();
+	}
+
+	/** What is particular to a class's day, in words; empty for an ordinary one. */
+	function dayText(index: number): string {
+		const { from, to, max_per_day: max } = shiftOf(school!, index);
+		const parts: string[] = [];
+		if (from > 1 || to < school!.periods) parts.push(`от ${from}. до ${to}. час`);
+		if (max !== null) parts.push(`най-много ${max} на ден`);
+		return parts.join(', ');
+	}
+
+	function roomCount(index: number, input: HTMLInputElement) {
+		if (!edit(() => setCount(school!, index, Number(input.value)))) {
+			input.value = String(school!.rooms[index].count ?? 1);
 		}
 	}
 
@@ -286,12 +339,25 @@
 		for (const u of s.classes[l.class].unavailable) {
 			out.push({ ...u, why: `${s.classes[l.class].name} няма часове` });
 		}
+		for (let period = 0; period < s.periods; period++) {
+			if (inShift(s, s.classes[l.class], period)) continue;
+			for (let day = 0; day < s.days; day++) {
+				out.push({ day, period, why: `извън смяната на ${s.classes[l.class].name}` });
+			}
+		}
+		/** Hours pinned in the lesson's room at each slot: there may be several such rooms. */
+		const inRoom: Record<string, number> = {};
 		s.lessons.forEach((o, i) => {
 			if (i === index) return;
-			const shares =
-				o.class === l.class || o.teacher === l.teacher || (l.room != null && o.room === l.room);
-			if (!shares) return;
+			const shares = o.class === l.class || o.teacher === l.teacher;
+			const sameRoom = l.room != null && o.room === l.room;
+			if (!shares && !sameRoom) return;
 			for (const p of o.pinned ?? []) {
+				if (sameRoom) {
+					const at = `${p.day} ${p.period}`;
+					inRoom[at] = (inRoom[at] ?? 0) + 1;
+					if (!shares && inRoom[at] < (s.rooms[l.room!].count ?? 1)) continue;
+				}
 				out.push({ ...p, why: `закрепен е ${s.classes[o.class].name} ${o.subject}` });
 			}
 		});
@@ -431,7 +497,7 @@
 				<input
 					type="number"
 					min="1"
-					max="12"
+					max={MAX_PERIODS}
 					value={school.periods}
 					disabled={!admin}
 					data-testid="school-periods"
@@ -693,10 +759,86 @@
 			{@const kind = part}
 			{@const list =
 				kind === 'class' ? school.classes : kind === 'teacher' ? school.teachers : school.rooms}
+			{#if admin && kind === 'class' && list.length > 0}
+				<form class="shift" onsubmit={applyShift} data-testid="shift-form">
+					<p class="muted small">
+						Две смени или по-къс ден за някои паралелки? Отбележете ги и задайте кога учат. При две
+						смени „Часове на ден“ горе е за двете заедно, например 14.
+					</p>
+					<div class="fields">
+						<label class="inline">
+							<input
+								type="checkbox"
+								checked={chosen.size === list.length}
+								indeterminate={chosen.size > 0 && chosen.size < list.length}
+								data-testid="choose-all"
+								onchange={(e) =>
+									choose(
+										list.map((_, i) => i),
+										e.currentTarget.checked
+									)}
+							/>
+							всички
+						</label>
+						<label class="inline">
+							от час
+							<input
+								type="number"
+								min="1"
+								max={school.periods}
+								required
+								bind:value={shift.from}
+								disabled={chosen.size === 0}
+								data-testid="shift-from"
+							/>
+						</label>
+						<label class="inline">
+							до час
+							<input
+								type="number"
+								min="1"
+								max={school.periods}
+								required
+								bind:value={shift.to}
+								disabled={chosen.size === 0}
+								data-testid="shift-to"
+							/>
+						</label>
+						<label class="inline">
+							най-много на ден
+							<input
+								type="number"
+								min="1"
+								max={school.periods}
+								bind:value={shift.max}
+								disabled={chosen.size === 0}
+								data-testid="shift-max"
+							/>
+						</label>
+						<button
+							type="submit"
+							class="secondary sm"
+							disabled={chosen.size === 0}
+							data-testid="shift-apply"
+						>
+							Задай на избраните ({chosen.size})
+						</button>
+					</div>
+				</form>
+			{/if}
 			<ul class="entries">
 				{#each list as entry, index (index)}
 					<li data-testid="entry">
 						<div class="entry-row">
+							{#if admin && kind === 'class'}
+								<input
+									type="checkbox"
+									checked={chosen.has(index)}
+									aria-label="Избери {entry.name}"
+									data-testid="choose"
+									onchange={(e) => choose([index], e.currentTarget.checked)}
+								/>
+							{/if}
 							<input
 								class="entry-name"
 								value={entry.name}
@@ -707,6 +849,23 @@
 								onchange={(e) => renameEntry(kind, index, e.currentTarget)}
 							/>
 							<span class="muted small">{hoursOf(kind, index)} часа седмично</span>
+							{#if kind === 'class' && dayText(index)}
+								<span class="badge" data-testid="class-day">{dayText(index)}</span>
+							{/if}
+							{#if kind === 'room'}
+								<label class="inline">
+									брой такива стаи
+									<input
+										type="number"
+										min="1"
+										max={MAX_ROOMS}
+										value={school.rooms[index].count ?? 1}
+										disabled={!admin}
+										data-testid="room-count"
+										onchange={(e) => roomCount(index, e.currentTarget)}
+									/>
+								</label>
+							{/if}
 							{#if kind === 'teacher'}
 								<label class="inline">
 									най-много на ден
@@ -895,6 +1054,12 @@
 	.parts {
 		margin-bottom: var(--s-4);
 	}
+	@media (max-width: 480px) {
+		.parts button {
+			padding-inline: 2px;
+			font-size: var(--text-xs, 0.75rem);
+		}
+	}
 	.filter {
 		max-width: 14rem;
 		margin-bottom: var(--s-3);
@@ -954,6 +1119,30 @@
 	}
 	.inline input {
 		width: 4.5rem;
+	}
+	.shift {
+		display: grid;
+		gap: var(--s-2);
+		margin-bottom: var(--s-4);
+	}
+	.shift p {
+		margin: 0;
+	}
+	.shift .inline {
+		width: auto;
+	}
+	.inline input[type='checkbox'],
+	.entry-row input[type='checkbox'] {
+		flex: none;
+		width: 20px;
+	}
+	/* Beside its box, also on a phone. */
+	.entry-row input[type='checkbox'] + .entry-name {
+		flex: 1 1 10rem;
+		max-width: 18rem;
+	}
+	.shift .fields {
+		align-items: center;
 	}
 	.add-entry {
 		margin-top: var(--s-3);
