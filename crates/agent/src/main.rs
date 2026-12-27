@@ -53,6 +53,16 @@ enum Command {
         #[arg(long, requires = "machine", hide = true)]
         keep_state: bool,
     },
+    /// Try the connection to the network, and say what stands in the way (spec 0051).
+    Check {
+        /// The agent that `install --machine` installed; needs an administrator.
+        #[arg(long)]
+        machine: bool,
+        #[arg(long, conflicts_with = "machine", default_value = PUBLIC_URL)]
+        url: String,
+        #[arg(long, conflicts_with = "machine")]
+        join: Option<String>,
+    },
     /// What the whole-computer Windows installer runs (spec 0051): `install --machine` with
     /// the code it was given or the one in its file's name.
     #[command(hide = true)]
@@ -294,6 +304,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Info => info(),
         Command::Run(args) => run(args).await,
         Command::Install(args) => install(args),
+        Command::Check { machine, url, join } => check_connection(machine, url, join).await,
         Command::FromInstaller {
             database,
             join,
@@ -365,6 +376,81 @@ fn install(args: RunArgs) -> anyhow::Result<()> {
         println!("Status: http://127.0.0.1:{}/", args.status_port);
     }
     Ok(())
+}
+
+/// `check`: says that this computer is there, as the agent itself would, or why it cannot.
+async fn check_connection(
+    machine: bool,
+    mut url: String,
+    mut join: Option<String>,
+) -> anyhow::Result<()> {
+    let mut ca = None;
+    let state = if machine {
+        let state = machine_state_dir()?;
+        let options = std::fs::read(state.join(service::OPTIONS_FILE)).with_context(|| {
+            format!(
+                "not installed for the whole computer, or not opened as an administrator ({})",
+                state.display()
+            )
+        })?;
+        let options: Vec<String> = serde_json::from_slice(&options)?;
+        let run = ["swarm-agent", "run"].into_iter().map(String::from);
+        if let Command::Run(args) = Cli::try_parse_from(run.chain(options))?.command {
+            (url, join, ca) = (args.url, args.join, args.ca);
+        }
+        state
+    } else {
+        state_dir()?
+    };
+    check_url(&url)?;
+    let identity = Identity::load_or_create(&state)?;
+    let device = protocol::DeviceInfo {
+        backend: protocol::Backend::Native,
+        vendor: "cpu".into(),
+        architecture: std::env::consts::ARCH.into(),
+        max_buffer_size: None,
+        capabilities: Vec::new(),
+    };
+    let version = concat!("swarm-agent-", env!("CARGO_PKG_VERSION"));
+    let mut opts = worker_core::Options::new(url.clone(), version, device);
+    opts.client_id = identity.earlier_id;
+    opts.device_key = Some(identity.key.clone());
+    opts.join_code = join;
+    opts.resting = true;
+    opts.ca_pem = ca.map(std::fs::read).transpose()?;
+    let engine = Arc::new(worker_core::Reference::default());
+    let host = url.split('/').nth(2).unwrap_or(&url).to_owned();
+    match worker_core::run(opts, engine).await {
+        Ok(_) => {
+            println!("Връзката с {host} работи и мрежата приема този компютър.");
+            println!("The connection to {host} works and the network accepts this computer.");
+            Ok(())
+        }
+        Err(e) => {
+            let error = format!("{e:#}");
+            for line in agent::check::advice(agent::check::trouble(&error), &host) {
+                println!("{line}");
+            }
+            println!("({error})");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Says every few minutes that this computer is there while somebody uses it (spec 0051),
+/// so that its network's page does not take it for a broken one. Ends never.
+async fn say_present(mut opts: worker_core::Options, engine: Arc<Agent>) {
+    opts.resting = true;
+    loop {
+        let wait = match worker_core::run(opts.clone(), engine.clone()).await {
+            Ok(_) => u64::from(protocol::CHECK_IN_EVERY_S),
+            Err(e) => {
+                tracing::warn!("could not say that this computer is here: {e:#}");
+                LONGEST_WAIT.as_secs()
+            }
+        };
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
 }
 
 /// The options `install --machine` takes from the Windows installer.
@@ -815,8 +901,11 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     loop {
         // Until the rules allow computing.
         let mut allowed = hold_rx.clone();
+        opts.device = engine.device_info();
         tokio::select! {
+            biased;
             r = allowed.wait_for(|held| !*held) => { r?; }
+            () = say_present(opts.clone(), engine.clone()), if args.machine => {}
             () = stop_signal() => return Ok(()),
             () = updated.notified() => restart_updated(&engine),
         }

@@ -4,6 +4,7 @@
 //! GPU; the service, the status page, idle telemetry and packaging follow.
 
 pub mod activity;
+pub mod check;
 pub mod gpu;
 pub mod heal;
 pub mod llama;

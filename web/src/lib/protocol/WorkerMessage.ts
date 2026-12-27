@@ -44,7 +44,12 @@ cancels?: boolean,
  * The computer's name, from an agent installed for a whole computer of a network
  * (spec 0051): twenty equal computers are told apart by it.
  */
-device_name?: string, } | { "type": "proof", signature: string, } | { "type": "request_work" } | { "type": "heartbeat", lease_ids: Array<string>, } | { "type": "result", lease_id: string, output: JsonValue, elapsed_ms: number, } | { "type": "failed", lease_id: string, reason: string, 
+device_name?: string, 
+/**
+ * The device only says that it is there: somebody uses it, so it will not compute
+ * now (spec 0051). The coordinator notes it, answers `welcome` and closes.
+ */
+resting?: boolean, } | { "type": "proof", signature: string, } | { "type": "request_work" } | { "type": "heartbeat", lease_ids: Array<string>, } | { "type": "result", lease_id: string, output: JsonValue, elapsed_ms: number, } | { "type": "failed", lease_id: string, reason: string, 
 /**
  * The device cannot compute this job's units correctly: its answer to the model's
  * known question was wrong (spec 0017). The unit goes back without being charged a

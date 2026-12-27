@@ -202,6 +202,9 @@ jobs:
           $code = Msi "/i `"$named`" OPTIONS=`"$options`"" named.log
           if ($code -ne 0) { Get-Content named.log -Tail 60; throw "install: $code" }
           Joined '7kq2m9xwpa'
+          # Nothing listens there: the check says so in words, and fails.
+          $said = & $exe check --machine | Out-String
+          if ($LASTEXITCODE -ne 1 -or $said -notlike '*127.0.0.1:9 does not answer*') { throw "check: $said" }
           $code = Msi "/x `"$named`"" remove.log
           if ($code -ne 0) { Get-Content remove.log -Tail 60; throw "remove: $code" }
           Clean

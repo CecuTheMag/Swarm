@@ -271,6 +271,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         key,
         cancels,
         device_name,
+        resting,
     ) = match recv(&mut socket, cfg.idle_timeout).await {
         Incoming::Message(WorkerMessage::Hello {
             protocol_version,
@@ -283,6 +284,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
             key,
             cancels,
             device_name,
+            resting,
         }) => {
             if protocol_version != PROTOCOL_VERSION {
                 return reject(
@@ -301,6 +303,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
                 key,
                 cancels,
                 device_name,
+                resting,
             )
         }
         Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
@@ -348,19 +351,24 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
 
     let worker_id = Uuid::now_v7();
     let approval = rules.join_mode == protocol::api::JoinMode::Approval;
-    let registration = db::insert_worker(
-        &state.db,
-        worker_id,
-        &device,
-        &client_version,
-        client_id,
-        db::Joining {
-            network_id: rules.id,
-            approval,
-            community,
-        },
-    )
-    .await;
+    let joining = db::Joining {
+        network_id: rules.id,
+        approval,
+        community,
+    };
+    let registration = if resting {
+        db::check_in(&state.db, &device, &client_version, client_id, joining).await
+    } else {
+        db::insert_worker(
+            &state.db,
+            worker_id,
+            &device,
+            &client_version,
+            client_id,
+            joining,
+        )
+        .await
+    };
     let (connected_at, device_record) = match registration {
         Ok(Registration::Registered {
             connected_at,
@@ -379,6 +387,18 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         && let Err(e) = db::name_device(&state.db, device_record.id, &name).await
     {
         tracing::warn!(error = %e, "could not name a device");
+    }
+    if resting {
+        let welcome = CoordinatorMessage::Welcome {
+            worker_id,
+            heartbeat_interval_ms: cfg.heartbeat_interval.as_millis() as u32,
+            max_leases: None,
+            partials: true,
+            heal: true,
+        };
+        send(&mut socket, &welcome).await;
+        let _ = socket.send(Message::Close(None)).await;
+        return;
     }
     let summary = WorkerSummary {
         id: worker_id,

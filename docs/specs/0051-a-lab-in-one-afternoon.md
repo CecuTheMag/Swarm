@@ -64,10 +64,15 @@ ask to approve new devices (spec 0010).
 - Each computer appears by its name within seconds of being installed.
 - The administrator may say how many are expected ("20"), and the page counts: 17 of 20.
 - What went wrong, in words with what to do: waiting for approval; joined and has not
-  computed; no longer connected, since when; an old version.
-- A computer that cannot reach the site cannot say so there. It writes the reason in
-  Windows' event log, and `swarm-agent info` says it: the address does not answer, the
-  school's filter puts its own certificate in between, the code is wrong or was replaced.
+  computed; no longer connected; an old version.
+- A computer somebody uses is not connected (spec 0022), and whoever installs it sits at
+  it. So while it waits it says every five minutes that it is there, with a greeting that
+  brings no work, and the page shows it as waiting, not as broken. This tells the network
+  that the computer is in use, and only computers installed as a whole do it.
+- A computer that cannot reach the site cannot say so there. `swarm-agent check --machine`
+  on it tries the connection and says the reason, in both languages: the address is not
+  found or does not answer, the school's filter puts its own certificate in between or
+  stops the connection, the clock is wrong, the code is wrong or was replaced.
 
 ### 4. One page for the administrator
 

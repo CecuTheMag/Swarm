@@ -11,4 +11,9 @@ online: boolean, first_seen_at: number, last_seen_at: number,
  * The program it last connected with, e.g. `swarm-agent-0.1.2`; none if it has not
  * connected since this is kept.
  */
-client_version: string | null, };
+client_version: string | null, 
+/**
+ * Not connected because somebody uses the computer; it said so within the last
+ * minutes (spec 0051).
+ */
+resting: boolean, };

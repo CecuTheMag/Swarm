@@ -196,6 +196,13 @@
 				<code data-testid="join-code">{view.join_code}</code>. Можете да смените връзката в
 				„Правила“.
 			</p>
+			<a
+				class="button secondary sm poster"
+				href={resolve('/app/n/[id]/room', { id })}
+				data-testid="to-room"
+			>
+				Цял кабинет с Windows
+			</a>
 		{/if}
 	</section>
 </div>

@@ -544,6 +544,76 @@ async fn a_rooms_computers_are_listed_by_their_names(db: PgPool) {
     assert_eq!(named, 0);
 }
 
+/// Spec 0051: a computer somebody uses is on the page, and is given nothing to compute.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_computer_in_use_says_it_is_there_and_gets_no_work(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let network = owner.create_network("Кабинет 12").await;
+    let job = owner.pi_job(network.id, 4).await;
+    let list = async || -> Vec<DeviceView> {
+        let path = format!("/api/networks/{}/devices", network.id);
+        owner.get(&path).await.json().await.unwrap()
+    };
+    let (key, _) = worker_core::DeviceKey::generate().unwrap();
+    let options = |code: &str, resting: bool| {
+        let device = protocol::DeviceInfo {
+            backend: protocol::Backend::Native,
+            vendor: "cpu".into(),
+            architecture: "x86_64".into(),
+            max_buffer_size: None,
+            capabilities: Vec::new(),
+        };
+        let url = format!("ws://{addr}/ws/worker");
+        let mut o = worker_core::Options::new(url, "swarm-agent-0.1.2", device);
+        o.join_code = Some(code.to_owned());
+        o.exit_when_idle = true;
+        o.resting = resting;
+        o
+    };
+    let engine = || {
+        std::sync::Arc::new(worker_core::Reference {
+            fuel: worker_core::DEFAULT_FUEL,
+        })
+    };
+
+    let mut here = options(&network.join_code, true);
+    here.device_key = Some(std::sync::Arc::new(key));
+    here.device_name = Some("LAB-07".into());
+    worker_core::run(here.clone(), engine()).await.unwrap();
+    let seen = list().await;
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].name.as_deref(), Some("LAB-07"));
+    assert!(seen[0].resting && !seen[0].online);
+    assert_eq!(owner.job(network.id, job.id).await.units_done, 0);
+    let workers: i64 = sqlx::query_scalar("SELECT count(*) FROM workers")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(workers, 0, "a check-in is not a connection to give work to");
+
+    // Silent for too long: no longer known to be there.
+    sqlx::query("UPDATE devices SET resting_at = now() - interval '1 hour'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!list().await[0].resting);
+
+    // Free again: the same device, computing.
+    worker_core::run(here.clone(), engine()).await.unwrap();
+    here.resting = false;
+    worker_core::run(here, engine()).await.unwrap();
+    let seen = list().await;
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].resting);
+    assert_eq!(owner.job(network.id, job.id).await.units_done, 4);
+
+    // The answer to a wrong code is the same as for one that computes.
+    let refused = worker_core::run(options("nope", true), engine()).await;
+    let error = format!("{:#}", refused.unwrap_err());
+    assert!(error.contains("this network does not exist"), "{error}");
+}
+
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn known_answers_never_come_from_another_clients_network(db: PgPool) {
     let addr = serve(

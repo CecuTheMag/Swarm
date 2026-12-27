@@ -66,3 +66,68 @@ test('the poster is one upright A4 page with the join link', async ({ page, brow
 	await page.emulateMedia({ media: null });
 	await deleteNetwork(page, url);
 });
+
+// Spec 0051: a room's computers appear by name as they are installed, and what is wrong
+// with one is said in words.
+test('a computer room fills up on its page', async ({ page, browserName }) => {
+	const { url, link } = await createNetwork(page, 'Кабинет 14');
+	const code = link.split('/').pop()!;
+	const say = (id: string, name: string, resting: boolean) =>
+		page.evaluate(
+			([id, name, resting, code]) =>
+				new Promise<void>((done, fail) => {
+					const ws = new WebSocket(`ws://${location.host}/ws/worker`);
+					ws.onopen = () =>
+						ws.send(
+							JSON.stringify({
+								type: 'hello',
+								protocol_version: 1,
+								client_version: 'swarm-agent-0.1.2',
+								client_id: id,
+								join_code: code,
+								device_name: name,
+								resting,
+								device: { backend: 'native', vendor: 'cpu', architecture: 'x86_64' }
+							})
+						);
+					ws.onmessage = (e) => {
+						const type = JSON.parse(e.data).type;
+						if (type === 'welcome') done();
+						if (type === 'error') fail(new Error(e.data));
+						if (!resting) ws.close();
+					};
+				}),
+			[id, name, resting, code] as const
+		);
+
+	await page.getByTestId('to-room').click();
+	const computers = page.getByTestId('room-computer');
+	await expect(page.getByTestId('room-count')).toContainText('Първият компютър ще се появи');
+	// This server has no release with the installer.
+	await expect(page.getByTestId('no-installer')).toBeVisible();
+
+	await page.getByTestId('room-expected').fill('3');
+	await page.getByTestId('room-expected').blur();
+	await say(crypto.randomUUID(), 'LAB-02', true);
+	await say(crypto.randomUUID(), 'LAB-10', false);
+	await expect(page.getByTestId('room-count')).toContainText('2 от 3');
+	await expect(page.getByTestId('room-count')).toContainText('1 има нужда от вас');
+	await expect(computers.nth(0)).toContainText('LAB-10');
+	await expect(computers.nth(0)).toHaveAttribute('data-state', 'gone');
+	await expect(computers.nth(1)).toContainText('LAB-02');
+	await expect(computers.nth(1)).toHaveAttribute('data-state', 'resting');
+	await page.reload();
+	await expect(page.getByTestId('room-count')).toContainText('2 от 3');
+
+	// The administrator's sheet: one upright page, with this network's own commands.
+	await page.getByRole('link', { name: 'Лист за администратора' }).click();
+	await expect(page.getByTestId('admin-sheet')).toContainText(`Royak-${code}.msi`);
+	await page.emulateMedia({ media: 'print' });
+	await expect(page.locator('.print-root .paper')).toBeVisible();
+	if (browserName === 'chromium') {
+		const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+		expect(pdf.match(/\/Type\s*\/Page\b/g)?.length).toBe(1);
+	}
+	await page.emulateMedia({ media: null });
+	await deleteNetwork(page, url);
+});

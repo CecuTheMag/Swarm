@@ -371,6 +371,9 @@ pub fn install(state: &Path, args: &[String], tray_port: Option<u16>) -> anyhow:
     Ok(())
 }
 
+/// The options `install --machine` was given, in the state folder.
+pub const OPTIONS_FILE: &str = "options.json";
+
 /// Installs the agent for the whole computer and starts it: the program where only
 /// administrators can change it, the state where only the agent can read it, and the
 /// tray icon in every session, which says when somebody uses the computer.
@@ -400,6 +403,8 @@ pub fn install_machine(state: &Path, args: &[String], tray_port: u16) -> anyhow:
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         run("icacls", &args).context(ADMIN)?;
     }
+    // For `check --machine`: which network, at which address.
+    std::fs::write(state.join(OPTIONS_FILE), serde_json::to_vec(args)?)?;
     install_task(&windows_machine_task(&bin, args, state), state).context(ADMIN)?;
     println!("Installed the task \"{TASK_NAME}\". It starts with the computer.");
     crate::tray_start::install_everywhere(

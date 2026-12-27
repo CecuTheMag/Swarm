@@ -240,6 +240,8 @@ pub struct Options {
     pub join_code: Option<String>,
     /// This computer's name, told to the network joined (spec 0051).
     pub device_name: Option<String>,
+    /// Only say that this computer is there, and leave (spec 0051).
+    pub resting: bool,
     /// Units kept requested at once; the browser keeps 2–8 in flight.
     pub in_flight: u32,
     /// Units computed at once (one per core for the agent). 1 computes them one after
@@ -294,6 +296,7 @@ impl Options {
             client_id: None,
             join_code: None,
             device_name: None,
+            resting: false,
             in_flight: 1,
             parallel: 1,
             power: None,
@@ -845,6 +848,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 .map(|k| URL_SAFE_NO_PAD.encode(k.public_key())),
             cancels: true,
             device_name: opts.device_name.clone(),
+            resting: opts.resting,
         },
     )
     .await?;
@@ -877,6 +881,29 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             },
         )
         .await?;
+    }
+
+    if opts.resting {
+        let greeted = async {
+            while let Some(frame) = ws.next().await {
+                let Message::Text(text) = frame? else {
+                    continue;
+                };
+                match serde_json::from_str::<CoordinatorMessage>(&text)? {
+                    CoordinatorMessage::Welcome { .. } => return Ok(()),
+                    CoordinatorMessage::Error { message } => {
+                        bail!("the coordinator refused: {message}")
+                    }
+                    _ => {}
+                }
+            }
+            bail!("the coordinator closed the connection")
+        };
+        tokio::time::timeout(PROOF_WAIT, greeted)
+            .await
+            .context("no greeting from the coordinator")??;
+        let _ = ws.close(None).await;
+        return Ok(stats);
     }
 
     // Replies the coordinator still owes: an assign or no_work per request, an ack per

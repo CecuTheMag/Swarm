@@ -424,6 +424,7 @@ struct DeviceRow {
     first_seen_at: OffsetDateTime,
     last_seen_at: OffsetDateTime,
     client_version: Option<String>,
+    resting: bool,
 }
 
 /// `GET /api/networks/{id}/devices`: waiting ones first, then by last seen.
@@ -445,11 +446,14 @@ pub async fn devices(
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
     let rows: Vec<DeviceRow> = sqlx::query_as(
         "SELECT id, name, status, paused, backend, vendor, architecture, units_done,
-                first_seen_at, last_seen_at, client_version
+                first_seen_at, last_seen_at, client_version,
+                COALESCE(resting_at > now() - make_interval(secs => $2), false) AS resting
          FROM devices WHERE network_id = $1 AND status <> 'removed'
          ORDER BY status = 'pending' DESC, last_seen_at DESC LIMIT 2000",
     )
     .bind(id)
+    // One check-in may be lost.
+    .bind(f64::from(protocol::CHECK_IN_EVERY_S) * 2.5)
     .fetch_all(&state.db)
     .await?;
     let online = state.online_devices(id);
@@ -473,6 +477,7 @@ pub async fn devices(
                 first_seen_at: db::unix_ms(r.first_seen_at),
                 last_seen_at: db::unix_ms(r.last_seen_at),
                 client_version: r.client_version,
+                resting: r.resting && !online.contains(&r.id),
             })
             .collect(),
     ))

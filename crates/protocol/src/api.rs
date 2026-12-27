@@ -418,6 +418,9 @@ pub struct DeviceView {
     /// The program it last connected with, e.g. `swarm-agent-0.1.2`; none if it has not
     /// connected since this is kept.
     pub client_version: Option<String>,
+    /// Not connected because somebody uses the computer; it said so within the last
+    /// minutes (spec 0051).
+    pub resting: bool,
 }
 
 /// `GET /api/lab-installer` (spec 0051).

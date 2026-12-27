@@ -412,6 +412,95 @@ pub async fn bind_client_key(pool: &PgPool, id: Uuid, key: &[u8]) -> sqlx::Resul
     .await
 }
 
+/// Whether a client may connect as a device of a network, and as which.
+enum Admission {
+    Banned,
+    Removed,
+    Device(DeviceRecord),
+}
+
+/// Finds or creates the client and its device in the network joined.
+async fn admit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    device: &DeviceInfo,
+    client_version: &str,
+    client_id: Uuid,
+    joining: Joining,
+    resting: bool,
+) -> sqlx::Result<Admission> {
+    let Joining {
+        network_id,
+        approval,
+        ..
+    } = joining;
+    let backend = backend_text(device.backend);
+    sqlx::query("INSERT INTO clients (id) VALUES ($1) ON CONFLICT (id) DO NOTHING")
+        .bind(client_id)
+        .execute(&mut **tx)
+        .await?;
+    let banned: Option<OffsetDateTime> =
+        sqlx::query_scalar("SELECT banned_at FROM clients WHERE id = $1")
+            .bind(client_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if banned.is_some() {
+        return Ok(Admission::Banned);
+    }
+    let record: DeviceRecord = sqlx::query_as(
+        "INSERT INTO devices (id, network_id, client_id, status, backend, vendor, architecture,
+                              client_version, resting_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, left($8, 64), CASE WHEN $9 THEN now() END)
+         ON CONFLICT (network_id, client_id) DO UPDATE
+             SET backend = EXCLUDED.backend, vendor = EXCLUDED.vendor,
+                 architecture = EXCLUDED.architecture, last_seen_at = now(),
+                 client_version = EXCLUDED.client_version,
+                 resting_at = EXCLUDED.resting_at
+         RETURNING id, name, status, paused",
+    )
+    .bind(Uuid::now_v7())
+    .bind(network_id)
+    .bind(client_id)
+    .bind(if approval { "pending" } else { "active" })
+    .bind(&backend)
+    .bind(&device.vendor)
+    .bind(&device.architecture)
+    .bind(client_version)
+    .bind(resting)
+    .fetch_one(&mut **tx)
+    .await?;
+    if record.status == "removed" {
+        return Ok(Admission::Removed);
+    }
+    Ok(Admission::Device(record))
+}
+
+fn backend_text(backend: protocol::Backend) -> String {
+    let text = serde_json::to_value(backend).expect("enum serializes");
+    text.as_str().unwrap_or_default().to_owned()
+}
+
+/// Notes a device that is there but does not compute now, because somebody uses it (spec
+/// 0051): its place in the network, without a connection to give work to.
+pub async fn check_in(
+    db: &PgPool,
+    device: &DeviceInfo,
+    client_version: &str,
+    client_id: Uuid,
+    joining: Joining,
+) -> sqlx::Result<Registration> {
+    let mut tx = db.begin().await?;
+    let admission = admit(&mut tx, device, client_version, client_id, joining, true).await?;
+    tx.commit().await?;
+    Ok(match admission {
+        Admission::Banned => Registration::Banned,
+        Admission::Removed => Registration::Removed,
+        Admission::Device(device) => Registration::Registered {
+            connected_at: OffsetDateTime::now_utc(),
+            device,
+        },
+    })
+}
+
 /// Registers a worker connection under its client and its device in its network,
 /// creating either on first sight.
 pub async fn insert_worker(
@@ -424,49 +513,20 @@ pub async fn insert_worker(
 ) -> sqlx::Result<Registration> {
     let Joining {
         network_id,
-        approval,
         community,
+        ..
     } = joining;
     let mut tx = db.begin().await?;
-    sqlx::query("INSERT INTO clients (id) VALUES ($1) ON CONFLICT (id) DO NOTHING")
-        .bind(client_id)
-        .execute(&mut *tx)
-        .await?;
-    let banned: Option<OffsetDateTime> =
-        sqlx::query_scalar("SELECT banned_at FROM clients WHERE id = $1")
-            .bind(client_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if banned.is_some() {
-        tx.commit().await?;
-        return Ok(Registration::Banned);
-    }
-    let backend = serde_json::to_value(device.backend).expect("enum serializes");
-    let backend = backend.as_str().unwrap_or_default();
-    let record: DeviceRecord = sqlx::query_as(
-        "INSERT INTO devices (id, network_id, client_id, status, backend, vendor, architecture,
-                              client_version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, left($8, 64))
-         ON CONFLICT (network_id, client_id) DO UPDATE
-             SET backend = EXCLUDED.backend, vendor = EXCLUDED.vendor,
-                 architecture = EXCLUDED.architecture, last_seen_at = now(),
-                 client_version = EXCLUDED.client_version
-         RETURNING id, name, status, paused",
-    )
-    .bind(Uuid::now_v7())
-    .bind(network_id)
-    .bind(client_id)
-    .bind(if approval { "pending" } else { "active" })
-    .bind(backend)
-    .bind(&device.vendor)
-    .bind(&device.architecture)
-    .bind(client_version)
-    .fetch_one(&mut *tx)
-    .await?;
-    if record.status == "removed" {
-        tx.commit().await?;
-        return Ok(Registration::Removed);
-    }
+    let record = match admit(&mut tx, device, client_version, client_id, joining, false).await? {
+        Admission::Device(record) => record,
+        refused => {
+            tx.commit().await?;
+            return Ok(match refused {
+                Admission::Banned => Registration::Banned,
+                _ => Registration::Removed,
+            });
+        }
+    };
     let connected_at = sqlx::query_scalar(
         "INSERT INTO workers (id, backend, vendor, architecture, client_version, client_id,
                               network_id, device_id, community, max_buffer_size,
@@ -474,7 +534,7 @@ pub async fn insert_worker(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING connected_at",
     )
     .bind(id)
-    .bind(backend)
+    .bind(backend_text(device.backend))
     .bind(&device.vendor)
     .bind(&device.architecture)
     .bind(client_version)

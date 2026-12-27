@@ -35,6 +35,9 @@ pub fn lease_limit(floor: u32, parallel: Option<u32>) -> u32 {
         .max(floor)
 }
 
+/// How often a computer that steps aside says that it is there (spec 0051).
+pub const CHECK_IN_EVERY_S: u32 = 300;
+
 /// What a network's join code is made of: no letters or digits that look alike.
 pub const JOIN_CODE_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 pub const JOIN_CODE_LENGTH: usize = 10;
@@ -224,6 +227,11 @@ pub enum WorkerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         device_name: Option<String>,
+        /// The device only says that it is there: somebody uses it, so it will not compute
+        /// now (spec 0051). The coordinator notes it, answers `welcome` and closes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        resting: bool,
     },
     /// The answer to `challenge`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes,
     /// base64url) over [`device_proof_message`] of the host connected to and the nonce.
