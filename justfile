@@ -67,7 +67,7 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
     # The passwords of the database's two users (spec 0059), the same way.
     ssh {{server}} 'for name in SWARM_DB_PASSWORD SWARM_DB_ADMIN_PASSWORD; do grep -q "^$name=" ~/swarm.env || (umask 077 && echo "$name=$(openssl rand -hex 24)" >> ~/swarm.env); done'
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
-    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml build --pull && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --remove-orphans'
+    ssh {{server}} 'cd ~/swarm && SWARM_PATCHED=$(date +%F) docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml --profile public build --pull && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --remove-orphans'
 
 # Whether each service on the server is as much apart as it should be (spec 0058).
 apart-check server=env_var_or_default("SWARM_SERVER", ""):

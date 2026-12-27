@@ -1,0 +1,4 @@
+# What the secret scan (spec 0056) found in the history and is not a secret: one line for
+# one finding in one commit.
+# The example key of the WebSocket standard (RFC 6455, "the sample nonce"), in a test.
+fd9ad7e5fc539611b7bef091c57ee4e3ccce9104:crates/coordinator/tests/attacks.rs:generic-api-key:243

@@ -29,7 +29,8 @@ if [ -n "$(docker ps -q --filter "name=^$login\$")" ]; then
     fi
 else
     $compose stop tailscale >/dev/null 2>&1 || true
-    docker run -d --name "$login" -v swarm_tsstate:/var/lib/tailscale tailscale/tailscale:stable \
+    $compose build tailscale
+    docker run -d --name "$login" -v swarm_tsstate:/var/lib/tailscale swarm-tunnel \
         tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale $sock >/dev/null
     sleep 2
     docker exec -d "$login" tailscale $sock up --hostname="${SWARM_PUBLIC_NAME:-swarm}" --timeout=0

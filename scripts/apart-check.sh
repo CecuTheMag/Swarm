@@ -16,7 +16,7 @@ router=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
 # A connection tried from inside the container's own network; busybox comes with an image
 # the stack has anyway. Prints "open" or "closed".
 try() {
-  docker run --rm --network "container:$1" --cap-drop ALL --entrypoint sh postgres:18-alpine \
+  docker run --rm --network "container:$1" --cap-drop ALL --entrypoint sh swarm-postgres \
     -c "nc -z -w 3 $2 $3 2>/dev/null && echo open || echo closed" 2>/dev/null
 }
 

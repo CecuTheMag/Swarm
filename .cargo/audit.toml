@@ -2,4 +2,11 @@
 # crate enables it (`cargo tree -i sqlx-sqlite --edges all` prints nothing), so this
 # advisory about the C SQLite it bundles does not reach any binary.
 [advisories]
-ignore = ["RUSTSEC-2026-0459"]
+ignore = [
+  "RUSTSEC-2026-0459",
+  # zbus 5 stops reading after a message with an unknown field. Only the agent's tray icon
+  # on Linux has it (`cargo tree --target all -i zbus`), on the session bus, where only
+  # programs of the same person can send: the icon would stop answering, the agent not.
+  # tray-icon 0.29 still wants ksni 0.3, and so zbus 5; remove this when it takes ksni 0.4.
+  "RUSTSEC-2026-0724",
+]

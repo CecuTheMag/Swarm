@@ -33,6 +33,11 @@ stranger may send freely, has never been thrown at the server as rubbish.
 6. **Dependencies and images.** Known holes in Rust and npm packages already fail a nightly run;
    the same for the container images (`scripts/scan-images.sh`) and for a secret committed by
    mistake, in any commit. The scanners are pinned by content and run apart from what they scan.
+   Public images are rebuilt only at their own pace, so ours are made from them with the packages'
+   fixes added at every deploy; Caddy and Tailscale, which strangers' requests reach, are built from
+   their releases with the current Go (`deploy/proxy`, `deploy/tunnel`), and the site's image has no
+   package managers. What does not reach us is listed one by one, with the reason
+   (`deploy/grype.yaml`, `.cargo/audit.toml`, `.gitleaksignore`).
 
 Why not coverage-guided fuzzing (`cargo fuzz`): everything a device sends is JSON read into types by
 serde, so nearly all random bytes stop there and never reach our code. Spoiling what is right reaches

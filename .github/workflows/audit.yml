@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: taiki-e/install-action@cargo-audit
-      # .cargo/audit.toml lists the one advisory that does not apply, and why.
+      # .cargo/audit.toml lists the advisories that do not reach us, and why.
       - run: cargo audit
 
   web:
@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Base images
-        run: scripts/ci-images.sh rust:1.95-slim debian:trixie-slim node:24-slim postgres:18-alpine caddy:2-alpine
+        run: scripts/ci-images.sh rust:1.95-slim debian:trixie-slim node:24-slim postgres:18-alpine caddy:2-alpine golang:1.27-alpine
       - run: scripts/scan-images.sh
 
   secrets:

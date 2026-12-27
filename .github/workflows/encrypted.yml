@@ -38,6 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Base images
-        run: scripts/ci-images.sh rust:1.95-slim debian:trixie-slim node:24-slim postgres:18-alpine caddy:2-alpine alpine:3
+        run: scripts/ci-images.sh rust:1.95-slim debian:trixie-slim node:24-slim postgres:18-alpine caddy:2-alpine golang:1.27-alpine alpine:3
       - name: No marker in clear on any hop
         run: scripts/capture-check.sh

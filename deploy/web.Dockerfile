@@ -21,6 +21,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     rm -rf node_modules && pnpm install --frozen-lockfile --prod --ignore-scripts
 
 FROM node:24-slim
+# The site runs with node alone; the package managers only bring holes of their own.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+  /usr/local/bin/corepack /usr/local/bin/yarn* /opt/yarn*
 WORKDIR /app
 COPY --from=build /src/web/package.json ./
 COPY --from=build /src/web/node_modules ./node_modules

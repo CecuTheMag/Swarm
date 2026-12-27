@@ -2,4 +2,8 @@
 # already have a fix. Each exception under `ignore` says why it does not reach us.
 fail-on-severity: high
 only-fixed: true
-ignore: []
+ignore:
+  # Memory used by Go's JSON decoder. age, which only encrypts our dumps, reads no JSON;
+  # Alpine builds it, and has not yet with the fixed Go.
+  - vulnerability: GO-2026-7038
+    package: { name: stdlib, location: /usr/bin/age }

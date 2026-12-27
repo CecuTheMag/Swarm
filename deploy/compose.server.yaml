@@ -101,7 +101,8 @@ services:
     tmpfs: ["/tmp:size=64m,mode=1777", "/var/run/postgresql:size=16m,mode=3777"]
     shm_size: 256m
     mem_limit: 4g
-    image: postgres:18-alpine
+    build: { context: .., dockerfile: deploy/postgres.Dockerfile, args: { PATCHED: "${SWARM_PATCHED:-}" } }
+    image: swarm-postgres
     environment:
       POSTGRES_USER: swarm
       # Both made by `just deploy` in ~/swarm.env; postgres/roles.sh sets them at every start.
@@ -187,7 +188,7 @@ services:
     # Root in the container, writing to a folder that belongs to the server's user.
     cap_add: [DAC_OVERRIDE]
     mem_limit: 1g
-    build: { context: .., dockerfile: deploy/backup.Dockerfile }
+    build: { context: .., dockerfile: deploy/backup.Dockerfile, args: { PATCHED: "${SWARM_PATCHED:-}" } }
     image: swarm-backup
     environment:
       PGHOST: postgres
@@ -226,7 +227,8 @@ services:
     # Ports 80 and 443 inside the container.
     cap_add: [NET_BIND_SERVICE]
     mem_limit: 1g
-    image: caddy:2-alpine
+    build: { context: .., dockerfile: deploy/proxy/Dockerfile, args: { PATCHED: "${SWARM_PATCHED:-}" } }
+    image: swarm-proxy
     ports:
       - "${SWARM_PORT:-7780}:443"
       - "127.0.0.1:${SWARM_LOCAL_PORT:-7781}:80"
@@ -245,7 +247,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 512
     mem_limit: 1g
-    image: tailscale/tailscale:stable
+    build: { context: .., dockerfile: deploy/tunnel/Dockerfile, args: { PATCHED: "${SWARM_PATCHED:-}" } }
+    image: swarm-tunnel
     hostname: ${SWARM_PUBLIC_NAME:-swarm}
     environment:
       TS_HOSTNAME: ${SWARM_PUBLIC_NAME:-swarm}

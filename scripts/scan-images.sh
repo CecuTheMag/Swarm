@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
-# Looks for known vulnerabilities in the images the server runs (spec 0056): ours, built
-# here, and the public ones. Fails on a high or critical one that already has a fix;
+# Looks for known vulnerabilities in the images the server runs (spec 0056), built here as
+# the server builds them. Fails on a high or critical one that already has a fix;
 # deploy/grype.yaml lists any that do not apply to us, and why.
-#   scripts/scan-images.sh            build ours and scan everything
+#   scripts/scan-images.sh            build and scan them
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # grype 0.124.0. Pinned by content: a tag may be moved to something else.
 SCANNER=anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
 
-for ours in coordinator web backup; do
-  docker build -q -t "swarm-$ours" -f "deploy/$ours.Dockerfile" .
+images=(coordinator web backup postgres proxy tunnel)
+for name in "${images[@]}"; do
+  file=deploy/$name.Dockerfile
+  [ -f "$file" ] || file=deploy/$name/Dockerfile
+  docker build -q -t "swarm-$name" -f "$file" --build-arg "PATCHED=$(date +%F)" .
 done
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bad=()
-for image in swarm-coordinator swarm-web swarm-backup \
-  postgres:18-alpine caddy:2-alpine tailscale/tailscale:stable; do
+for image in "${images[@]/#/swarm-}"; do
   echo "== $image"
-  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image"
   # The scanner gets the image as a file: it never sees Docker itself.
   docker save "$image" -o "$out/image.tar"
   docker run --rm -v "$out:/scan:ro" -v "$PWD/deploy/grype.yaml:/grype.yaml:ro" \
