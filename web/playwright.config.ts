@@ -14,6 +14,8 @@ export default defineConfig({
 	testMatch: '**/*.e2e.ts',
 	outputDir: slot ? `test-results-${slot}` : 'test-results',
 	timeout: 60_000,
+	// CI's machines, WebKit's above all, go seconds without running a page's scripts.
+	expect: { timeout: process.env.CI ? 20_000 : 5_000 },
 	// One coordinator serves every test, and the worker test counts connected workers.
 	workers: 1,
 	// A failure on CI keeps its trace (CI uploads test-results).
