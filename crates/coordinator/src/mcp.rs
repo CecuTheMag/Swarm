@@ -111,7 +111,10 @@ pub async fn post(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !same_origin(&headers) {
+    // MCP's rule against DNS rebinding: an `Origin`, when there is one, must be this site.
+    if headers.contains_key(header::ORIGIN)
+        && !auth::own_origin(&state.config.public_hosts, &headers)
+    {
         return (
             StatusCode::FORBIDDEN,
             "another site's page may not call this",
@@ -170,19 +173,6 @@ pub async fn post(
         }
         other => rpc_error(&id, -32601, format!("no method {other:?}")),
     }
-}
-
-/// MCP's rule against DNS rebinding: an `Origin`, when there is one, must be this host.
-fn same_origin(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN) else {
-        return true;
-    };
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
-    let origin_host = origin
-        .to_str()
-        .ok()
-        .and_then(|o| o.split_once("://").map(|(_, rest)| rest));
-    matches!((origin_host, host), (Some(o), Some(h)) if o.eq_ignore_ascii_case(h))
 }
 
 /// `run_tests`: a `pytest` job of the caller's network, one task per version, waited for.

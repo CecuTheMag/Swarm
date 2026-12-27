@@ -131,18 +131,23 @@ pub fn clear_session_cookie() -> String {
 }
 
 /// A request that changes something on a session's authority must come from this
-/// site's own pages: its `Origin` must name the host it was sent to. SameSite cookies
-/// already stop most cross-site requests; this closes the rest.
-pub fn same_origin(method: &Method, headers: &HeaderMap) -> bool {
-    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
-        return true;
-    }
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    let origin = headers
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|o| o.split_once("://").map(|(_, rest)| rest));
-    matches!((origin, host), (Some(o), Some(h)) if o == h)
+/// site's own pages ([`own_origin`]). SameSite cookies already stop most cross-site
+/// requests; this closes the rest.
+pub fn same_origin(public_hosts: &[String], method: &Method, headers: &HeaderMap) -> bool {
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+        || own_origin(public_hosts, headers)
+}
+
+/// Whether the request's `Origin` is this site: the host it was sent to, or over HTTPS one
+/// of the coordinator's public hosts, as a proxy in front may pass its upstream's address
+/// as `Host` (Caddy does from 2.11 when that upstream is HTTPS).
+pub fn own_origin(public_hosts: &[String], headers: &HeaderMap) -> bool {
+    let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    let Some((scheme, origin)) = text(header::ORIGIN).and_then(|o| o.split_once("://")) else {
+        return false;
+    };
+    text(header::HOST).is_some_and(|host| origin.eq_ignore_ascii_case(host))
+        || scheme == "https" && public_hosts.iter().any(|h| origin.eq_ignore_ascii_case(h))
 }
 
 #[derive(Debug, Clone)]
@@ -248,7 +253,7 @@ pub async fn require_account(
     let account = session_account(state, headers)
         .await?
         .ok_or(AppError::Unauthorized)?;
-    if !same_origin(method, headers) {
+    if !same_origin(&state.config.public_hosts, method, headers) {
         return Err(AppError::Forbidden);
     }
     Ok(account)
@@ -471,18 +476,35 @@ mod tests {
     fn changes_must_come_from_this_site() {
         let mut h = HeaderMap::new();
         h.insert(header::HOST, HeaderValue::from_static("swarm.example"));
-        assert!(same_origin(&Method::GET, &h));
-        assert!(!same_origin(&Method::POST, &h), "no Origin");
+        assert!(same_origin(&[], &Method::GET, &h));
+        assert!(!same_origin(&[], &Method::POST, &h), "no Origin");
         h.insert(
             header::ORIGIN,
             HeaderValue::from_static("https://evil.example"),
         );
-        assert!(!same_origin(&Method::POST, &h));
+        assert!(!same_origin(&[], &Method::POST, &h));
         h.insert(
             header::ORIGIN,
             HeaderValue::from_static("https://swarm.example"),
         );
-        assert!(same_origin(&Method::DELETE, &h));
+        assert!(same_origin(&[], &Method::DELETE, &h));
+        // Behind a proxy that passes its upstream's address as `Host`.
+        h.insert(header::HOST, HeaderValue::from_static("coordinator:7700"));
+        assert!(!same_origin(&[], &Method::POST, &h));
+        let ours = ["swarm.example".to_owned()];
+        assert!(same_origin(&ours, &Method::POST, &h));
+        for foreign in [
+            "https://evil.example",
+            "http://swarm.example",
+            "https://swarm.example.evil.example",
+        ] {
+            h.insert(header::ORIGIN, HeaderValue::from_static(foreign));
+            assert!(!same_origin(&ours, &Method::POST, &h), "{foreign}");
+        }
+        h.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://swarm.example"),
+        );
         assert!(session_cookie("t", &h, false).ends_with("; Secure"));
     }
 

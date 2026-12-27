@@ -27,6 +27,9 @@
 	@coordinator path /api/* /ws/* /healthz /agent/update/* /runtimes/* /v1/*
 	handle @coordinator {
 		reverse_proxy https://coordinator:7700 {
+			# Caddy names an HTTPS upstream by the upstream's own address otherwise, and
+			# the coordinator takes a sign-in only from the site it was sent to.
+			header_up Host {hostport}
 			transport http {
 				tls_trust_pool file /tls/ca.pem
 			}
@@ -35,6 +38,7 @@
 
 	handle {
 		reverse_proxy https://web:3000 {
+			header_up Host {hostport}
 			transport http {
 				tls_trust_pool file /tls/ca.pem
 			}

@@ -110,7 +110,7 @@ pub async fn login(
     headers: HeaderMap,
     Json(body): Json<Login>,
 ) -> Result<Response, AppError> {
-    if !auth::same_origin(&method, &headers) {
+    if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
     let email = body.email.trim().to_lowercase();
@@ -165,7 +165,7 @@ pub async fn logout(
     method: Method,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if !auth::same_origin(&method, &headers) {
+    if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
     if let Some(token) = auth::cookie(&headers, auth::SESSION_COOKIE) {
@@ -275,7 +275,7 @@ pub async fn accept_invite(
     Path(token): Path<String>,
     Json(body): Json<AcceptInvite>,
 ) -> Result<Response, AppError> {
-    if !auth::same_origin(&method, &headers) {
+    if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
     let invite = open_invite(&state.db, &token).await?;

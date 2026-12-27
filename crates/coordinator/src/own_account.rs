@@ -67,7 +67,7 @@ pub async fn ask(
     headers: HeaderMap,
     Json(body): Json<AskAccess>,
 ) -> Result<StatusCode, AppError> {
-    if !auth::same_origin(&method, &headers) {
+    if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
     flags::require(&state.db, flags::ACCESS_REQUESTS, "requests for access").await?;
@@ -352,7 +352,7 @@ pub async fn use_password_link(
     Path(token): Path<String>,
     Json(body): Json<SetPassword>,
 ) -> Result<Response, AppError> {
-    if !auth::same_origin(&method, &headers) {
+    if !auth::same_origin(&state.config.public_hosts, &method, &headers) {
         return Err(AppError::Forbidden);
     }
     check_password(&body.password)?;

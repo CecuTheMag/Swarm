@@ -108,6 +108,19 @@ for page in / /worker /join; do
 	curl -sf -o /dev/null --cacert "$CA" -H "Cookie: probe=$COOKIE" "https://localhost:$PORT$page"
 done
 
+echo "== a sign-in through the public port reaches the password check, one from elsewhere does not"
+sign_in() { # WANT ORIGIN [HOST]
+	got=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$CA" -H "Origin: $2" -H "Host: ${3:-localhost:$PORT}" \
+		-H 'content-type: application/json' -d '{"email":"nobody@swarm.test","password":"not a password"}' \
+		"https://localhost:$PORT/api/auth/login")
+	[ "$got" = "$1" ] || { echo "a sign-in from $2 (Host ${3:-as sent}) got $got, not $1"; exit 1; }
+}
+sign_in 400 "https://localhost:$PORT"
+# Behind the host's own proxy, which passes this one's address as Host.
+sign_in 400 https://localhost 192.0.2.1:7780
+sign_in 403 https://evil.example
+sign_in 403 https://evil.example 192.0.2.1:7780
+
 echo "== control: a marker on the plain loopback port"
 curl -s -o /dev/null -H "X-Capture-Control: $CONTROL" "http://127.0.0.1:$LOCAL_PORT/healthz"
 sleep 2
