@@ -392,7 +392,7 @@ mod tests {
 
     /// Against a running coordinator (spec 0031): `SWARM_TEST_SERVER`, `SWARM_TEST_EMAIL`,
     /// `SWARM_TEST_PASSWORD` and `SWARM_TEST_NETWORK` (a private network whose device
-    /// holds a model). Keeps a session in the credential store until it signs out.
+    /// holds a model), and `SWARM_TEST_CODE` if the account has a second step. Keeps a session in the credential store until it signs out.
     #[tokio::test]
     #[ignore = "needs a running coordinator"]
     async fn signs_in_and_chats_through_a_coordinator() {
@@ -401,6 +401,7 @@ mod tests {
             env("SWARM_TEST_SERVER"),
             env("SWARM_TEST_EMAIL"),
             env("SWARM_TEST_PASSWORD"),
+            std::env::var("SWARM_TEST_CODE").ok(),
         )
         .await
         .unwrap();
