@@ -499,6 +499,10 @@ html {
 	color: var(--brand-ink);
 }
 
+/* As a link back it is something to tap: 24 px at least (WCAG 2.5.8). */
+a.eyebrow {
+	min-height: 32px;
+}
 .eyebrow::before {
 	content: '';
 	flex: none;
