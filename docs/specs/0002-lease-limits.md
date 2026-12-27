@@ -39,6 +39,10 @@ stayed open:
   "Could compute it" means: active, not paused, not banned, a graphics card big enough
   for the job, what the job needs installed, and the job not marked unfit there.
   A network with a single device behaves as before.
+- **Strangers do not decide.** Anyone may connect devices to the public network, so there the eight
+  must come from proven devices (20 right results, spec 0004). What only unproven ones gave back
+  waits for others, for up to a day; each of them gets the same unit once a minute at most, also
+  alone. A network of one's own behaves as above. Found by the nightly rubbish (spec 0056).
 - **Said plainly.** The console turns the stored error into a sentence for people
   (`web/src/lib/console/job-error.ts`); the English original stays in the API and logs.
 

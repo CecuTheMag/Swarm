@@ -801,6 +801,27 @@ pub async fn claim_unit(
     }))
 }
 
+/// The network of row `u` is the public one, where anyone may bring a device.
+macro_rules! open_to_all {
+    () => {
+        "u.network_id = '00000000-0000-0000-0000-000000000001'"
+    };
+}
+
+/// Client `c` has given as many right results as trust takes by default (spec 0004). In
+/// the public network only such devices can show quickly that a unit cannot be computed:
+/// anyone may connect a few and give everything back (spec 0002).
+macro_rules! proven {
+    () => {
+        "(c.correct >= 20 AND c.banned_at IS NULL)"
+    };
+}
+
+/// How long the public network keeps a unit that only unproven devices gave back.
+const STRANGERS_GIVE_UP_HOURS: i32 = 24;
+/// Results there that may disagree when too few are from proven devices.
+const STRANGERS_RESULTS: usize = 40;
+
 /// A unit a client may take, with what deciding it needs.
 #[derive(FromRow)]
 struct PendingUnit {
@@ -871,15 +892,20 @@ macro_rules! device_fits {
                  AND (w.client_id = $1 OR l.worker_id = $2)
            )
            -- A device that just gave the unit back lets the others try it first (spec
-           -- 0002): one broken device must not use up all of a unit's tries.
+           -- 0002): one broken device must not use up all of a unit's tries. In the public
+           -- network an unproven one waits even when there is no other.
            AND (u.releases = 0 OR NOT EXISTS (
                    SELECT 1 FROM leases gl JOIN workers gw ON gw.id = gl.worker_id
                    WHERE gl.unit_id = u.id AND gl.released_at > now() - interval '1 minute'
                      AND gl.release_reason IN ('failed', 'invalid', 'expired', 'disconnected')
                      AND (gw.client_id = $1 OR gl.worker_id = $2))
-                OR NOT ",
+                OR (NOT ",
             untried_device!(),
-            ")"
+            " AND (NOT ",
+            open_to_all!(),
+            " OR EXISTS (SELECT 1 FROM clients c WHERE c.id = $1 AND ",
+            proven!(),
+            "))))"
         )
     };
 }
@@ -1394,14 +1420,21 @@ pub async fn complete_lease(
         return Ok(decided);
     }
 
-    let results: Vec<(Uuid, Kept)> = sqlx::query_as(
-        "SELECT l.id, l.output FROM leases l
+    // The last: whether it counts towards giving the unit up.
+    let results: Vec<(Uuid, Kept, bool)> = sqlx::query_as(concat!(
+        "SELECT l.id, l.output, NOT ",
+        open_to_all!(),
+        " OR coalesce(",
+        proven!(),
+        ", false)
+         FROM leases l
+         JOIN units u ON u.id = l.unit_id
          JOIN workers w ON w.id = l.worker_id
          LEFT JOIN clients c ON c.id = w.client_id
          WHERE l.unit_id = $1 AND l.completed_at IS NOT NULL AND l.verdict IS NULL
            AND NOT l.honeypot AND c.banned_at IS NULL
-         ORDER BY l.completed_at, l.id",
-    )
+         ORDER BY l.completed_at, l.id"
+    ))
     .bind(unit_id)
     .fetch_all(&mut *tx)
     .await?;
@@ -1427,7 +1460,7 @@ pub async fn complete_lease(
             let verdicts: Vec<(Uuid, &str)> = results
                 .iter()
                 .enumerate()
-                .map(|(i, (id, _))| {
+                .map(|(i, (id, _, _))| {
                     (
                         *id,
                         if groups[best].contains(&i) {
@@ -1457,7 +1490,9 @@ pub async fn complete_lease(
             tx.commit().await?;
             return Ok(decided);
         }
-        if results.len() >= quorum + cfg.max_extra_results as usize {
+        let counted = results.iter().filter(|r| r.2).count();
+        if counted >= quorum + cfg.max_extra_results as usize || results.len() >= STRANGERS_RESULTS
+        {
             let error = format!(
                 "results for unit {seq} never agreed ({} results)",
                 results.len()
@@ -2175,7 +2210,8 @@ pub async fn reap_expired(db: &PgPool, cfg: &Config) -> sqlx::Result<Released> {
 /// already completed them. A unit released `max_releases` times fails instead, and so
 /// does its job: one missing unit makes an exact result impossible. It is not given up
 /// while a connected device that could compute it has not tried, for up to
-/// `give_up_after` since it was first given back.
+/// `give_up_after` since it was first given back. In the public network the devices that
+/// gave it back must be proven ones, or a day must have passed.
 async fn release_leases(
     tx: &mut Transaction<'_, Postgres>,
     ids: &[Uuid],
@@ -2207,7 +2243,17 @@ async fn release_leases(
                          < now() - make_interval(secs => $3)
                      OR NOT ",
         untried_device!(),
-        ") THEN 'failed' ELSE 'pending' END
+        ") AND (NOT ",
+        open_to_all!(),
+        " OR (SELECT min(fl.released_at) FROM leases fl WHERE fl.unit_id = u.id)
+                         < now() - make_interval(hours => $4)
+                     OR $2 <= (SELECT count(*) FROM leases pl
+                               JOIN workers pw ON pw.id = pl.worker_id
+                               JOIN clients c ON c.id = pw.client_id
+                               WHERE pl.unit_id = u.id AND pl.released_at IS NOT NULL
+                                 AND pl.release_reason <> 'cancelled' AND ",
+        proven!(),
+        ")) THEN 'failed' ELSE 'pending' END
          FROM jobs j
          WHERE u.id = ANY($1) AND u.status IN ('pending', 'leased') AND j.id = u.job_id
          RETURNING u.job_id, u.seq, u.releases, u.status = 'failed'"
@@ -2215,6 +2261,7 @@ async fn release_leases(
     .bind(&units)
     .bind(cfg.max_releases as i32)
     .bind(cfg.give_up_after.as_secs_f64())
+    .bind(STRANGERS_GIVE_UP_HOURS)
     .fetch_all(&mut **tx)
     .await?;
     let exhausted = returned

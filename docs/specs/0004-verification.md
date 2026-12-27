@@ -30,6 +30,8 @@ gains it nothing either.
   largest agreeing group of at least `redundancy` results wins: its first result becomes
   the unit's output, its members count as correct, the others as incorrect. If no group
   forms, the unit fails, and with it the job ("results never agreed").
+  In the public network only results of proven devices (20 right ones before) count towards that, or
+  40 of anyone: otherwise five strangers with made-up answers could end anyone's job.
 - Results that arrive after the unit was decided are still compared with its output and
   count for reputation.
 

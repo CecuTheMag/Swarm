@@ -352,7 +352,7 @@ async fn a_live_server_outlasts_rubbish(db: PgPool) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     honest.iter().for_each(tokio::task::JoinHandle::abort);
-    assert_eq!(done.status, JobStatus::Done);
+    assert_eq!(done.status, JobStatus::Done, "{:?}", done.error);
     let samples = u64::from(50_000_u32) * 40;
     let inside = done.result.unwrap()["inside"].as_u64().unwrap();
     let expected: u64 = (0..40)

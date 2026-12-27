@@ -271,6 +271,7 @@ async fn foreign_and_repeated_results_are_rejected(db: PgPool) {
 async fn invalid_output_returns_unit_to_queue(db: PgPool) {
     pi_job(&db, 1, 100, 1).await;
     let w = worker(&db).await;
+    prove_all(&db).await; // An unproven one would wait a minute between tries.
     for bad in [json!({ "inside": 101 }), json!({ "nope": 1 }), json!("x")] {
         let c = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg())
             .await
@@ -478,6 +479,7 @@ async fn a_unit_released_too_often_fails_its_job(db: PgPool) {
         ..cfg()
     };
     let w = worker(&db).await;
+    prove_all(&db).await;
 
     // The first unit keeps failing on every worker that tries it.
     let first = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &limited)
@@ -530,6 +532,14 @@ async fn a_unit_released_too_often_fails_its_job(db: PgPool) {
         db::get_job(&db, job_id).await.unwrap().unwrap().status,
         JobStatus::Failed
     );
+}
+
+/// Makes the client of every worker so far a proven one, whose failures count.
+async fn prove_all(db: &PgPool) {
+    sqlx::query("UPDATE clients SET correct = 20")
+        .execute(db)
+        .await
+        .unwrap();
 }
 
 /// Takes the next unit for `w` and gives it back as failed; the job if that failed it.
@@ -591,6 +601,7 @@ async fn a_unit_every_device_fails_or_nobody_takes_for_long_is_given_up(db: PgPo
         ..cfg()
     };
     let (first, second) = (worker(&db).await, worker(&db).await);
+    prove_all(&db).await;
 
     // Both devices fail it: nobody is left to try.
     let (job_id, _) = pi_job(&db, 1, 100, 1).await;
@@ -625,6 +636,54 @@ async fn a_unit_every_device_fails_or_nobody_takes_for_long_is_given_up(db: PgPo
     let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
     assert!(failed.is_empty());
     let (_, failed) = fail_next(&db, first, &limited).await.unwrap();
+    assert_eq!(failed[0].id, job_id);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn strangers_cannot_end_a_public_job_by_giving_it_back(db: PgPool) {
+    let limited = Config {
+        max_releases: 2,
+        ..cfg()
+    };
+    let (job_id, _) = pi_job(&db, 1, 100, 1).await;
+
+    // Alone, one gets it once a minute, however often it asks.
+    let stranger = worker(&db).await;
+    let (_, failed) = fail_next(&db, stranger, &limited).await.unwrap();
+    assert!(failed.is_empty());
+    assert!(fail_next(&db, stranger, &limited).await.is_none());
+    // New ones all the time do not end the job either, also past `give_up_after`.
+    for minutes in [0, 0, 0, 11, 11] {
+        sqlx::query("UPDATE leases SET released_at = released_at - make_interval(mins => $1)")
+            .bind(minutes)
+            .execute(&db)
+            .await
+            .unwrap();
+        let (_, failed) = fail_next(&db, worker(&db).await, &limited).await.unwrap();
+        assert!(failed.is_empty());
+    }
+
+    // Whoever computes it finishes the job.
+    let honest = worker(&db).await;
+    let c = db::claim_unit(&db, honest, PUBLIC_NETWORK, false, &limited)
+        .await
+        .unwrap()
+        .unwrap();
+    let out = sim_worker::compute(&c.template.id, c.template.version, &c.params).unwrap();
+    db::complete_lease(&db, honest, c.lease_id, &out, 1, &limited)
+        .await
+        .unwrap();
+    let job = db::get_job(&db, job_id).await.unwrap().unwrap();
+    assert_eq!(job.status, JobStatus::Done);
+
+    // One nobody can compute ends after a day.
+    let (job_id, _) = pi_job(&db, 1, 100, 2).await;
+    fail_next(&db, stranger, &limited).await.unwrap();
+    sqlx::query("UPDATE leases SET released_at = released_at - interval '25 hours'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, failed) = fail_next(&db, stranger, &limited).await.unwrap();
     assert_eq!(failed[0].id, job_id);
 }
 
@@ -842,6 +901,11 @@ async fn results_that_never_agree_fail_the_job(db: PgPool) {
     let mut last = None;
     for k in 0..3u64 {
         let w = worker(&db).await;
+        // Proven (their results count), not trusted (one result does not decide).
+        sqlx::query("UPDATE clients SET correct = 20, incorrect = 5")
+            .execute(&db)
+            .await
+            .unwrap();
         let c = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg)
             .await
             .unwrap()
@@ -860,6 +924,30 @@ async fn results_that_never_agree_fail_the_job(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(blamed, 0);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn strangers_cannot_end_a_public_job_with_made_up_results(db: PgPool) {
+    let cfg = verifying();
+    let job_id = pi_job_with(&db, &cfg, 1, 1000, 8).await;
+    let mut out = Value::Null;
+    // Many more made-up answers than a unit may ask for, all different; then two honest.
+    for k in 0..22u64 {
+        let w = worker(&db).await;
+        let c = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg)
+            .await
+            .unwrap()
+            .unwrap();
+        out = if k < 20 {
+            json!({ "inside": 100 + k })
+        } else {
+            sim_worker::compute(&c.template.id, c.template.version, &c.params).unwrap()
+        };
+        complete(&db, w, &c, &out, &cfg).await;
+    }
+    let job = db::get_job(&db, job_id).await.unwrap().unwrap();
+    assert_eq!(job.status, JobStatus::Done, "{:?}", job.error);
+    assert_eq!(job.result.unwrap()["inside"], out["inside"]);
 }
 
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]

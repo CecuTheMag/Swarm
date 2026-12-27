@@ -81,3 +81,4 @@ All fixed in the same change, or in the one before it (the first two).
 | The same hour twice in one message of telemetry | The device's own connection broke, and its units went back to the queue |
 | Two counts of minutes that overflow when added | An impossible hour passed the check and broke on the database's own |
 | A zero character in what a device sends | A database error; an honest result with one was lost, and is now kept with a mark instead |
+| A public job failed once strangers gave one unit back 8 times, or sent 5 different answers to it (first night with 40 000) | A few connections, without an account, ended anyone's job in the public network |
