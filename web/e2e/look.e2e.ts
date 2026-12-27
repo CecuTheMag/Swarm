@@ -89,6 +89,20 @@ test('a link opens its page even when the browser never draws the cross-fade', a
 	await expect(page.locator('#app')).toBeInViewport({ timeout: 30_000 });
 });
 
+// On a slow computer a section that rose into view moved its link from under the pointer
+// between the press and the release: the click went to the card (run 52014031283 and later).
+test('a link stays under the pointer while its section appears', async ({ page }) => {
+	await page.goto('/');
+	const link = page.getByRole('link', { name: 'Как се добавя кабинет' });
+	const place = () => link.evaluate((a) => a.getBoundingClientRect().top + scrollY);
+	const card = page.locator('.schools');
+	await expect(card).not.toHaveClass(/revealed/);
+	const before = await place();
+	await card.evaluate((c) => c.classList.add('revealed'));
+	await expect(card).toHaveCSS('opacity', '1');
+	expect(Math.abs((await place()) - before)).toBeLessThan(1);
+});
+
 test('the guide adds a lab with the app, and keeps the command line folded away', async ({
 	page
 }) => {

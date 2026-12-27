@@ -3,7 +3,7 @@ import type { Action } from 'svelte/action';
 let observer: IntersectionObserver | null = null;
 
 /**
- * Fades an element up when it first scrolls into view (`data-reveal` in app.css).
+ * Fades an element in when it first scrolls into view (`data-reveal` in app.css).
  * `delay` staggers siblings. One observer serves the whole page.
  */
 export const reveal: Action<HTMLElement, number | undefined> = (node, delay = 0) => {

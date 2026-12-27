@@ -1140,22 +1140,21 @@ th {
 
 /* ---------- Motion ---------- */
 
-/* Sections rise and sharpen as they enter the screen (see #lib/ui/reveal.ts). Only with
-   JavaScript (app.html sets .js): without it everything simply shows. */
+/* Sections appear and sharpen as they enter the screen (see #lib/ui/reveal.ts). They do not
+   move: on a slow computer a link slid from under the pointer between the press and the
+   release, and the click was lost. Only with JavaScript (app.html sets .js): without it
+   everything simply shows. */
 .js [data-reveal] {
 	opacity: 0;
-	transform: translateY(18px);
 	filter: blur(6px);
 	transition:
 		opacity var(--slower) var(--ease),
-		transform var(--slower) var(--ease),
 		filter var(--slower) var(--ease);
 	transition-delay: var(--reveal-delay, 0ms);
 }
 
 .js [data-reveal].revealed {
 	opacity: 1;
-	transform: none;
 	filter: none;
 }
 
@@ -1164,7 +1163,6 @@ th {
 @media (max-width: 760px) {
 	.js [data-reveal] {
 		opacity: 1;
-		transform: none;
 		filter: none;
 		transition: none;
 	}
@@ -1267,7 +1265,6 @@ main.auth > .card > * {
 	}
 	.js [data-reveal] {
 		opacity: 1;
-		transform: none;
 		filter: none;
 	}
 }
