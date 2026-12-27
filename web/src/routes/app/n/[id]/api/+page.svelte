@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { rail } from '#lib/ui/rail.ts';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
@@ -49,10 +50,49 @@
 	}
 
 	const origin = $derived(page.url.origin);
-	const example = $derived(`curl -X POST ${origin}/api/networks/${id}/jobs \\
+	const ways = $derived([
+		{
+			id: 'python',
+			name: 'Python',
+			file: 'swarm.py',
+			code: `from swarm import Swarm
+
+swarm = Swarm("${origin}", "swk_…")
+job = swarm.run("pi", {"units": 16, "samples_per_unit": 1000000, "seed": 1})
+print(job.wait()["pi"])`
+		},
+		{
+			id: 'javascript',
+			name: 'JavaScript',
+			file: 'swarm-client.js',
+			code: `import { Swarm } from './swarm-client.js';
+
+const swarm = new Swarm('${origin}', 'swk_…');
+const job = await swarm.run('pi', { units: 16, samples_per_unit: 1000000, seed: 1 });
+console.log((await job.wait()).pi);`
+		},
+		{
+			id: 'command',
+			name: 'Команден ред',
+			file: 'swarm.py',
+			code: `python3 swarm.py login ${origin}
+python3 swarm.py status
+echo '{"units": 16, "samples_per_unit": 1000000, "seed": 1}' > pi.json
+python3 swarm.py run pi pi.json
+python3 swarm.py --help`
+		},
+		{
+			id: 'curl',
+			name: 'curl',
+			file: null,
+			code: `curl -X POST ${origin}/api/networks/${id}/jobs \\
   -H "Authorization: Bearer $SWARM_KEY" \\
   -H "content-type: application/json" \\
-  -d '{"template":"pi","params":{"units":64,"samples_per_unit":16777216,"seed":1}}'`);
+  -d '{"template":"pi","params":{"units":16,"samples_per_unit":1000000,"seed":1}}'`
+		}
+	]);
+	let chosen = $state('python');
+	const way = $derived(ways.find((w) => w.id === chosen)!);
 </script>
 
 <svelte:head>
@@ -110,8 +150,53 @@
 </section>
 
 <section class="card">
-	<h2>Пример</h2>
-	<pre use:rail><code>{example}</code></pre>
+	<h2>Първата задача</h2>
+	<fieldset class="ways">
+		<legend class="visually-hidden">С какво</legend>
+		{#each ways as w (w.id)}
+			<label>
+				<input
+					type="radio"
+					name="way"
+					value={w.id}
+					bind:group={chosen}
+					class="visually-hidden"
+					data-testid="way-{w.id}"
+				/>
+				{w.name}
+			</label>
+		{/each}
+	</fieldset>
+	{#if way.file}
+		<p>
+			1. Изтеглете <a href="/clients/{way.file}" rel="external" download>{way.file}</a>. Един файл е
+			и не се инсталира нищо друго{way.id === 'javascript'
+				? '; нужен е Node 20 или по-нов'
+				: '; нужен е Python 3.9 или по-нов'}.
+		</p>
+		<p>2. До него запишете и пуснете:</p>
+	{/if}
+	<pre use:rail data-testid="first-job"><code>{way.code}</code></pre>
+	{#if way.id === 'command'}
+		<p class="muted note">
+			Ключът се въвежда на „Key“ и не се вижда, докато го пишете. На Windows командата е <code>
+				py
+			</code>
+			вместо <code>python3</code>.
+		</p>
+	{:else if way.id !== 'curl'}
+		<p class="muted note">
+			На мястото на <code>swk_…</code> е ключът. Не го качвайте с кода си: по-добре го четете от средата.
+		</p>
+	{/if}
+	<p class="muted note">
+		Своя програма се пише на
+		<a href="https://github.com/CecuTheMag/Swarm/tree/main/sdk/rust" target="_blank" rel="noopener">
+			Rust
+		</a>
+		или на C (<a href="/clients/swarm.h" rel="external" download>swarm.h</a>). Всичко останало е в
+		<a href={resolve('/docs/api')}>програмния интерфейс</a>.
+	</p>
 </section>
 
 <style>
@@ -162,6 +247,39 @@
 		background: rgb(118 118 128 / 0.1);
 		overflow-x: auto;
 		font-size: 13px;
+	}
+	section p {
+		margin: 0 0 var(--s-2);
+	}
+	section .note {
+		margin: var(--s-3) 0 0;
+		font-size: var(--text-sm);
+	}
+	.ways {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-2);
+		margin: 0 0 var(--s-4);
+		padding: 0;
+		border: 0;
+	}
+	.ways label {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 var(--s-4);
+		border: 1px solid var(--border-strong);
+		border-radius: 999px;
+		cursor: pointer;
+	}
+	.ways label:has(:checked) {
+		border-color: var(--brand);
+		background: var(--brand-soft);
+		font-weight: 600;
+	}
+	.ways label:has(:focus-visible) {
+		outline: 2px solid var(--brand);
+		outline-offset: 2px;
 	}
 	@media (max-width: 560px) {
 		.create {

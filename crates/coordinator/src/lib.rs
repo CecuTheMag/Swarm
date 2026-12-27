@@ -147,6 +147,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/accounts", get(accounts::admin_accounts))
         // Networks.
         .route("/api/join/{code}", get(networks::join_info))
+        .route("/api/key", get(networks::of_key))
         .route("/api/networks", get(networks::list).post(networks::create))
         .route(
             "/api/networks/{id}",

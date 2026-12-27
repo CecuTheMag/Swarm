@@ -288,6 +288,25 @@ pub async fn get(
     Ok(Json(view(&state, rules, access.role).await?))
 }
 
+/// `GET /api/key`: the network of the API key that asks, so that a program needs only the
+/// address and the key (spec 0065).
+#[utoipa::path(
+    operation_id = "networks_of_key",
+    get,
+    path = "/api/key",
+    tag = "networks",
+    responses((status = 200, description = "The key's network", body = protocol::api::NetworkView), (status = 401, description = "No key, or an unknown one", body = protocol::ApiError)),
+    security(("api_key" = []))
+)]
+pub async fn of_key(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Json<NetworkView>, AppError> {
+    let id = auth::network_of_bearer(&state, &headers).await?;
+    get(State(state), method, headers, Path(id)).await
+}
+
 /// `PATCH /api/networks/{id}`: rules (admin); devices hear about it at once.
 #[utoipa::path(
     operation_id = "networks_update",
@@ -1460,6 +1479,7 @@ pub struct Model {
 }
 
 #[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct AlignmentQuery {
     /// The query's index in the job.
     pub query: usize,

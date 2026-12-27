@@ -1354,7 +1354,22 @@
 		"неползван": "not used",
 		"Отмени": "Revoke",
 		"Да се отмени ли ключът?": "Revoke the key?",
-		"Пример": "Example"
+		"Команден ред": "Command line",
+		"Първата задача": "The first job",
+		"С какво": "With what",
+		"1. Изтеглете": "1. Download",
+		". Един файл е и не се инсталира нищо друго{0}.": ". It is one file and nothing else is installed{0}.",
+		"; нужен е Node 20 или по-нов": "; it needs Node 20 or later",
+		"; нужен е Python 3.9 или по-нов": "; it needs Python 3.9 or later",
+		"2. До него запишете и пуснете:": "2. Save this beside it and run it:",
+		"Ключът се въвежда на „Key“ и не се вижда, докато го пишете. На Windows командата е": "The key is typed at “Key” and is not shown as you type. On Windows the command is",
+		"вместо": "instead of",
+		"На мястото на": "In the place of",
+		"е ключът. Не го качвайте с кода си: по-добре го четете от средата.": "goes the key. Do not publish it with your code: better read it from the environment.",
+		"Своя програма се пише на": "A program of your own is written in",
+		"или на C (": "or in C (",
+		"). Всичко останало е в": "). Everything else is in",
+		"програмния интерфейс": "the programming interface"
 	},
 	"routes/app/n/[id]/devices/+page.svelte": {
 		"Видеокарта": "Graphics card",
@@ -2408,7 +2423,6 @@
 		"„Профили“": "“Accounts”",
 		"администраторът отговаря на молбите за достъп или нова парола с връзка за еднократна употреба, която сам изпраща на човека. Там той и кани хора, вижда всички профили и преглежда програмите, които мрежите искат да пуснат в общата мрежа. Програма се одобрява или отказва с бележка защо.": "the administrator answers requests for access or a new password with a one-time link, which they send to the person themselves. There they also invite people, see all accounts and review the programs that networks want to run on the public network. A program is approved or rejected with a note saying why.",
 		"В „Функции“ той изключва и включва отделни възможности без ново внедряване: задачите с ИИ, теста на устойчивостта и програмите в общата мрежа. Изключената функция изчезва от конзолата, а сървърът отказва заявките за нея.": "Under “Features” they switch individual abilities off and on without a new deployment: the jobs with AI, the resilience test and programs on the public network. A feature that is switched off disappears from the console, and the server refuses requests for it.",
-		"Собствена програма е модул на WebAssembly без достъп до мрежата, файловете и часовника. Тя се качва в раздел „Програми“, проверява се при качване и работи веднага в мрежата ви. За общата мрежа ѝ трябва одобрение. Пример на Rust има в хранилището (": "Your own program is a WebAssembly module with no access to the network, the files or the clock. It is uploaded under “Programs”, checked on upload, and works right away in your network. For the public network it needs approval. There is an example in Rust in the repository (",
 		"Всичко, което прави конзолата, става и през": "Everything the console does can also be done through",
 		"програмния интерфейс (REST API)": "the programming interface (REST API)",
 		": описание по OpenAPI 3.1 с възможност да изпробвате всяка заявка.": ": an OpenAPI 3.1 description where you can try out every request.",
@@ -2448,7 +2462,10 @@
 		"Едно изчисление с много различни числа и графика на резултатите (вж. по-горе).": "One calculation with many different numbers, and a chart of the results (see above).",
 		"Учител: познай белтъка": "Teacher: which protein is it",
 		"В „Начало“ натиснете „Познай белтъка“. Готови са четири въпроса за час по биология: кръвна проба с една сменена буква, роднините на кашалота, хемоглобинът на човека сред животните и инсулинът. Може да поставите и буквите на друг белтък.": "In “Home” press “Which protein is it”. Four questions for a biology class are ready: a blood sample with one letter changed, the sperm whale's relatives, human haemoglobin among the animals, and insulin. You can also paste the letters of another protein.",
-		"Устройствата сравняват търсения белтък буква по буква с избраните: 231 белтъка на животни или всички 20 429 проверени човешки белтъка. Класацията казва на кое животно е всеки и колко букви са еднакви, а „Подравняване“ показва къде точно се различават. Данните са от UniProt.": "The devices compare the protein letter by letter with those chosen: 231 proteins of animals, or all 20,429 reviewed human proteins. The ranking says which animal each belongs to and how many letters are the same, and “Alignment” shows exactly where they differ. The data are from UniProt."
+		"Устройствата сравняват търсения белтък буква по буква с избраните: 231 белтъка на животни или всички 20 429 проверени човешки белтъка. Класацията казва на кое животно е всеки и колко букви са еднакви, а „Подравняване“ показва къде точно се различават. Данните са от UniProt.": "The devices compare the protein letter by letter with those chosen: 231 proteins of animals, or all 20,429 reviewed human proteins. The ranking says which animal each belongs to and how many letters are the same, and “Alignment” shows exactly where they differ. The data are from UniProt.",
+		"Собствена програма е модул на WebAssembly без достъп до мрежата, файловете и часовника. Тя се качва в раздел „Програми“, проверява се при качване и работи веднага в мрежата ви. За общата мрежа ѝ трябва одобрение. Примери на Rust и на C има в хранилището (": "A program of your own is a WebAssembly module with no access to the network, files or the clock. It is uploaded in the “Programs” section, checked on upload, and works at once in your network. For the public network it needs approval. There are examples in Rust and in C in the repository (",
+		"За Python и JavaScript има готов клиент в един файл, а": "For Python and JavaScript there is a ready client in one file, and",
+		"е и команда за терминала. В раздел „API“ на мрежата създавате ключ и намирате първата задача от няколко реда.": "is also a command for the terminal. In your network's “API” section you create a key and find a first job of a few lines."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",

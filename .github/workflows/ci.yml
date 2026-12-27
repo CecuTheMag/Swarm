@@ -61,7 +61,13 @@ jobs:
       # would make the checker itself a WebAssembly file.
       - name: Example programs pass the upload checks
         run: |
-          for module in examples/programs/target/wasm32-unknown-unknown/release/*.wasm; do
+          sudo apt-get install -y --no-install-recommends clang lld
+          clang --target=wasm32 -O2 -nostdlib -Wall -Wextra -Werror -Wl,--no-entry \
+            -Wl,--max-memory=16777216 -o primes-c.wasm examples/programs/primes.c
+          # Part 0 of the primes below a million, a million to a part: 78,498.
+          answer=$(cargo run -q -p programs --features cli -- run primes-c.wasm --input-hex 0000000040420f0000000000)
+          test "$answer" = a232010000000000
+          for module in primes-c.wasm examples/programs/target/wasm32-unknown-unknown/release/*.wasm; do
             cargo run -q -p programs --features cli -- check "$module"
           done
       # The ready experiments the site carries (spec 0063) are a program like any other.

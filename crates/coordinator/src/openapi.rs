@@ -69,6 +69,7 @@ use utoipa::{
         networks::list,
         networks::create,
         networks::get,
+        networks::of_key,
         networks::update,
         networks::delete,
         networks::devices,
@@ -380,5 +381,179 @@ mod tests {
         let schemes = &doc["components"]["securitySchemes"];
         assert_eq!(schemes["session"]["in"], "cookie");
         assert_eq!(schemes["api_key"]["scheme"], "bearer");
+    }
+
+    /// One operation of a network that a key may do, as the clients need it (spec 0065).
+    struct Operation {
+        name: String,
+        method: String,
+        path: String,
+        /// The path's values besides the network.
+        values: Vec<String>,
+        query: Vec<String>,
+        body: bool,
+        about: String,
+    }
+
+    fn for_keys() -> Vec<Operation> {
+        let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let mut out = Vec::new();
+        for (path, item) in doc["paths"].as_object().unwrap() {
+            if !path.starts_with("/api/networks/{id}") {
+                continue;
+            }
+            for (method, op) in item.as_object().unwrap() {
+                let by_key = op["security"]
+                    .as_array()
+                    .is_some_and(|s| s.iter().any(|s| s.get("api_key").is_some()));
+                let tags = op["tags"].as_array().unwrap();
+                if !by_key || tags.iter().any(|t| t == "chaos" || t == "websocket") {
+                    continue;
+                }
+                let id = op["operationId"].as_str().unwrap();
+                let named = |place: &str| -> Vec<String> {
+                    op["parameters"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|p| p["in"] == place && p["name"] != "id")
+                        .map(|p| p["name"].as_str().unwrap().to_owned())
+                        .collect()
+                };
+                let answers = op["responses"].as_object().unwrap();
+                let good = answers.iter().find(|(code, _)| code.starts_with('2'));
+                let about = op["summary"]
+                    .as_str()
+                    .or(good.and_then(|(_, r)| r["description"].as_str()))
+                    .unwrap_or_default();
+                out.push(Operation {
+                    name: match id.strip_prefix("networks_") {
+                        Some("get") => "network".into(),
+                        Some(name) => name.into(),
+                        None => id.into(),
+                    },
+                    method: method.to_uppercase(),
+                    path: path.clone(),
+                    values: named("path"),
+                    query: named("query"),
+                    body: op.get("requestBody").is_some(),
+                    about: about.split_whitespace().collect::<Vec<_>>().join(" "),
+                });
+            }
+        }
+        out.sort_by(|a, b| (&a.path, &a.method).cmp(&(&b.path, &b.method)));
+        out
+    }
+
+    fn python(op: &Operation) -> String {
+        // `from` is a word of the language.
+        let spelled = |name: &str| match name {
+            "from" => "from_".to_owned(),
+            name => name.to_owned(),
+        };
+        let mut takes = vec!["self".to_owned()];
+        takes.extend(op.values.clone());
+        takes.extend(op.body.then(|| "body".to_owned()));
+        if !op.query.is_empty() {
+            takes.push("*".into());
+            takes.extend(op.query.iter().map(|q| format!("{}=None", spelled(q))));
+        }
+        let values: String = op.values.iter().map(|v| format!(", {v}={v}")).collect();
+        let mut call = format!("\"{}\", self._path(\"{}\"{values})", op.method, op.path);
+        if !op.query.is_empty() {
+            let query: Vec<_> = op
+                .query
+                .iter()
+                .map(|q| format!("\"{q}\": {}", spelled(q)))
+                .collect();
+            call += &format!(", query={{{}}}", query.join(", "));
+        }
+        if op.body {
+            call += ", body=body";
+        }
+        format!(
+            "    def {}({}):\n        \"\"\"{}\"\"\"\n        return self._call({call})\n\n",
+            op.name,
+            takes.join(", "),
+            op.about,
+        )
+    }
+
+    fn javascript(op: &Operation) -> String {
+        let mut name = String::new();
+        for (i, word) in op.name.split('_').enumerate() {
+            match word.chars().next() {
+                Some(first) if i > 0 => {
+                    name.push(first.to_ascii_uppercase());
+                    name += &word[first.len_utf8()..];
+                }
+                _ => name += word,
+            }
+        }
+        let mut takes = op.values.clone();
+        takes.extend(op.body.then(|| "body".to_owned()));
+        let mut options = Vec::new();
+        if !op.query.is_empty() {
+            let query = op.query.join(", ");
+            takes.push(format!("{{ {query} }} = {{}}"));
+            options.push(format!("query: {{ {query} }}"));
+        }
+        if op.body {
+            options.push("body".into());
+        }
+        let values = match op.values.as_slice() {
+            [] => String::new(),
+            v => format!(", {{ {} }}", v.join(", ")),
+        };
+        let options = match options.as_slice() {
+            [] => String::new(),
+            o => format!(", {{ {} }}", o.join(", ")),
+        };
+        format!(
+            "\t/** {} */\n\tasync {name}({}) {{\n\t\treturn this._call('{}', await this._path('{}'{values}){options});\n\t}}\n\n",
+            op.about,
+            takes.join(", "),
+            op.method,
+            op.path,
+        )
+    }
+
+    /// The clients the site gives have a method for every operation, made here: a file that
+    /// differs is rewritten, and the test says so.
+    #[test]
+    fn the_clients_follow_the_description() {
+        let operations = for_keys();
+        assert!(operations.len() > 25, "{} operations", operations.len());
+        let clients =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/static/clients");
+        let mut stale = Vec::new();
+        for (file, write) in [
+            ("swarm.py", python as fn(&Operation) -> String),
+            ("swarm-client.js", javascript),
+        ] {
+            let path = clients.join(file);
+            // A checkout on Windows may have other line ends.
+            let old = std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("\r\n", "\n");
+            let (before, rest) = old.split_once("do not edit ---\n").unwrap();
+            let (_, after) = rest.split_once("--- end ---").unwrap();
+            // The end marker's own indent and comment sign.
+            let sign = if file.ends_with(".py") {
+                "    # "
+            } else {
+                "\t// "
+            };
+            let made: String = operations.iter().map(write).collect();
+            let new = format!("{before}do not edit ---\n\n{made}{sign}--- end ---{after}");
+            if new != old {
+                std::fs::write(&path, new).unwrap();
+                stale.push(file);
+            }
+        }
+        assert!(
+            stale.is_empty(),
+            "rewritten from the API's description: {stale:?}"
+        );
     }
 }

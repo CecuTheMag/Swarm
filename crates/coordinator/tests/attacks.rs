@@ -85,6 +85,7 @@ const ADDRESSES: &[(&str, &str, Least)] = &[
     ("post", "/api/me/delete", Person),
     ("get", "/api/networks", Person),
     ("post", "/api/networks", Person),
+    ("get", "/api/key", Key),
     ("get", "/v1/models", Key),
     ("post", "/v1/chat/completions", Key),
     ("post", "/v1/mcp", Key),

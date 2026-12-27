@@ -403,6 +403,12 @@ pub async fn key_network(state: &AppState, key: &str) -> Result<Option<Uuid>, Ap
     Ok(named_key(state, key).await?.map(|(network, _)| network))
 }
 
+/// The network of the request's API key; 401 without one.
+pub async fn network_of_bearer(state: &AppState, headers: &HeaderMap) -> Result<Uuid, AppError> {
+    let key = bearer(headers).ok_or(AppError::Unauthorized)?;
+    key_network(state, key).await?.ok_or(AppError::Unauthorized)
+}
+
 /// The network of an API key, and the name it was given.
 async fn named_key(state: &AppState, key: &str) -> Result<Option<(Uuid, String)>, AppError> {
     if let Some(token) = &state.config.submit_token {
