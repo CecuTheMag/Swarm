@@ -78,12 +78,14 @@ pub(crate) async fn run(o: &Options, owner: &Visitor, ai_on: bool, report: &mut 
     let image_model = img::catalog().models.iter().find(|m| !m.test);
     let devices: Vec<_> = (0..DEVICES)
         .map(|_| {
-            tokio::spawn(sim_worker::run(device(
-                o,
-                &network,
-                &code_model,
-                image_model,
-            )))
+            let device = device(o, &network, &code_model, image_model);
+            // As a real one does: a lost connection is tried again.
+            tokio::spawn(async move {
+                while let Err(e) = sim_worker::run(device.clone()).await {
+                    eprintln!("a device lost its connection: {e:#}");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            })
         })
         .collect();
     let lab = Lab {
@@ -218,7 +220,7 @@ impl Lab<'_> {
     }
 
     async fn joined(&self) -> Found {
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + Duration::from_secs(60);
         loop {
             let n: NetworkView = self.owner.read(&self.path("")).await?;
             if n.devices_online as usize >= DEVICES {

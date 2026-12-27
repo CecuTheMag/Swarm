@@ -675,7 +675,17 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 const IDLE_ANSWERS: u32 = 3;
 const IDLE_RETRY: Duration = Duration::from_millis(50);
 
-async fn connect(opts: &Options) -> anyhow::Result<Socket> {
+/// The longest a connection may take to open, greeting included. Without it a line that
+/// swallows a packet holds a computer back for good: nobody would try again.
+const CONNECT_WAIT: Duration = Duration::from_secs(20);
+
+async fn connect(opts: &Options, wait: Duration) -> anyhow::Result<Socket> {
+    tokio::time::timeout(wait, open(opts))
+        .await
+        .map_err(|_| anyhow::anyhow!("timed out after {} s", wait.as_secs()))?
+}
+
+async fn open(opts: &Options) -> anyhow::Result<Socket> {
     let connector = Some(Connector::Rustls(Arc::new(tls_config(
         opts.ca_pem.as_deref(),
     )?)));
@@ -895,7 +905,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
     if stop.as_ref().is_some_and(|s| *s.borrow()) {
         return Ok(Stats::default());
     }
-    let mut ws = connect(&opts)
+    let mut ws = connect(&opts, CONNECT_WAIT)
         .await
         .with_context(|| format!("connecting to {}", opts.url))?;
     let progress = opts.progress.clone().unwrap_or_default();
@@ -1374,6 +1384,28 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line that opens and then says nothing must not hold a computer back for good.
+    #[tokio::test]
+    async fn a_silent_server_is_given_up() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let device = DeviceInfo {
+            backend: protocol::Backend::Native,
+            vendor: "cpu".into(),
+            architecture: "x".into(),
+            max_buffer_size: None,
+            capabilities: Vec::new(),
+        };
+        for connect_to in [None, Some(addr)] {
+            let mut opts = Options::new(format!("ws://{addr}/ws/worker"), "t", device.clone());
+            opts.connect_to = connect_to;
+            let error = connect(&opts, Duration::from_millis(100))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("timed out"), "{error}");
+        }
+    }
 
     #[test]
     fn percentiles_use_nearest_rank() {
