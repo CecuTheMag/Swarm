@@ -296,7 +296,7 @@ pub async fn get(
     params(("id" = uuid::Uuid, Path, description = "Network")),
     request_body = protocol::api::UpdateNetwork,
     responses((status = 200, description = "The updated network", body = protocol::api::NetworkView), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn update(
     State(state): State<AppState>,
@@ -528,7 +528,7 @@ pub async fn devices(
     params(("id" = uuid::Uuid, Path, description = "Network"), ("device" = uuid::Uuid, Path, description = "Device")),
     request_body = protocol::api::UpdateDevice,
     responses((status = 204, description = "Updated"), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn update_device(
     State(state): State<AppState>,
@@ -581,7 +581,7 @@ pub async fn update_device(
     tag = "devices",
     params(("id" = uuid::Uuid, Path, description = "Network"), ("device" = uuid::Uuid, Path, description = "Device")),
     responses((status = 204, description = "Removed"), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn remove_device(
     State(state): State<AppState>,
@@ -732,7 +732,8 @@ pub async fn remove_member(
     .bind(account_id)
     .fetch_optional(&state.db)
     .await?;
-    if role.as_deref() == Some("owner") && owners(&state, id).await? <= 1 {
+    let role = role.ok_or(AppError::NotFound)?;
+    if role == "owner" && owners(&state, id).await? <= 1 {
         return Err(AppError::BadRequest("a network needs an owner".into()));
     }
     sqlx::query("DELETE FROM memberships WHERE network_id = $1 AND account_id = $2")
@@ -740,14 +741,12 @@ pub async fn remove_member(
         .bind(account_id)
         .execute(&state.db)
         .await?;
-    if role.is_some() {
-        let line = if me == Some(account_id) {
-            journal::by(&access, Did::MemberLeft)
-        } else {
-            journal::by(&access, Did::MemberRemoved).person(account_id)
-        };
-        line.write(&state.db).await?;
-    }
+    let line = if me == Some(account_id) {
+        journal::by(&access, Did::MemberLeft)
+    } else {
+        journal::by(&access, Did::MemberRemoved).person(account_id)
+    };
+    line.write(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -761,7 +760,7 @@ pub async fn remove_member(
     params(("id" = uuid::Uuid, Path, description = "Network")),
     request_body = protocol::api::CreateInvite,
     responses((status = 201, description = "The link, shown once", body = protocol::api::CreatedInvite), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn invite(
     State(state): State<AppState>,
@@ -821,7 +820,7 @@ pub async fn create_invite(
     tag = "api keys",
     params(("id" = uuid::Uuid, Path, description = "Network")),
     responses((status = 200, description = "The network's API keys, without the keys", body = Vec<protocol::api::ApiKeyView>), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn api_keys(
     State(state): State<AppState>,
@@ -857,7 +856,7 @@ pub async fn api_keys(
     params(("id" = uuid::Uuid, Path, description = "Network")),
     request_body = protocol::api::CreateApiKey,
     responses((status = 201, description = "The key, shown once", body = protocol::api::CreatedApiKey), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn create_api_key(
     State(state): State<AppState>,
@@ -894,7 +893,7 @@ pub async fn create_api_key(
     tag = "api keys",
     params(("id" = uuid::Uuid, Path, description = "Network"), ("key" = uuid::Uuid, Path, description = "API key")),
     responses((status = 204, description = "Revoked"), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn revoke_api_key(
     State(state): State<AppState>,

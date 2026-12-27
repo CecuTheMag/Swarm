@@ -189,7 +189,7 @@ async fn page(
     tag = "networks",
     params(("id" = uuid::Uuid, Path, description = "Network"), Before),
     responses((status = 200, description = "Who changed what in the network", body = Vec<protocol::api::JournalEntry>), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
-    security(("session" = []), ("api_key" = []))
+    security(("session" = []))
 )]
 pub async fn network(
     State(state): State<AppState>,

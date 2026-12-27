@@ -1,0 +1,5 @@
+# What scripts/scan-images.sh fails on (spec 0056): holes that are high or critical and
+# already have a fix. Each exception under `ignore` says why it does not reach us.
+fail-on-severity: high
+only-fixed: true
+ignore: []

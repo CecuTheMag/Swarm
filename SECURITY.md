@@ -49,17 +49,20 @@ demonstrated impact.
 ## Known limits
 
 The [threat model](docs/competition/threat-model.md) lists the protections and, honestly,
-what is not solved. Transport encryption between the coordinator's components, encryption
-at rest and device keys are planned in
-[spec 0023](docs/specs/0023-encrypted-traffic.md) and are **not yet in place**; the public
-site itself is served over HTTPS.
+what is not solved. Traffic between the coordinator's components is encrypted and devices prove
+who they are with a key ([spec 0023](docs/specs/0023-encrypted-traffic.md)); recordings, school
+data, prompts and answers are sealed in the database
+([spec 0054](docs/specs/0054-private-data-sealed.md)). Neither protects from someone who controls the
+running server.
 
 ## Supported versions
 
 Only the latest release and the `main` branch receive fixes.
 
-## Dependencies
+## What is checked by itself
 
-[`cargo audit`](https://github.com/rustsec/rustsec) and `pnpm audit` run on every push and
-every night ([workflow](.github/workflows/audit.yml)), and fixes for advisories are
-released as soon as they are published.
+At every change the tests call every address of the server as everyone who must not use it, and
+send it spoiled messages and files ([spec 0056](docs/specs/0056-attacked-in-ci.md), with what that
+has found so far). On every push to `main` and every night a
+[workflow](.github/workflows/audit.yml) looks for known vulnerabilities in the Rust crates, the npm
+packages and the container images, and for secrets in the history.

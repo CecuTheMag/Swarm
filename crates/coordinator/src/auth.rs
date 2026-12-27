@@ -385,6 +385,37 @@ async fn named_key(state: &AppState, key: &str) -> Result<Option<(Uuid, String)>
     Ok(found)
 }
 
+/// Reads no more than this from someone unknown, where larger bodies are taken.
+const SMALL_BODY: u64 = 256 << 10;
+
+/// Before a large body, or one that does not say its size, is read and parsed: whose is it?
+/// The handler's own check, which knows the network, comes only after that (spec 0056).
+pub async fn known_before_large(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let headers = request.headers();
+    let size: Option<u64> = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse().ok());
+    let small = size.is_some_and(|n| n <= SMALL_BODY) || request.method() == Method::GET;
+    let open = state.config.open_public && state.config.submit_token.is_none();
+    if !small && !open {
+        let known = match bearer(headers) {
+            Some(key) => named_key(&state, key).await.map(|k| k.is_some()),
+            None => session_account(&state, headers).await.map(|a| a.is_some()),
+        };
+        match known {
+            Ok(true) => {}
+            Ok(false) => return AppError::Unauthorized.into_response(),
+            Err(e) => return e.into_response(),
+        }
+    }
+    next.run(request).await
+}
+
 /// Failed sign-ins per email (and wrong codes per account): after `MAX` within `WINDOW`,
 /// further attempts wait.
 #[derive(Default)]

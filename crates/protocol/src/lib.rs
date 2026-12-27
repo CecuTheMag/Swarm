@@ -133,7 +133,7 @@ impl HourTelemetry {
     pub fn is_consistent(&self) -> bool {
         self.hour % 3600 == 0
             && (1..=60).contains(&self.on)
-            && self.idle + self.in_use <= self.on
+            && u32::from(self.idle) + u32::from(self.in_use) <= u32::from(self.on)
             && self.computing <= self.on
             && self.on_battery <= self.on
             && self.idle_after_minutes <= 24 * 60

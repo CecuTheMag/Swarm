@@ -56,6 +56,13 @@ pub static MIGRATOR: Migrator = sqlx::migrate!();
 pub fn router(state: AppState) -> Router {
     let updates = state.config.agent_updates.clone();
     let runtimes = state.config.runtimes.clone();
+    // What takes more than axum's 2 MiB takes it only from someone known (spec 0056).
+    let large = |mib: usize| {
+        (
+            middleware::from_fn_with_state(state.clone(), auth::known_before_large),
+            DefaultBodyLimit::max(mib << 20),
+        )
+    };
     let app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/api/openapi.json", get(openapi::spec))
@@ -67,22 +74,17 @@ pub fn router(state: AppState) -> Router {
         // A sequence database of 16 MB comes with its job (spec 0024).
         .route(
             "/api/jobs",
-            post(api::create_job)
-                .get(api::list_jobs)
-                .layer(DefaultBodyLimit::max(24 << 20)),
+            post(api::create_job).get(api::list_jobs).layer(large(24)),
         )
         // An OpenAI-compatible door for agent harnesses (spec 0027).
         .route("/v1/models", get(openai::models))
         .route(
             "/v1/chat/completions",
-            post(openai::chat_completions).layer(DefaultBodyLimit::max(4 << 20)),
+            post(openai::chat_completions).layer(large(4)),
         )
         // The harness's tests on the swarm (spec 0027, layer 2): MCP with JSON answers and
         // no session, so POST only; GET (a stream) and DELETE (a session) get 405.
-        .route(
-            "/v1/mcp",
-            post(mcp::post).layer(DefaultBodyLimit::max(4 << 20)),
-        )
+        .route("/v1/mcp", post(mcp::post).layer(large(4)))
         .route("/api/jobs/{id}", get(api::get_job))
         .route("/api/jobs/{id}/cancel", post(api::cancel_job))
         .route("/api/jobs/{id}/image.png", get(api::job_image))
@@ -182,7 +184,7 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/jobs",
             get(networks::jobs)
                 .post(networks::create_job)
-                .layer(DefaultBodyLimit::max(24 << 20)),
+                .layer(large(24)),
         )
         .route(
             "/api/networks/{id}/jobs/{job}/outputs",
@@ -191,9 +193,7 @@ pub fn router(state: AppState) -> Router {
         // Programs (spec 0012); a module of 4 MiB, as base64.
         .route(
             "/api/networks/{id}/programs",
-            get(catalog::list)
-                .post(catalog::create)
-                .layer(DefaultBodyLimit::max(6 << 20)),
+            get(catalog::list).post(catalog::create).layer(large(6)),
         )
         .route(
             "/api/networks/{id}/programs/{program}/review",
@@ -212,16 +212,14 @@ pub fn router(state: AppState) -> Router {
         // Schools for timetables (spec 0014), of at most 2 MiB as JSON.
         .route(
             "/api/networks/{id}/schools",
-            get(schools::list)
-                .post(schools::create)
-                .layer(DefaultBodyLimit::max(3 << 20)),
+            get(schools::list).post(schools::create).layer(large(3)),
         )
         .route(
             "/api/networks/{id}/schools/{school}",
             get(schools::get)
                 .put(schools::save)
                 .delete(schools::delete)
-                .layer(DefaultBodyLimit::max(3 << 20)),
+                .layer(large(3)),
         )
         .route("/api/timetables/example", get(api::example_school))
         .route(

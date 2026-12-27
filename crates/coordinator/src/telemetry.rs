@@ -20,6 +20,7 @@ use protocol::{
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
+use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -44,10 +45,12 @@ pub async fn store(
     }
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let oldest = now - OLDEST_DAYS * 86_400;
-    let keep: Vec<&HourTelemetry> = hours
+    // By hour: one statement cannot write the same row twice.
+    let keep: BTreeMap<i64, &HourTelemetry> = hours
         .iter()
         .take(MAX_TELEMETRY_HOURS)
         .filter(|h| h.is_consistent() && h.hour <= now && h.hour >= oldest)
+        .map(|h| (h.hour, h))
         .collect();
     if keep.len() < hours.len() {
         tracing::warn!(%device_id, dropped = hours.len() - keep.len(), "telemetry hours dropped");
@@ -55,9 +58,9 @@ pub async fn store(
     if keep.is_empty() {
         return Ok(through);
     }
-    let col = |f: fn(&HourTelemetry) -> u16| keep.iter().map(|h| f(h) as i16).collect::<Vec<_>>();
+    let col = |f: fn(&HourTelemetry) -> u16| keep.values().map(|h| f(h) as i16).collect::<Vec<_>>();
     let hour_times: Vec<OffsetDateTime> = keep
-        .iter()
+        .values()
         .map(|h| OffsetDateTime::from_unix_timestamp(h.hour).expect("checked range"))
         .collect();
     sqlx::query(

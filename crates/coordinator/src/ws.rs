@@ -14,7 +14,7 @@ use axum::{
         Path, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::{HeaderMap, Method},
+    http::{HeaderMap, Method, header},
     response::{IntoResponse, Response},
 };
 use jiff::Timestamp;
@@ -22,7 +22,7 @@ use protocol::{
     CoordinatorMessage, DashboardEvent, DeviceControl, PROTOCOL_VERSION, WorkerMessage,
     WorkerSummary, api::Role,
 };
-use std::{collections::HashMap, time::Duration};
+use std::{borrow::Cow, collections::HashMap, time::Duration};
 use tokio::sync::{broadcast::error::RecvError, mpsc};
 use uuid::Uuid;
 
@@ -87,6 +87,13 @@ pub async fn network_live(
     headers: HeaderMap,
     Path(network_id): Path<Uuid>,
 ) -> Result<Response, AppError> {
+    // A browser opens a socket to any site and sends the cookie its rules allow; only a page
+    // of ours may listen with it (spec 0056). A program sends no Origin.
+    if headers.contains_key(header::ORIGIN)
+        && !auth::own_origin(&state.config.public_hosts, &headers)
+    {
+        return Err(AppError::Forbidden);
+    }
     auth::network_access(&state, &method, &headers, network_id, Role::Viewer).await?;
     Ok(ws.on_upgrade(move |socket| dashboard_session(socket, state, network_id)))
 }
@@ -156,7 +163,7 @@ async fn recv(socket: &mut WebSocket, timeout: Duration) -> Incoming {
             Ok(Some(Ok(msg))) => msg,
         };
         return match msg {
-            Message::Text(text) => match serde_json::from_str(&text) {
+            Message::Text(text) => match serde_json::from_str(&without_zeros(&text)) {
                 Ok(m) => Incoming::Message(m),
                 Err(e) => Incoming::Invalid(format!("malformed message: {e}")),
             },
@@ -165,6 +172,32 @@ async fn recv(socket: &mut WebSocket, timeout: Duration) -> Incoming {
             Message::Close(_) => Incoming::Closed,
         };
     }
+}
+
+/// JSON with every zero character in its texts replaced by U+FFFD. PostgreSQL keeps no
+/// zeros, and an honest result may have one: a pupil's program that printed it.
+fn without_zeros(json: &str) -> Cow<'_, str> {
+    const ZERO: &str = "\\u0000";
+    if !json.contains(ZERO) {
+        return json.into();
+    }
+    let mut out = String::with_capacity(json.len());
+    let mut rest = json;
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix(ZERO) {
+            out.push_str("\\ufffd");
+            rest = after;
+        } else {
+            // The backslash and what it escapes: `\\u0000` is no zero.
+            let escaped = rest.chars().nth(1).map_or(0, char::len_utf8);
+            out.push_str(&rest[..1 + escaped]);
+            rest = &rest[1 + escaped..];
+        }
+    }
+    out.push_str(rest);
+    out.into()
 }
 
 async fn send<T: serde::Serialize>(socket: &mut WebSocket, msg: &T) -> bool {
@@ -177,6 +210,17 @@ async fn reject(socket: &mut WebSocket, message: impl Into<String>) {
     tracing::debug!(%message, "rejecting worker");
     send(socket, &CoordinatorMessage::Error { message }).await;
     let _ = socket.send(Message::Close(None)).await;
+}
+
+/// The most characters kept of anything a device says about itself, and the most
+/// capabilities: everyone who watches the network is sent them.
+const MAX_SAID: usize = 200;
+const MAX_CAPABILITIES: usize = 64;
+
+fn cut(text: &mut String) {
+    if let Some((end, _)) = text.char_indices().nth(MAX_SAID) {
+        text.truncate(end);
+    }
 }
 
 /// Sent when a hello without a key names an id that only a key may use.
@@ -263,8 +307,8 @@ async fn prove_key(
 async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<String>) {
     let cfg = &state.config;
     let (
-        client_version,
-        device,
+        mut client_version,
+        mut device,
         client_id,
         join_code,
         community,
@@ -311,6 +355,15 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         Incoming::Invalid(e) => return reject(&mut socket, e).await,
         Incoming::Closed => return,
     };
+
+    cut(&mut client_version);
+    cut(&mut device.vendor);
+    cut(&mut device.architecture);
+    // One cut short would name something else.
+    device
+        .capabilities
+        .retain(|c| c.chars().count() <= MAX_SAID);
+    device.capabilities.truncate(MAX_CAPABILITIES);
 
     // Who the device is (spec 0023, L4): proven by its key, or, without one, the id it
     // brings, unless that id is for keys only.
@@ -1017,4 +1070,42 @@ async fn send_snapshot(socket: &mut WebSocket, state: &AppState, network_id: Uui
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_zeros;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_zero_becomes_a_mark_and_the_rest_stays() {
+        let read = |text: &str| serde_json::from_str::<Value>(&without_zeros(text)).unwrap();
+        for v in [
+            json!("a\0b\0"),
+            json!({ "\0": ["\0\0", "да\0"] }),
+            json!("\\u0000 is written out"),
+            json!("\\\0 is a backslash and a zero"),
+            json!("C:\\u0000\\\"\n"),
+        ] {
+            let expected = v.to_string();
+            let expected: Value = serde_json::from_str(&expected).unwrap();
+            assert_eq!(read(&v.to_string()), marked(expected), "{v}");
+        }
+        // Broken JSON stays broken, whatever it ends with.
+        for bad in ["\"\\u0000\\", "\\", "\\u0000\\д"] {
+            assert!(serde_json::from_str::<Value>(&without_zeros(bad)).is_err());
+        }
+    }
+
+    fn marked(v: Value) -> Value {
+        match v {
+            Value::String(s) => Value::String(s.replace('\0', "\u{fffd}")),
+            Value::Array(a) => a.into_iter().map(marked).collect(),
+            Value::Object(o) => o
+                .into_iter()
+                .map(|(k, v)| (k.replace('\0', "\u{fffd}"), marked(v)))
+                .collect(),
+            other => other,
+        }
+    }
 }
