@@ -692,6 +692,19 @@ async fn set_standing(db: &PgPool, worker_id: Uuid, correct: i32, incorrect: i32
     .unwrap();
 }
 
+/// Two new honest clients compute the one unit of `job`, the next in the queue.
+async fn two_agree(db: &PgPool, job: Uuid, cfg: &Config) {
+    for _ in 0..2 {
+        let w = worker(db).await;
+        let c = db::claim_unit(db, w, PUBLIC_NETWORK, false, cfg)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.job_id, job);
+        complete(db, w, &c, &honest(&c), cfg).await;
+    }
+}
+
 async fn complete(db: &PgPool, w: Uuid, c: &db::Claim, out: &Value, cfg: &Config) -> Completion {
     db::complete_lease(db, w, c.lease_id, out, 1, cfg)
         .await
@@ -1021,20 +1034,91 @@ async fn honeypots_come_only_from_jobs_computed_with_todays_kernel(db: PgPool) {
     }
 }
 
+/// A job may accept one result per unit, and a trusted client works alone: nobody checked
+/// those answers. Taken for known, a cheater's would get every honest newcomer banned.
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
-async fn honeypots_are_drawn_from_the_whole_job(db: PgPool) {
-    // A finished job of 64 units, decided by one result each.
+async fn an_answer_only_one_client_gave_is_never_a_known_answer(db: PgPool) {
+    let cfg = verifying();
     let once = Config {
         redundancy: 1,
-        ..verifying()
+        ..cfg.clone()
     };
-    pi_job_with(&db, &once, 64, 1000, 8).await;
-    let w = worker(&db).await;
-    while let Some(c) = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &once)
+    let traps = Config {
+        new_client_honeypot_rate: 1.0,
+        ..cfg.clone()
+    };
+    // One made up by a cheater in a job of single results, one by a trusted client alone.
+    let cheater = worker(&db).await;
+    let veteran = worker(&db).await;
+    set_standing(&db, veteran, 40, 0).await;
+    for (w, rules, seed) in [(cheater, &once, 21), (veteran, &cfg, 22)] {
+        let job = pi_job_with(&db, rules, 8, 1000, seed).await;
+        while let Some(c) = db::claim_unit(&db, w, PUBLIC_NETWORK, false, rules)
+            .await
+            .unwrap()
+        {
+            complete(&db, w, &c, &wrong(&c), rules).await;
+        }
+        let done = db::get_job(&db, job).await.unwrap().unwrap();
+        assert_eq!(done.units_done, 8);
+    }
+    for _ in 0..20 {
+        let claim = db::claim_unit(&db, worker(&db).await, PUBLIC_NETWORK, false, &traps)
+            .await
+            .unwrap();
+        assert!(claim.is_none(), "an answer nobody checked was handed out");
+    }
+
+    // Among units a trusted client did alone, the one two clients agreed on is found.
+    let job = pi_job_with(&db, &cfg, 16, 1000, 23).await;
+    let spot = Config {
+        spot_check_rate: 1.0,
+        ..cfg.clone()
+    };
+    let checked = db::claim_unit(&db, veteran, PUBLIC_NETWORK, false, &spot)
+        .await
+        .unwrap()
+        .unwrap();
+    complete(&db, veteran, &checked, &honest(&checked), &spot).await;
+    let second = worker(&db).await;
+    let copy = db::claim_unit(&db, second, PUBLIC_NETWORK, false, &cfg)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(copy.unit_id, checked.unit_id);
+    complete(&db, second, &copy, &honest(&copy), &cfg).await;
+    while let Some(c) = db::claim_unit(&db, veteran, PUBLIC_NETWORK, false, &cfg)
         .await
         .unwrap()
     {
-        complete(&db, w, &c, &honest(&c), &once).await;
+        complete(&db, veteran, &c, &honest(&c), &cfg).await;
+    }
+    assert_eq!(db::get_job(&db, job).await.unwrap().unwrap().units_done, 16);
+    let mut found = 0;
+    for _ in 0..60 {
+        if let Some(c) = db::claim_unit(&db, worker(&db).await, PUBLIC_NETWORK, false, &traps)
+            .await
+            .unwrap()
+        {
+            assert_eq!(c.unit_id, checked.unit_id);
+            found += 1;
+        }
+    }
+    assert!(found > 0, "the verified unit was never used");
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn honeypots_are_drawn_from_the_whole_job(db: PgPool) {
+    // A finished job of 64 units, each verified by two clients.
+    let cfg = verifying();
+    pi_job_with(&db, &cfg, 64, 1000, 8).await;
+    for w in [worker(&db).await, worker(&db).await] {
+        while let Some(c) = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg)
+            .await
+            .unwrap()
+        {
+            complete(&db, w, &c, &honest(&c), &cfg).await;
+        }
     }
 
     // With nothing else to do, every new client asking for work gets a known unit, and
@@ -1225,6 +1309,9 @@ async fn a_banned_client_is_blocked_and_what_it_decided_is_redone(db: PgPool) {
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn colluders_who_agree_on_a_wrong_answer_are_undone_when_caught(db: PgPool) {
     let cfg = verifying();
+    // A verified, finished job, for a known answer later.
+    let finished = pi_job_with(&db, &cfg, 1, 1000, 11).await;
+    two_agree(&db, finished, &cfg).await;
     let job_id = pi_job_with(&db, &cfg, 2, 1000, 4).await;
     let (m1, m2) = (worker(&db).await, worker(&db).await);
     // Two colluders agree on the same wrong answer for the first unit.
@@ -1269,18 +1356,6 @@ async fn colluders_who_agree_on_a_wrong_answer_are_undone_when_caught(db: PgPool
     // Honeypots expose one of them (its record is set up so that one more wrong answer
     // bans it).
     set_standing(&db, m1, 0, 2).await;
-    let finished = pi_job_with(&db, &cfg, 1, 1000, 11).await;
-    sqlx::query("UPDATE units SET status = 'done', output = $2 WHERE job_id = $1")
-        .bind(finished)
-        .bind(json!({ "inside": reference_inside(1, 1000, 11) }))
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE jobs SET status = 'done', units_done = units_total WHERE id = $1")
-        .bind(finished)
-        .execute(&db)
-        .await
-        .unwrap();
     let traps = Config {
         new_client_honeypot_rate: 1.0,
         ..cfg.clone()
@@ -1459,17 +1534,7 @@ async fn a_ban_reopens_a_finished_job_and_withdraws_its_poisoned_known_answers(d
 
     // A correct known answer from another job exposes one colluder.
     let finished = pi_job_with(&db, &cfg, 1, 1000, 22).await;
-    sqlx::query("UPDATE units SET status = 'done', output = $2 WHERE job_id = $1")
-        .bind(finished)
-        .bind(json!({ "inside": reference_inside(1, 1000, 22) }))
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE jobs SET status = 'done', units_done = units_total WHERE id = $1")
-        .bind(finished)
-        .execute(&db)
-        .await
-        .unwrap();
+    two_agree(&db, finished, &cfg).await;
     set_standing(&db, m1, 0, 2).await;
     // A known answer is drawn from a random finished job, a few times: drawing only the
     // job m1 already answered leaves it without one this time, and it asks again, as a
@@ -1556,6 +1621,17 @@ async fn an_owner_can_accept_results_that_wait_for_a_second_device(db: PgPool) {
             .iter()
             .all(|(w, c)| *w == a && matches!(c, Completion::Decided { agreed: true, .. }))
     );
+    // Its answers were taken as they are, not checked: none is a known answer.
+    let traps = Config {
+        new_client_honeypot_rate: 1.0,
+        ..cfg.clone()
+    };
+    for _ in 0..20 {
+        let claim = db::claim_unit(&db, worker(&db).await, PUBLIC_NETWORK, false, &traps)
+            .await
+            .unwrap();
+        assert!(claim.is_none(), "an answer nobody checked was handed out");
+    }
     // The last one finished the job, with the answer the device gave.
     let finished: Vec<_> = decided
         .iter()

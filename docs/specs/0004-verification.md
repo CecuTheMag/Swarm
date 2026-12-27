@@ -41,6 +41,12 @@ a finished job. Nothing distinguishes it from real work. The answer is compared 
 known output and counts for reputation only. Honeypots catch what redundancy cannot:
 colluding clients that return the same wrong answer.
 
+Verified means that two different clients in good standing gave the same answer. A unit
+from a job of single results, or one a trusted client did alone, is not a known answer:
+nobody checked it. (Added 27 December 2026: on a slow computer the panel's cheater got its
+inventions accepted in jobs of single results; taken for known, they had the honest
+browser banned, and after it every new one.)
+
 A known answer only holds for the kernel that produced it. Jobs record their kernel's
 hash, and honeypots come only from jobs whose hash matches a kernel workers run today;
 otherwise a kernel change would make every honest client fail old honeypots and get
@@ -95,7 +101,7 @@ random back-off; an aborted transaction was rolled back completely, so this is s
 ## Configuration
 
 `SWARM_REDUNDANCY` sets `redundancy` (production: 2). Development with a single device
-sets it to 1, which turns verification off.
+sets it to 1, which turns verification off; its jobs give no known answers either.
 
 ## Tests
 

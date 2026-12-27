@@ -912,6 +912,9 @@ async fn claim_honeypot(
 }
 
 const HONEYPOT_PICKS: usize = 4;
+/// Units looked through from the drawn one on, for one that was verified: among trusted
+/// clients a tenth are (`spot_check_rate`).
+const HONEYPOT_REACH: i32 = 32;
 
 /// A random verified unit of a random finished job that this client has not answered.
 /// Only jobs computed with today's kernels qualify: a known answer from another kernel
@@ -923,12 +926,12 @@ async fn pick_honeypot(
     network_id: Uuid,
 ) -> sqlx::Result<Option<(Uuid, Uuid, Json<Value>)>> {
     sqlx::query_as(
-        // The unit's number is drawn once, with the job: a random() in the join
-        // condition would be drawn again for every unit of the job, scanning them all and
-        // matching none or several.
-        "SELECT u.id, u.job_id, u.params
+        // A number is drawn once, with the job: a random() in the join condition would be
+        // drawn again for every unit of the job, scanning them all and matching none or
+        // several.
+        "SELECT u.id, j.id, u.params
          -- A thinned job (spec 0039) has only every kept_every-th unit left.
-         FROM (SELECT id, floor(random() * ceil(units_total::float8 / kept_every))::int
+         FROM (SELECT id, kept_every, floor(random() * ceil(units_total::float8 / kept_every))::int
                               * kept_every AS seq
                FROM jobs WHERE status = 'done' AND template_sha256 = ANY($3)
                  AND network_id = ANY($4)
@@ -936,21 +939,36 @@ async fn pick_honeypot(
                  -- choose a different token at a near-tie, and a wrong answer to a
                  -- known unit bans (spec 0017, phase 3; a model's code, spec 0025).
                  AND template NOT IN ('ai', 'asr', 'code', 'chat')
+                 -- A job of single results: nobody checked them.
+                 AND quorum > 1
                  -- A known unit that needs a capability only for a device that has it.
                  AND (needs IS NULL OR
                       (SELECT w.capabilities FROM workers w WHERE w.id = $2) @> ARRAY[needs])
                ORDER BY random() LIMIT 1) j
-         JOIN units u ON u.job_id = j.id AND u.seq = j.seq AND u.status = 'done'
-         WHERE NOT EXISTS (
-             SELECT 1 FROM leases l JOIN workers w ON w.id = l.worker_id
-             WHERE l.unit_id = u.id AND l.released_at IS NULL
-                 AND (w.client_id = $1 OR l.worker_id = $2)
-         )",
+         -- The first unit from that number on that two clients in good standing answered
+         -- alike. Most units of a trusted client were done by it alone (spec 0004): were
+         -- one made up, honest devices would be banned for the right answer.
+         CROSS JOIN LATERAL (
+             SELECT k.id, k.params FROM units k
+             WHERE k.job_id = j.id AND k.status = 'done'
+               AND k.seq >= j.seq AND k.seq < j.seq + $5 * j.kept_every
+               AND (SELECT count(DISTINCT w.client_id) FROM leases l
+                    JOIN workers w ON w.id = l.worker_id
+                    JOIN clients c ON c.id = w.client_id
+                    WHERE l.unit_id = k.id AND NOT l.honeypot
+                      AND l.verdict IN ('agreed', 'trusted') AND c.banned_at IS NULL) > 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM leases l JOIN workers w ON w.id = l.worker_id
+                   WHERE l.unit_id = k.id AND l.released_at IS NULL
+                     AND (w.client_id = $1 OR l.worker_id = $2))
+             ORDER BY k.seq LIMIT 1
+         ) u",
     )
     .bind(client_id)
     .bind(worker_id)
     .bind(templates::current_hashes())
     .bind([network_id, PUBLIC_NETWORK])
+    .bind(HONEYPOT_REACH)
     .fetch_optional(&mut **tx)
     .await
 }

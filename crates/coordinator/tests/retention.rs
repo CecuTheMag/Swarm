@@ -42,9 +42,20 @@ async fn worker(db: &PgPool, network_id: Uuid) -> Uuid {
 }
 
 async fn create(db: &PgPool, network: Uuid, template: &str, params: Value) -> Uuid {
+    create_checked(db, network, template, params, 1).await
+}
+
+/// A job whose units need `quorum` agreeing results.
+async fn create_checked(
+    db: &PgPool,
+    network: Uuid,
+    template: &str,
+    params: Value,
+    quorum: u32,
+) -> Uuid {
     let t = templates::get(template).unwrap();
     let units = t.template.split(&params).unwrap();
-    db::create_job(db, db::NewJob::new(network, t, &params, units, 1))
+    db::create_job(db, db::NewJob::new(network, t, &params, units, quorum))
         .await
         .unwrap()
         .id
@@ -214,7 +225,8 @@ async fn a_stopped_render_keeps_its_picture_as_far_as_it_got(db: PgPool) {
 
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn known_answers_still_come_and_a_ban_takes_the_poisoned_ones(db: PgPool) {
-    let id = create(&db, PUBLIC_NETWORK, "pi", pi(100)).await;
+    let id = create_checked(&db, PUBLIC_NETWORK, "pi", pi(100), 2).await;
+    compute(&db, PUBLIC_NETWORK, 100).await;
     compute(&db, PUBLIC_NETWORK, 100).await;
     age(&db, id, 8).await;
     keep(&db, PUBLIC_NETWORK, Some(7)).await;
@@ -244,7 +256,7 @@ async fn known_answers_still_come_and_a_ban_takes_the_poisoned_ones(db: PgPool) 
     }
     assert!(drawn.len() > 8, "{drawn:?}");
 
-    // Whoever computed it all is banned. The job cannot be put together again, so its
+    // One of the two who computed it all is banned. The job cannot be put together again, so its
     // result stays, and none of the client's answers is taken for a known one.
     let result = job(&db, id).await.result;
     let cheat: Uuid = sqlx::query_scalar(
@@ -254,13 +266,15 @@ async fn known_answers_still_come_and_a_ban_takes_the_poisoned_ones(db: PgPool) 
     .fetch_one(&db)
     .await
     .unwrap();
-    let good = create(
+    let good = create_checked(
         &db,
         PUBLIC_NETWORK,
         "pi",
         json!({"units": 1, "samples_per_unit": 1000, "seed": 9}),
+        2,
     )
     .await;
+    compute(&db, PUBLIC_NETWORK, 1).await;
     compute(&db, PUBLIC_NETWORK, 1).await;
     sqlx::query(
         "UPDATE clients SET correct = 0, incorrect = 2
