@@ -35,6 +35,34 @@ pub fn lease_limit(floor: u32, parallel: Option<u32>) -> u32 {
         .max(floor)
 }
 
+/// What a network's join code is made of: no letters or digits that look alike.
+pub const JOIN_CODE_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+pub const JOIN_CODE_LENGTH: usize = 10;
+
+/// The join code in an installer's file name (spec 0051): `Royak-7kq2m9xwpa.msi`, also as
+/// browsers rename a second download, `Royak-7kq2m9xwpa (1).msi`.
+pub fn code_in_file_name(path: &str) -> Option<&str> {
+    let name = path.rsplit(['\\', '/']).next()?;
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .skip(1)
+        .find(|part| is_join_code(part))
+}
+
+fn is_join_code(text: &str) -> bool {
+    text.len() == JOIN_CODE_LENGTH && text.bytes().all(|b| JOIN_CODE_ALPHABET.contains(&b))
+}
+
+/// The code an installer joins with: the one given to it, else the one in its name. One
+/// given wrongly is not passed over for the name's.
+pub fn installer_code<'a>(path: &'a str, given: &'a str) -> Option<&'a str> {
+    let given = given.trim();
+    if given.is_empty() {
+        code_in_file_name(path)
+    } else {
+        is_join_code(given).then_some(given)
+    }
+}
+
 /// What a device signs to prove it holds its key (spec 0023, L4): this context, the host
 /// it connected to ([`normal_host`]) and the coordinator's nonce, one per line.
 pub fn device_proof_message(host: &str, nonce: &str) -> Vec<u8> {
@@ -712,6 +740,34 @@ pub struct ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installers_name_holds_the_code() {
+        let code = Some("7kq2m9xwpa");
+        assert_eq!(code_in_file_name("Royak-7kq2m9xwpa.msi"), code);
+        assert_eq!(
+            code_in_file_name(r"C:\Users\Иван Петров\Downloads\Royak-7kq2m9xwpa (1).msi"),
+            code
+        );
+        assert_eq!(
+            code_in_file_name(r"\\server\share\Royak-7kq2m9xwpa.msi"),
+            code
+        );
+        // A folder's name is not the file's; other words are not codes.
+        assert_eq!(code_in_file_name(r"C:\Royak-7kq2m9xwpa\setup.msi"), None);
+        assert_eq!(
+            code_in_file_name("Royak-installers.msi"),
+            None,
+            "i and l are in no code"
+        );
+        assert_eq!(code_in_file_name("Royak-0.1.2-windows.msi"), None);
+        assert_eq!(code_in_file_name("7kq2m9xwpa.msi"), None);
+
+        assert_eq!(installer_code("setup.msi", " 7kq2m9xwpa "), code);
+        assert_eq!(installer_code("Royak-7kq2m9xwpa.msi", ""), code);
+        assert_eq!(installer_code("Royak-7kq2m9xwpa.msi", "wrong"), None);
+        assert_eq!(installer_code("setup.msi", ""), None);
+    }
 
     #[test]
     fn device_ids_and_proofs() {

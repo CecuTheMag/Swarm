@@ -20,4 +20,4 @@ undocumented_unsafe_blocks = "deny"
 block2 = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }

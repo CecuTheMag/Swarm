@@ -131,6 +131,25 @@ fn user_in(session: u32) -> Option<bool> {
     Some(named)
 }
 
+/// Windows: shows a message and waits until it is closed.
+#[cfg(windows)]
+pub fn message(title: &str, text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (title, text) = (wide(title), wide(text));
+    // SAFETY: both strings end with a zero and outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+        );
+    }
+}
+
 /// Windows: the number of the session this program runs in.
 #[cfg(windows)]
 pub fn this_session() -> Option<u32> {

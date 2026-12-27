@@ -2740,6 +2740,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-setup"
+version = "0.1.1"
+dependencies = [
+ "os-probe",
+ "protocol",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

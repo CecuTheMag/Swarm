@@ -49,6 +49,21 @@ enum Command {
         /// What `install --machine` installed; needs an administrator.
         #[arg(long)]
         machine: bool,
+        /// Keep the device's key and settings: a newer version comes next.
+        #[arg(long, requires = "machine", hide = true)]
+        keep_state: bool,
+    },
+    /// What the whole-computer Windows installer runs (spec 0051): `install --machine` with
+    /// the code it was given or the one in its file's name.
+    #[command(hide = true)]
+    FromInstaller {
+        #[arg(long)]
+        database: String,
+        #[arg(long, default_value = "", allow_hyphen_values = true)]
+        join: String,
+        /// More options of `install`, separated by spaces.
+        #[arg(long, default_value = "", allow_hyphen_values = true)]
+        options: String,
     },
     /// Show what this machine would compute with: cores, GPU, idle time, battery.
     Info,
@@ -278,30 +293,12 @@ async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Info => info(),
         Command::Run(args) => run(args).await,
-        Command::Install(args) => {
-            check_url(&args.url)?;
-            let state = args.state()?;
-            if args.machine {
-                // Without the tray nobody says that the computer is in use.
-                if args.status_port == 0 || args.no_tray {
-                    bail!("--machine needs the status page and the tray icon");
-                }
-                service::install_machine(&state, &args.argv()?, args.status_port)?;
-            } else {
-                let tray = (args.status_port != 0 && !args.no_tray).then_some(args.status_port);
-                service::install(&state, &args.argv()?, tray)?;
-            }
-            // Installing again with --power changes it (docs/agent.md); stopped by
-            // install, the service has not read the old value yet.
-            match std::fs::remove_file(status::power_file(&state)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)?,
-                _ => {}
-            }
-            if args.status_port != 0 {
-                println!("Status: http://127.0.0.1:{}/", args.status_port);
-            }
-            Ok(())
-        }
+        Command::Install(args) => install(args),
+        Command::FromInstaller {
+            database,
+            join,
+            options,
+        } => install(from_installer(&database, &join, &options)?),
         Command::Update { url, ca } => {
             check_url(&url)?;
             let Some(key) = update::key() else {
@@ -327,7 +324,11 @@ async fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Command::Uninstall { machine } => {
+        Command::Uninstall {
+            machine: true,
+            keep_state: true,
+        } => service::stop_machine(),
+        Command::Uninstall { machine, .. } => {
             let state = if machine {
                 machine_state_dir()?
             } else {
@@ -337,6 +338,45 @@ async fn main() -> anyhow::Result<()> {
             println!("Removed the service and {}.", state.display());
             Ok(())
         }
+    }
+}
+
+/// `install`, for this user or the whole computer.
+fn install(args: RunArgs) -> anyhow::Result<()> {
+    check_url(&args.url)?;
+    let state = args.state()?;
+    if args.machine {
+        // Without the tray nobody says that the computer is in use.
+        if args.status_port == 0 || args.no_tray {
+            bail!("--machine needs the status page and the tray icon");
+        }
+        service::install_machine(&state, &args.argv()?, args.status_port)?;
+    } else {
+        let tray = (args.status_port != 0 && !args.no_tray).then_some(args.status_port);
+        service::install(&state, &args.argv()?, tray)?;
+    }
+    // Installing again with --power changes it (docs/agent.md); stopped by
+    // install, the service has not read the old value yet.
+    match std::fs::remove_file(status::power_file(&state)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)?,
+        _ => {}
+    }
+    if args.status_port != 0 {
+        println!("Status: http://127.0.0.1:{}/", args.status_port);
+    }
+    Ok(())
+}
+
+/// The options `install --machine` takes from the Windows installer.
+fn from_installer(database: &str, join: &str, options: &str) -> anyhow::Result<RunArgs> {
+    let code = protocol::installer_code(database, join)
+        .context("no network code: neither given (JOIN=…) nor in the installer's name")?;
+    let args = ["swarm-agent", "install", "--machine", "--join", code]
+        .into_iter()
+        .chain(options.split_whitespace());
+    match Cli::try_parse_from(args)?.command {
+        Command::Install(args) => Ok(args),
+        _ => bail!("not options of install: {options}"),
     }
 }
 
@@ -1086,6 +1126,19 @@ async fn stop_signal() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_installer_joins_with_the_code_in_its_name() {
+        let a = super::from_installer(r"C:\Downloads\Royak-7kq2m9xwpa.msi", "", "").unwrap();
+        assert!(a.machine);
+        assert_eq!(a.join.as_deref(), Some("7kq2m9xwpa"));
+        let a = super::from_installer("setup.msi", "7kq2m9xwpa", "--telemetry --idle-minutes 10")
+            .unwrap();
+        assert!(a.telemetry);
+        assert_eq!(a.idle_minutes, 10);
+        assert!(super::from_installer("setup.msi", "", "").is_err());
+        assert!(super::from_installer("Royak-7kq2m9xwpa.msi", "", "--nonsense").is_err());
+    }
+
     #[test]
     fn a_software_renderer_is_no_gpu() {
         assert!(super::gpu_allowed(false, None));
