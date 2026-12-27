@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FilePick from '#lib/ui/FilePick.svelte';
 	// A network's own programs (spec 0012): upload a module, see where it stands in
 	// review, ask for review for the public network.
 	import { page } from '$app/state';
@@ -142,8 +143,7 @@
 			</label>
 			<label>
 				Модул (.wasm)
-				<input
-					type="file"
+				<FilePick
 					accept=".wasm,application/wasm"
 					required
 					data-testid="program-file"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FilePick from '#lib/ui/FilePick.svelte';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -680,8 +681,7 @@
 				{:else}
 					<label>
 						Файл с училището (JSON)
-						<input
-							type="file"
+						<FilePick
 							accept=".json,application/json"
 							required
 							data-testid="tt-file"
@@ -793,8 +793,7 @@
 				{:else}
 					<label>
 						Файл с последователностите за търсене (FASTA)
-						<input
-							type="file"
+						<FilePick
 							accept=".fasta,.fa,.faa,.fna,.txt"
 							onchange={(e) => (swQueryFile = e.currentTarget.files?.[0] ?? null)}
 						/>
@@ -802,8 +801,7 @@
 				{/if}
 				<label>
 					База, в която се търси (FASTA, до 16 MB)
-					<input
-						type="file"
+					<FilePick
 						accept=".fasta,.fa,.faa,.fna,.txt"
 						required
 						data-testid="sw-database"
@@ -864,8 +862,7 @@
 				{:else}
 					<label>
 						Файл със задачите (JSON Lines или JSON, до 500 задачи)
-						<input
-							type="file"
+						<FilePick
 							accept=".jsonl,.json,.txt"
 							onchange={(e) => (pyFile = e.currentTarget.files?.[0] ?? null)}
 						/>
@@ -934,8 +931,7 @@
 				{:else}
 					<label>
 						Файл със задачите (JSON Lines или JSON, до 500 задачи)
-						<input
-							type="file"
+						<FilePick
 							accept=".jsonl,.json,.txt"
 							onchange={(e) => (codeFile = e.currentTarget.files?.[0] ?? null)}
 						/>
@@ -1018,8 +1014,7 @@
 				{:else}
 					<label>
 						Файл с въпроси (по един на ред или JSON Lines с поле "prompt")
-						<input
-							type="file"
+						<FilePick
 							accept=".txt,.jsonl,.csv,text/plain"
 							required
 							data-testid="ai-file"
@@ -1125,8 +1120,7 @@
 				</div>
 				<label>
 					Запис (звук или видео, до 3 часа)
-					<input
-						type="file"
+					<FilePick
 						accept="audio/*,video/mp4,video/webm"
 						required
 						data-testid="asr-file"
@@ -1217,8 +1211,7 @@
 						</p>
 						<label>
 							Файл с входове
-							<input
-								type="file"
+							<FilePick
 								required
 								data-testid="job-inputs"
 								onchange={(e) => (inputsFile = e.currentTarget.files?.[0] ?? null)}

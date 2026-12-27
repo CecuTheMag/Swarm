@@ -89,3 +89,22 @@ test('the guide adds a lab with the app, and keeps the command line folded away'
 	await app.locator('summary').click();
 	await expect(command).toBeVisible();
 });
+
+// Spec 0050. Chromium and Firefox come here without H.264, which people's browsers have.
+test('the guide shows how, in the language of the page', async ({ page, browserName }) => {
+	await page.goto('/guide');
+	const videos = page.getByTestId('how-to');
+	await expect(videos).toHaveCount(3);
+	for (const video of await videos.all()) {
+		const src = (await video.getAttribute('src'))!;
+		expect(src).toContain('.bg.mp4');
+		const part = await page.request.get(src, { headers: { range: 'bytes=0-99' } });
+		expect(part.status()).toBe(206);
+		expect(part.headers()['content-type']).toBe('video/mp4');
+		expect((await page.request.get((await video.getAttribute('poster'))!)).ok()).toBe(true);
+	}
+	if (browserName !== 'webkit' || process.platform !== 'darwin') return;
+	const time = () => videos.first().evaluate((v: HTMLVideoElement) => v.currentTime);
+	await videos.first().evaluate((v: HTMLVideoElement) => v.play());
+	await expect.poll(time).toBeGreaterThan(1);
+});

@@ -11,21 +11,27 @@ const cookie = (page: Page) => ({
 const inBulgarian = (page: Page) =>
 	page.evaluate(async () => {
 		const found: string[] = [];
-		// The example school's name is part of its data. What people called their networks stays as it is; the public one's name is ours.
-		const mine = await fetch('/api/networks').then((r) => (r.ok ? r.json() : []));
-		const names = new Set(
-			(mine as { name: string; public: boolean }[]).filter((n) => !n.public).map((n) => n.name)
+		// What people called themselves and their networks stays as it is, and so does the
+		// example school's name, which is part of its data. The public network's name is ours.
+		type Named = { name: string; public?: boolean };
+		const read = (path: string): Promise<Named[]> =>
+			fetch(path).then((r) => (r.ok ? r.json() : []));
+		const named = await Promise.all(
+			['/api/networks', '/api/admin/accounts', '/api/admin/access-requests'].map(read)
 		);
+		const names = named
+			.flat()
+			.filter((n) => !n.public && n.name)
+			.map((n) => n.name);
 		const say = (what: string, text: string | null, at: Element | null) => {
 			// Marked as Bulgarian: the switch back, and names that are nobody's to translate.
+			const ours = names.reduce((t, name) => t.replaceAll(name, ''), text ?? '');
 			if (
-				text &&
-				/[а-я]/i.test(text) &&
-				!names.has(text.trim()) &&
-				!/^Примерна гимназия/.test(text.trim()) &&
+				/[а-я]/i.test(ours) &&
+				!/^Примерна гимназия/.test(ours.trim()) &&
 				!at?.closest('[lang="bg"]')
 			) {
-				found.push(`${what}: ${text.trim().slice(0, 80)}`);
+				found.push(`${what}: ${ours.trim().slice(0, 80)}`);
 			}
 		};
 		say('title', document.title, null);

@@ -149,15 +149,19 @@
 <style>
 	.week {
 		table-layout: fixed;
-		min-width: 640px;
+		min-width: 820px;
 	}
-	.week th[scope='row'] {
-		width: 3rem;
+	/* A fixed table takes its widths from the first row. */
+	.week th:first-child {
+		width: 4.4rem;
 		text-align: center;
 	}
 	.week td {
 		vertical-align: top;
 		padding: 6px;
+		/* A long subject breaks inside its cell. */
+		overflow-wrap: anywhere;
+		hyphens: auto;
 		height: 4.2rem;
 	}
 	.editing td {

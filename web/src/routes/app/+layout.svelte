@@ -98,9 +98,9 @@
 					<button class="ghost sm" onclick={logout} data-testid="logout">Изход</button>
 				</div>
 			</aside>
-			<div class="content">
+			<main class="content">
 				{@render children()}
-			</div>
+			</main>
 		</div>
 	{/if}
 {:else}
@@ -268,6 +268,11 @@
 	}
 	.content {
 		min-width: 0;
+		max-width: none;
+		margin: 0;
+		padding: 0;
+		/* The footer does not come up while a page's data is on its way. */
+		min-height: 80vh;
 	}
 	.loading {
 		display: grid;

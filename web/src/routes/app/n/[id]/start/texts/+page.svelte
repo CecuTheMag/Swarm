@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FilePick from '#lib/ui/FilePick.svelte';
 	// Many texts through a language model (spec 0043): what to do with them, the texts, one
 	// button.
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
@@ -99,8 +100,7 @@
 		</button>
 		<label class="files">
 			<span>или текстови файлове (.txt)</span>
-			<input
-				type="file"
+			<FilePick
 				multiple
 				accept=".txt,.md,text/plain"
 				onchange={(e) => void pick(e.currentTarget.files)}
@@ -122,7 +122,10 @@
 		parts={prompts.length}
 		which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
 	/>
-	<p class="muted small">Моделът греши и понякога си измисля: проверявайте имена, дати и числа.</p>
+	<p class="muted small">
+		Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си
+		измисля: прегледайте всеки отговор, преди да го използвате.
+	</p>
 </StartFrame>
 
 <style>

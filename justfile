@@ -267,6 +267,14 @@ e2e-halves:
       { pnpm exec playwright test --project webgpu --project firefox || status=1; } && \
       { wait $other || status=1; } && cat test-results-1.log && rm test-results-1.log && exit $status
 
+# The guide's videos (spec 0050): records the finished site with real devices and models, and
+# writes web/static/videos. `just videos -g timetable` for one. Needs `just models` first.
+[macos]
+videos *args:
+    docker exec swarm-postgres-1 createdb -U swarm swarm_e2e_4 2>/dev/null || true
+    cd web && pnpm build && E2E_SLOT=4 E2E_BUILT=1 caffeinate -i \
+      pnpm exec playwright test -c playwright.videos.config.ts {{args}}
+
 # The browser tests in WebKit (Safari's engine). macOS runs WebKit natively; on Linux it
 # needs Ubuntu's libraries, so the tests connect to Playwright's container.
 [macos]

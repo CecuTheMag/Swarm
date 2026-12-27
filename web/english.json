@@ -1680,7 +1680,8 @@
 		"Плакат за вратата на кабинета": "Poster for the classroom door",
 		"Една страница A4. За файл PDF натиснете „Отпечатай“ и изберете „Запази като PDF“ вместо принтер.": "One A4 page. For a PDF file, press “Print” and choose “Save as PDF” instead of a printer.",
 		"Ако смените връзката в „Правила“, отпечатайте нов: старият спира да важи.": "If you change the link under “Rules”, print a new one: the old one stops working.",
-		"Отпечатай": "Print"
+		"Отпечатай": "Print",
+		"QR код на връзката за включване": "QR code of the join link"
 	},
 	"routes/app/n/[id]/programs/+page.svelte": {
 		"само в мрежата": "only in this network",
@@ -1899,7 +1900,7 @@
 		"{0} текста": "{0} texts",
 		", разделени на {0} части, защото моделът чете по малко наведнъж": ", split into {0} parts, because the model reads a little at a time",
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
-		"Моделът греши и понякога си измисля: проверявайте имена, дати и числа.": "The model makes mistakes and sometimes invents things: check names, dates and numbers."
+		"Моделът, който работи в браузъра, е малък. На български греши често, пропуска и понякога си измисля: прегледайте всеки отговор, преди да го използвате.": "The model that runs in the browser is small. In Bulgarian it is often wrong, leaves things out and sometimes makes things up: read every answer before you use it."
 	},
 	"routes/app/n/[id]/start/timetable/+page.svelte": {
 		"Направи разписание": "Make a timetable",
@@ -2006,9 +2007,6 @@
 		"„Конзола“": "“Console”",
 		"и създайте мрежа, например „Кабинет 12“.": "and create a network, for example “Room 12”.",
 		"Раздели на мрежата": "Sections of the network",
-		"Обзор": "Overview",
-		"QR кодът и връзката за включване, устройствата на линия и бутон „На живо“ за проектора.": "The QR code and the join link, the devices online, and a “Live” button for the projector.",
-		"Устройства": "Devices",
 		"Всички устройства с вида им (видеокарта или процесор) и изчислените части. Можете да ги преименувате, да ги поставите на пауза или да ги премахнете. Ако мрежата изисква одобрение, новите устройства чакат в „Чакат одобрение“.": "All devices with their kind (graphics card or processor) and the parts they have computed. You can rename, pause or remove them. If the network requires approval, new devices wait under “Waiting for approval”.",
 		"Правила": "Rules",
 		"Кой може да се включи (всеки с връзката или само одобрени), най-високата мощност, работното време (например само след 15:00 и през почивните дни), „Помощ за общата мрежа“ в свободното време и нова връзка за включване (старата спира да работи). Тук се изтрива и мрежата.": "Who can join (anyone with the link, or only approved devices), the highest power, the working hours (for example only after 15:00 and at weekends), “Help for the public network” in spare time, and a new join link (the old one stops working). The network is also deleted here.",
@@ -2088,7 +2086,13 @@
 		"Какво ако някой върне грешен резултат нарочно?": "What if someone returns a wrong result on purpose?",
 		"Всяка част се смята от поне две устройства, а между тях има контролни части с известен отговор. Устройство, което лъже, се блокира, а частите, които е решило, се изчисляват отново.": "Every part is computed by at least two devices, and among them there are control parts with a known answer. A device that lies is blocked, and the parts it solved are computed again.",
 		"Защо моят компютър смята на процесора?": "Why does my computer compute on the processor?",
-		"Видеокартата му не се поддържа от WebGPU в този браузър. Устройството пак помага, само по-бавно.": "WebGPU in this browser does not support its graphics card. The device still helps, only more slowly."
+		"Видеокартата му не се поддържа от WebGPU в този браузър. Устройството пак помага, само по-бавно.": "WebGPU in this browser does not support its graphics card. The device still helps, only more slowly.",
+		"Как се добавя компютър или телефон": "How to add a computer or a phone",
+		"Как се прави разписание": "How to make a timetable",
+		"Как запис става текст": "How a recording becomes text",
+		"Начало": "Home",
+		"Компютри": "Computers",
+		"QR кодът и връзката за включване, устройствата на линия и бутон „Цял екран“ за проектора.": "The QR code and the join link, the devices online, and a “Full screen” button for the projector."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",
@@ -2228,5 +2232,14 @@
 	},
 	"routes/worker/+page.svelte": {
 		"Включи се · Рояк": "Join · Royak"
+	},
+	"lib/ui/FilePick.svelte": {
+		"Избери файлове": "Choose files",
+		"Избери файл": "Choose a file",
+		"Няма избран файл": "No file chosen",
+		"{0} файла": "{0} files"
+	},
+	"lib/ui/HowTo.svelte": {
+		"{0}. Видео под минута, без звук.": "{0}. Video, under a minute, no sound."
 	}
 }

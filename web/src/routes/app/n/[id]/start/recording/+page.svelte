@@ -10,6 +10,7 @@
 	import { clock, LANGUAGE_TEXT, uploadRecording } from '#lib/console/speech.ts';
 	import { cut, decodeFile, decodeUlaw, SAMPLE_RATE } from '#lib/speech.ts';
 	import { asrCatalogText, asrCheckUrl } from '#lib/templates.ts';
+	import FilePick from '#lib/ui/FilePick.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
 
@@ -137,8 +138,7 @@
 		<div class="source">
 			<label>
 				Запис (звук или видео)
-				<input
-					type="file"
+				<FilePick
 					accept="audio/*,video/mp4,video/webm"
 					disabled={recorder !== null || step !== null}
 					data-testid="recording"

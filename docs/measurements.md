@@ -1311,6 +1311,24 @@ own runner. Identical answers against Chrome on the M1 Max:
 The first unit, which loads the model, takes 8 s on the MacBook and 38 s on King over the
 SSH tunnel.
 
+## Can the browser's language model do the ready tasks? (spec 0043), 27 December 2026
+
+Apertus 1.5B Instruct (`q4`) in headless Chromium on the M1 Max, with the console's own
+instructions; every answer was compared with its text by reading. Few texts, so this shows what
+kind of mistakes it makes, not how often.
+
+| Task | Texts | Result |
+|---|---|---|
+| Summary, Bulgarian | 2 of about 700 characters | one invented (a "10th grade", "safer menu"), one copied most of the text |
+| The same, asked for two short sentences | 2 | one copied the text, one repeated one sentence to the end |
+| Summary, English, the same texts | 2 | the facts right, but longer than asked |
+| Translation from English to Bulgarian | 4 short ones | all understandable, all with mistakes: "gym" became „гимназията“, "the eighth grades" „осемте класове“, "cucumbers" „цукърни“ |
+| Correction of Bulgarian | 3 with common mistakes | none of the mistakes corrected |
+
+So in Bulgarian the model is good for trying the task, not for relying on it. The page says so,
+and the guide has no video of it. The larger model on computers with the app is measured on the
+same texts before the task is recommended.
+
 ## Images on three graphics cards (spec 0028)
 
 26 December 2026. FLUX.2 Klein 4B (Q4_0) with Qwen3 4B (Q4_K_M) as its text encoder,

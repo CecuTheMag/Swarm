@@ -8,7 +8,8 @@ const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const problems = async (page: Page) =>
 	(
 		await new AxeBuilder({ page })
-			.withTags(WCAG)
+			// Beside the rules of WCAG, a screen reader can jump to the content of every page.
+			.options({ runOnly: WCAG, rules: { 'landmark-one-main': { enabled: true } } })
 			// The rows of the API's reference are drawn by Swagger UI, for programmers: a button
 			// with a link inside. Everything in them can still be reached with the keyboard.
 			.exclude('.opblock-summary')

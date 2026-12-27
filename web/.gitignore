@@ -24,3 +24,6 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 # Playwright
 test-results*
+
+# The guide's videos while they are made (spec 0050)
+/videos/out

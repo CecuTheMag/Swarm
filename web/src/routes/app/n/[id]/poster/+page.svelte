@@ -38,8 +38,16 @@
 		<p class="title">Помогни с устройството си</p>
 		<p class="net">{view.name}</p>
 		<!-- The SVG is generated locally from this network's own link. -->
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		<div class="qr" data-testid="poster-qr" data-url={joinUrl}>{@html qr}</div>
+		<div
+			class="qr"
+			role="img"
+			aria-label="QR код на връзката за включване"
+			data-testid="poster-qr"
+			data-url={joinUrl}
+		>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+			{@html qr}
+		</div>
 		<ol>
 			<li>Сканирай кода с камерата на телефона.</li>
 			<li>Натисни „Включи се“.</li>
