@@ -44,21 +44,29 @@ x-locked: &locked
   tmpfs: ["/tmp:size=64m,mode=1777"]
   pids_limit: 512
 
+# Each has its own quarter of one /24, SWARM_NET: left to choose, Docker has about thirty
+# ranges in all, and a server with many other services has none left. A second stack on the
+# same machine needs another one.
 networks:
   # No route anywhere, and no address of the server on it either (`isolated`).
   data: &internal
     internal: true
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
-  inside: *internal
+    ipam: { config: [{ subnet: "${SWARM_NET:-10.77.71}.0/26" }] }
+  inside:
+    <<: *internal
+    ipam: { config: [{ subnet: "${SWARM_NET:-10.77.71}.64/26" }] }
   # Where the proxy's ports are published. Without masquerading, what it sends out of its
   # own accord goes out under an address nobody can answer.
   edge:
     driver_opts:
       com.docker.network.bridge.name: ${SWARM_EDGE:-swarm-edge}
       com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam: { config: [{ subnet: "${SWARM_NET:-10.77.71}.128/26" }] }
   # The one container that must reach the internet (--profile public).
   tailnet:
+    ipam: { config: [{ subnet: "${SWARM_NET:-10.77.71}.192/26" }] }
 
 services:
   # The private CA (kept) and a certificate per service (new at every start). Keys are

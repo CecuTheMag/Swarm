@@ -16,6 +16,8 @@ site or in the proxy would then be a way into the home.
    address. Only the proxy is also on `edge`, where its ports are published; from there it can answer
    whoever asks, but not start a conversation with the home network or the internet (no address
    translation outwards). The site cannot reach the database at all.
+   Their addresses are fixed, a quarter each of `10.77.71.0/24` (`SWARM_NET`): Docker's own choice
+   comes from about thirty ranges, and the home server's other services had used them all.
 2. **No privileges.** Every container drops all of Linux's special rights and gets back only the few
    its start needs; none can gain new ones; the coordinator, the site, the proxy, the database and the
    backups run on a read-only file system, with their data folders and a small `/tmp`.
