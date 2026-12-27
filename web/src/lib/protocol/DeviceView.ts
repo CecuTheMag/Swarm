@@ -6,4 +6,9 @@ export type DeviceView = { id: string, name: string | null, status: DeviceStatus
 /**
  * Connected right now.
  */
-online: boolean, first_seen_at: number, last_seen_at: number, };
+online: boolean, first_seen_at: number, last_seen_at: number, 
+/**
+ * The program it last connected with, e.g. `swarm-agent-0.1.2`; none if it has not
+ * connected since this is kept.
+ */
+client_version: string | null, };

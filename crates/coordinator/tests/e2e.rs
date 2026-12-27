@@ -580,6 +580,64 @@ async fn the_agent_update_directory_is_served_as_is(db: PgPool) {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The installer for a computer room (spec 0051): one file, under a name that holds a
+/// network's code, and nothing under any other name.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn the_lab_installer_is_one_file_under_each_networks_name(db: PgPool) {
+    let dir = std::env::temp_dir().join(format!("swarm-lab-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = Config {
+        agent_updates: Some(dir.clone()),
+        ..Config::default()
+    };
+    let addr = serve(db, config).await;
+    let get = async |path: &str| reqwest::get(format!("http://{addr}{path}")).await.unwrap();
+    let manifest = |path: &str| {
+        let lab = json!([{"name": "swarm-lab.msi", "path": path, "size": 9, "sha256": "ab"}]);
+        let m = json!({"version": "0.2.0", "platforms": {"windows-lab": lab}});
+        std::fs::write(dir.join("manifest.json"), m.to_string()).unwrap();
+    };
+
+    // No release with one yet.
+    assert_eq!(get("/api/lab-installer").await.status(), 404);
+    assert_eq!(
+        get("/api/lab-installer/Royak-7kq2m9xwpa.msi")
+            .await
+            .status(),
+        404
+    );
+
+    std::fs::write(dir.join("swarm-lab-0.2.0.msi"), b"installer").unwrap();
+    manifest("swarm-lab-0.2.0.msi");
+    let info: serde_json::Value = get("/api/lab-installer").await.json().await.unwrap();
+    assert_eq!(info, json!({"version": "0.2.0", "size": 9, "sha256": "ab"}));
+    for code in ["7kq2m9xwpa", "abcdefghjk"] {
+        let res = get(&format!("/api/lab-installer/Royak-{code}.msi")).await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["content-type"], "application/x-msi");
+        assert_eq!(
+            res.headers()["content-disposition"],
+            format!("attachment; filename=\"Royak-{code}.msi\"")
+        );
+        assert_eq!(res.bytes().await.unwrap().as_ref(), b"installer");
+    }
+    for other in [
+        "manifest.json",
+        "Royak.msi",
+        "Royak-7kq2m9xwpa.exe",
+        "Other-7kq2m9xwpa.msi",
+        "Royak-7kq2m9xwpa%20(1).msi",
+        "Royak-7kq2m9xwpa%22.msi",
+    ] {
+        let res = get(&format!("/api/lab-installer/{other}")).await;
+        assert_eq!(res.status(), 404, "{other}");
+    }
+    // A manifest cannot point outside its directory.
+    manifest("../secret.msi");
+    assert_eq!(get("/api/lab-installer").await.status(), 404);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Device keys (spec 0023, L4): a device proves its key on each connection, with a nonce
 /// of that connection and the host it came to; ids bound to a key, or derived from one,
 /// need it.

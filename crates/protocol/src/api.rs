@@ -415,6 +415,22 @@ pub struct DeviceView {
     pub first_seen_at: i64,
     #[ts(type = "number")]
     pub last_seen_at: i64,
+    /// The program it last connected with, e.g. `swarm-agent-0.1.2`; none if it has not
+    /// connected since this is kept.
+    pub client_version: Option<String>,
+}
+
+/// `GET /api/lab-installer` (spec 0051).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct LabInstaller {
+    pub version: String,
+    /// In bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Lower-case hex.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

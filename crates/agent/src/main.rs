@@ -738,6 +738,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     );
     opts.client_id = identity.earlier_id;
     opts.device_key = Some(identity.key.clone());
+    // Only a school's or team's own network learns the computer's name.
+    if args.machine && args.join.is_some() {
+        opts.device_name = std::env::var("COMPUTERNAME").ok();
+    }
     opts.join_code = args.join;
     opts.parallel = parallel;
     opts.in_flight = (parallel + parallel.div_ceil(2).max(2)).min(protocol::lease_limit(

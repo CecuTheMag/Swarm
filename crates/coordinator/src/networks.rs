@@ -142,7 +142,7 @@ pub fn control(rules: &NetworkRules, device: &DeviceRecord, now: Timestamp) -> D
 /// A join code: short enough to type, from letters and digits that cannot be confused.
 pub fn new_join_code() -> String {
     const ALPHABET: &[u8] = protocol::JOIN_CODE_ALPHABET;
-    let mut bytes = [0u8; 10];
+    let mut bytes = [0u8; protocol::JOIN_CODE_LENGTH];
     getrandom::fill(&mut bytes).expect("the OS has a random source");
     bytes
         .iter()
@@ -150,7 +150,7 @@ pub fn new_join_code() -> String {
         .collect()
 }
 
-fn clean_name(name: &str) -> Result<String, AppError> {
+pub(crate) fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME {
         return Err(AppError::BadRequest(format!(
@@ -423,6 +423,7 @@ struct DeviceRow {
     units_done: i32,
     first_seen_at: OffsetDateTime,
     last_seen_at: OffsetDateTime,
+    client_version: Option<String>,
 }
 
 /// `GET /api/networks/{id}/devices`: waiting ones first, then by last seen.
@@ -444,7 +445,7 @@ pub async fn devices(
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
     let rows: Vec<DeviceRow> = sqlx::query_as(
         "SELECT id, name, status, paused, backend, vendor, architecture, units_done,
-                first_seen_at, last_seen_at
+                first_seen_at, last_seen_at, client_version
          FROM devices WHERE network_id = $1 AND status <> 'removed'
          ORDER BY status = 'pending' DESC, last_seen_at DESC LIMIT 2000",
     )
@@ -471,6 +472,7 @@ pub async fn devices(
                 online: online.contains(&r.id),
                 first_seen_at: db::unix_ms(r.first_seen_at),
                 last_seen_at: db::unix_ms(r.last_seen_at),
+                client_version: r.client_version,
             })
             .collect(),
     ))

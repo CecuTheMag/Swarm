@@ -261,41 +261,52 @@ async fn prove_key(
 
 async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<String>) {
     let cfg = &state.config;
-    let (client_version, device, client_id, join_code, community, parallel, key, cancels) =
-        match recv(&mut socket, cfg.idle_timeout).await {
-            Incoming::Message(WorkerMessage::Hello {
-                protocol_version,
-                client_version,
-                device,
-                client_id,
-                join_code,
-                community,
-                parallel,
-                key,
-                cancels,
-            }) => {
-                if protocol_version != PROTOCOL_VERSION {
-                    return reject(
+    let (
+        client_version,
+        device,
+        client_id,
+        join_code,
+        community,
+        parallel,
+        key,
+        cancels,
+        device_name,
+    ) = match recv(&mut socket, cfg.idle_timeout).await {
+        Incoming::Message(WorkerMessage::Hello {
+            protocol_version,
+            client_version,
+            device,
+            client_id,
+            join_code,
+            community,
+            parallel,
+            key,
+            cancels,
+            device_name,
+        }) => {
+            if protocol_version != PROTOCOL_VERSION {
+                return reject(
                         &mut socket,
                         format!("protocol version {protocol_version} unsupported, expected {PROTOCOL_VERSION}"),
                     )
                     .await;
-                }
-                (
-                    client_version,
-                    device,
-                    client_id,
-                    join_code,
-                    community.unwrap_or(true),
-                    parallel,
-                    key,
-                    cancels,
-                )
             }
-            Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
-            Incoming::Invalid(e) => return reject(&mut socket, e).await,
-            Incoming::Closed => return,
-        };
+            (
+                client_version,
+                device,
+                client_id,
+                join_code,
+                community.unwrap_or(true),
+                parallel,
+                key,
+                cancels,
+                device_name,
+            )
+        }
+        Incoming::Message(_) => return reject(&mut socket, "expected hello").await,
+        Incoming::Invalid(e) => return reject(&mut socket, e).await,
+        Incoming::Closed => return,
+    };
 
     // Who the device is (spec 0023, L4): proven by its key, or, without one, the id it
     // brings, unless that id is for keys only.
@@ -362,6 +373,13 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
             return reject(&mut socket, "internal error").await;
         }
     };
+    // The computer's own name, until somebody gives it another. Never on the public network.
+    let name = device_name.filter(|_| rules.id != PUBLIC_NETWORK);
+    if let Some(name) = name.and_then(|n| networks::clean_name(&n).ok())
+        && let Err(e) = db::name_device(&state.db, device_record.id, &name).await
+    {
+        tracing::warn!(error = %e, "could not name a device");
+    }
     let summary = WorkerSummary {
         id: worker_id,
         device,

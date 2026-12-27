@@ -491,6 +491,59 @@ async fn a_networks_devices_work_only_for_it_unless_it_lends_them(db: PgPool) {
     ));
 }
 
+/// Spec 0051: a room's computers show under their own names and versions, until somebody
+/// calls one something else; the public network is told no names.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_rooms_computers_are_listed_by_their_names(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let network = owner.create_network("Кабинет 12").await;
+    let connect = async |client: Uuid, code: Option<&str>, version: &str| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        let mut hello = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,
+            "client_version":version,"client_id":client,"device_name":" LAB-07 ",
+            "device":{"backend":"native","vendor":"cpu","architecture":"x86_64"}});
+        if let Some(code) = code {
+            hello["join_code"] = json!(code);
+        }
+        ws.send(Message::text(hello.to_string())).await.unwrap();
+        assert!(matches!(
+            next(&mut ws).await,
+            CoordinatorMessage::Welcome { .. }
+        ));
+        ws
+    };
+    let path = format!("/api/networks/{}/devices", network.id);
+    let client = Uuid::new_v4();
+    let code = Some(network.join_code.as_str());
+
+    let ws = connect(client, code, "swarm-agent-0.1.1").await;
+    let seen: Vec<DeviceView> = owner.get(&path).await.json().await.unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].name.as_deref(), Some("LAB-07"));
+    assert_eq!(seen[0].client_version.as_deref(), Some("swarm-agent-0.1.1"));
+    drop(ws);
+
+    // Renamed by a person: the computer's own name does not come back.
+    let device = format!("{path}/{}", seen[0].id);
+    owner.patch(&device, json!({ "name": "До вратата" })).await;
+    let _ws = connect(client, code, "swarm-agent-0.1.2").await;
+    let seen: Vec<DeviceView> = owner.get(&path).await.json().await.unwrap();
+    assert_eq!(seen[0].name.as_deref(), Some("До вратата"));
+    assert_eq!(seen[0].client_version.as_deref(), Some("swarm-agent-0.1.2"));
+
+    let _ws = connect(Uuid::new_v4(), None, "swarm-agent-0.1.2").await;
+    let named: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM devices WHERE network_id = $1 AND name <> ''")
+            .bind(PUBLIC_NETWORK)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(named, 0);
+}
+
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn known_answers_never_come_from_another_clients_network(db: PgPool) {
     let addr = serve(

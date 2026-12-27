@@ -444,11 +444,13 @@ pub async fn insert_worker(
     let backend = serde_json::to_value(device.backend).expect("enum serializes");
     let backend = backend.as_str().unwrap_or_default();
     let record: DeviceRecord = sqlx::query_as(
-        "INSERT INTO devices (id, network_id, client_id, status, backend, vendor, architecture)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO devices (id, network_id, client_id, status, backend, vendor, architecture,
+                              client_version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, left($8, 64))
          ON CONFLICT (network_id, client_id) DO UPDATE
              SET backend = EXCLUDED.backend, vendor = EXCLUDED.vendor,
-                 architecture = EXCLUDED.architecture, last_seen_at = now()
+                 architecture = EXCLUDED.architecture, last_seen_at = now(),
+                 client_version = EXCLUDED.client_version
          RETURNING id, name, status, paused",
     )
     .bind(Uuid::now_v7())
@@ -458,6 +460,7 @@ pub async fn insert_worker(
     .bind(backend)
     .bind(&device.vendor)
     .bind(&device.architecture)
+    .bind(client_version)
     .fetch_one(&mut *tx)
     .await?;
     if record.status == "removed" {
@@ -492,6 +495,16 @@ pub async fn insert_worker(
         connected_at,
         device: record,
     })
+}
+
+/// Names a device that nobody has named yet.
+pub async fn name_device(db: &PgPool, device_id: Uuid, name: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE devices SET name = $2 WHERE id = $1 AND name IS NULL")
+        .bind(device_id)
+        .bind(name)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// A device's current state in its network.

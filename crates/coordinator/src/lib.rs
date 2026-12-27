@@ -11,6 +11,7 @@ pub mod edits;
 pub mod flags;
 pub mod heal;
 pub mod hours;
+pub mod lab;
 pub mod mcp;
 pub mod models;
 pub mod networks;
@@ -128,6 +129,9 @@ pub fn router(state: AppState) -> Router {
                 .delete(networks::delete),
         )
         .route("/api/networks/{id}/devices", get(networks::devices))
+        // The Windows installer for a computer room (spec 0051).
+        .route("/api/lab-installer", get(lab::info))
+        .route("/api/lab-installer/{file}", get(lab::file))
         .route("/api/networks/{id}/ready", get(ready::ready))
         .route("/api/networks/{id}/telemetry", get(telemetry::report))
         .route("/api/networks/{id}/health", get(heal::health))

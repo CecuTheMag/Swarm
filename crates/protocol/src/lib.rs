@@ -48,6 +48,11 @@ pub fn code_in_file_name(path: &str) -> Option<&str> {
         .find(|part| is_join_code(part))
 }
 
+/// What a network's installer is called: [`code_in_file_name`] finds the code in it.
+pub fn installer_name(code: &str) -> String {
+    format!("Royak-{code}.msi")
+}
+
 fn is_join_code(text: &str) -> bool {
     text.len() == JOIN_CODE_LENGTH && text.bytes().all(|b| JOIN_CODE_ALPHABET.contains(&b))
 }
@@ -214,6 +219,11 @@ pub enum WorkerMessage {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[ts(as = "Option<bool>", optional)]
         cancels: bool,
+        /// The computer's name, from an agent installed for a whole computer of a network
+        /// (spec 0051): twenty equal computers are told apart by it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        device_name: Option<String>,
     },
     /// The answer to `challenge`: an ECDSA P-256 SHA-256 signature (`r‖s`, 64 bytes,
     /// base64url) over [`device_proof_message`] of the host connected to and the nonce.
@@ -744,7 +754,7 @@ mod tests {
     #[test]
     fn an_installers_name_holds_the_code() {
         let code = Some("7kq2m9xwpa");
-        assert_eq!(code_in_file_name("Royak-7kq2m9xwpa.msi"), code);
+        assert_eq!(code_in_file_name(&installer_name("7kq2m9xwpa")), code);
         assert_eq!(
             code_in_file_name(r"C:\Users\Иван Петров\Downloads\Royak-7kq2m9xwpa (1).msi"),
             code

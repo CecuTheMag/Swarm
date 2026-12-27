@@ -238,6 +238,8 @@ pub struct Options {
     pub client_id: Option<Uuid>,
     /// Join this network (its join code) instead of the public one (spec 0010).
     pub join_code: Option<String>,
+    /// This computer's name, told to the network joined (spec 0051).
+    pub device_name: Option<String>,
     /// Units kept requested at once; the browser keeps 2–8 in flight.
     pub in_flight: u32,
     /// Units computed at once (one per core for the agent). 1 computes them one after
@@ -291,6 +293,7 @@ impl Options {
             exit_when_idle: false,
             client_id: None,
             join_code: None,
+            device_name: None,
             in_flight: 1,
             parallel: 1,
             power: None,
@@ -841,6 +844,7 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 .as_ref()
                 .map(|k| URL_SAFE_NO_PAD.encode(k.public_key())),
             cancels: true,
+            device_name: opts.device_name.clone(),
         },
     )
     .await?;

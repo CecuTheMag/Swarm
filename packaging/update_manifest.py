@@ -61,6 +61,14 @@ def build(version: str, dist: Path, out: Path) -> dict:
             files.append({"name": program + exe, "path": path, "size": len(body),
                           "sha256": hashlib.sha256(body).hexdigest()})
         platforms[platform] = files
+    # The installer for a computer room (spec 0051): the site offers it, the agents, who
+    # look only for their own platform, pass over it.
+    lab = dist / f"swarm-lab-{version}-windows-x86_64.msi"
+    if lab.exists():
+        body = lab.read_bytes()
+        (out / lab.name).write_bytes(body)
+        platforms["windows-lab"] = [{"name": "swarm-lab.msi", "path": lab.name, "size": len(body),
+                                     "sha256": hashlib.sha256(body).hexdigest()}]
     if not platforms:
         raise SystemExit(f"no archives of {version} in {dist}")
     manifest = {"version": version, "platforms": platforms}
