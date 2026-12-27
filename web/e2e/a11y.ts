@@ -5,7 +5,8 @@ import { expect, type Page } from '@playwright/test';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-const problems = async (page: Page) =>
+/** What is wrong with the page as it stands. */
+export const problems = async (page: Page) =>
 	(
 		await new AxeBuilder({ page })
 			// Beside the rules of WCAG, a screen reader can jump to the content of every page.

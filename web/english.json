@@ -69,7 +69,12 @@
 		"В момента нито едно устройство в мрежата няма езиков модел.": "No device in the network has a language model right now.",
 		"Задачите с езикови модели са изключени.": "Jobs with language models are switched off.",
 		"Моделът не отговори навреме. Опитайте отново.": "The model did not answer in time. Try again.",
-		"Моделът не можа да напише обобщение ({0}).": "The model could not write a summary ({0})."
+		"Моделът не можа да напише обобщение ({0}).": "The model could not write a summary ({0}).",
+		"Кодът не е верен или вече е използван. Изчакайте следващия в приложението и опитайте пак.": "That code is not right, or was already used. Wait for the next one in the app and try again.",
+		"Нужен е и код от приложението на телефона ви.": "A code from the app on your phone is needed too.",
+		"Първо включете втората стъпка при влизане от „Моят профил“.": "First turn on the second step at sign-in, in “My profile”.",
+		"Втората стъпка вече е включена. Презаредете страницата.": "The second step is already on. Reload the page.",
+		"Втората стъпка е изключена. Презаредете страницата.": "The second step is off. Reload the page."
 	},
 	"lib/api.ts": {
 		"Няма връзка със сървъра. Проверете интернета и опитайте пак.": "No connection to the server. Check your internet and try again.",
@@ -1031,12 +1036,18 @@
 		"Задачи „Текст с ИИ“: езикови модели в браузъра": "“Text with AI” jobs: language models in the browser",
 		"Тест на устойчивостта: изключване на устройства и добавяне на измамници": "Resilience test: switching off devices and adding cheaters",
 		"Одобрени програми на мрежите в общата мрежа": "Networks' approved programs on the public network",
-		"Искане на достъп и на нова парола от страницата за вход": "Asking for access and a new password from the sign-in page"
+		"Искане на достъп и на нова парола от страницата за вход": "Asking for access and a new password from the sign-in page",
+		"Първо включете втората стъпка": "First turn on the second step",
+		"Оттук се управляват всички профили, затова само парола не стига. Нужен е и код от телефона ви. Включва се веднъж.": "All profiles are managed from here, so a password alone is not enough. A code from your phone is needed too. You turn it on once.",
+		"Към „Моят профил“": "To “My profile”",
+		"Изключи втората стъпка на {0}": "Turn off the second step of {0}",
+		"Да, изключи я": "Yes, turn it off",
+		"Изключи втората стъпка": "Turn off the second step",
+		"Да, изключи втората стъпка на {0}": "Yes, turn off the second step of {0}"
 	},
 	"routes/app/me/+page.svelte": {
 		"Името е запазено.": "The name is saved.",
 		"Паролата е сменена. На другите устройства трябва да влезете отново.": "The password is changed. You will have to sign in again on your other devices.",
-		"Готово. Влезли сте само тук.": "Done. You are signed in only here.",
 		"Моят профил · Рояк": "My account · Royak",
 		"Профил": "Account",
 		"Моят профил": "My account",
@@ -1048,9 +1059,6 @@
 		"Сегашна парола": "Current password",
 		"Нова парола (поне 10 знака)": "New password (at least 10 characters)",
 		"Смени паролата": "Change the password",
-		"Други устройства": "Other devices",
-		"Влезли сте на чужд или общ компютър и сте забравили да излезете?": "Did you sign in on someone else's or a shared computer and forget to sign out?",
-		"Излез навсякъде другаде": "Sign out everywhere else",
 		"Изтриване на профила": "Deleting the account",
 		"Името, имейлът и паролата ви се изтриват веднага и това не може да се върне. Мрежите, задачите и разписанията остават за другите хора в тях.": "Your name, email and password are deleted at once, and this cannot be undone. Networks, jobs and timetables stay for the other people in them.",
 		"Паролата ви, за потвърждение": "Your password, to confirm",
@@ -2145,7 +2153,15 @@
 		"Без профил или парола": "Without an account or password",
 		"Забравена парола": "Forgotten password",
 		"Нямам профил, поискай достъп": "I have no account, ask for access",
-		"Достъпът е с покана. Ако организацията ви вече ползва Рояк, помолете администратора ѝ за покана.": "Access is by invitation. If your organisation already uses Royak, ask its administrator for an invitation."
+		"Достъпът е с покана. Ако организацията ви вече ползва Рояк, помолете администратора ѝ за покана.": "Access is by invitation. If your organisation already uses Royak, ask its administrator for an invitation.",
+		"Отворете приложението за кодове на телефона си и препишете шестте цифри за Рояк.": "Open the app for codes on your phone and copy the six digits for Royak.",
+		"Напишете един от кодовете, които запазихте, когато включихте втората стъпка. Всеки важи веднъж.": "Type one of the codes you kept when you turned on the second step. Each works once.",
+		"Код от приложението": "Code from the app",
+		"Код за възстановяване": "Recovery code",
+		"Друг начин": "Another way",
+		"Телефонът не е у мен": "I do not have my phone",
+		"Назад": "Back",
+		"Нямате и кодовете? Помолете администратора на платформата да изключи втората ви стъпка.": "No codes either? Ask the platform's administrator to turn off your second step."
 	},
 	"routes/manifest.webmanifest/+server.ts": {
 		"Рояк": "Royak",
@@ -2317,5 +2333,48 @@
 		"Отпечатай": "Print",
 		"Процесора и, ако може, видеокартата, с ниско предимство и до {0} % от времето. Компютърът харчи повече ток, отколкото ако стои без работа.": "The processor and, where it can, the graphics card, at low priority and up to {0} % of the time. The computer uses more electricity than when it stands idle.",
 		"Като администратор, от папката на файла, от скрипт или групова политика:": "As an administrator, from the file's folder, from a script or a group policy:"
+	},
+	"lib/console/SecondStep.svelte": {
+		"Рояк, {0}": "Royak, {0}",
+		"Втора стъпка при влизане": "Second step at sign-in",
+		"Включена е. Запазете тези кодове.": "It is on. Keep these codes.",
+		"С всеки може да влезете веднъж, ако телефонът ви го няма. Няма да ги видите пак.": "Each one signs you in once, if you do not have your phone. You will not see them again.",
+		"Изтегли": "Download",
+		"Запазих ги": "I kept them",
+		"Включена е. При влизане се иска и код от телефона ви. Неизползвани кодове за възстановяване: {0}.": "It is on. Signing in asks for a code from your phone too. Unused recovery codes: {0}.",
+		"Нови кодове за възстановяване": "New recovery codes",
+		"Изключи": "Turn off",
+		"Освен паролата, при влизане се иска код от телефона ви. Така откраднатата парола не стига, за да влезе някой друг.": "Besides the password, signing in asks for a code from your phone. A stolen password is then not enough for someone else to get in.",
+		"Нужна е, за да отворите „Администрация“.": "You need it to open “Administration”.",
+		"Включи": "Turn on",
+		"Инсталирайте на телефона си приложение за кодове: Google Authenticator, Microsoft Authenticator или друго.": "Install an app for codes on your phone: Google Authenticator, Microsoft Authenticator or another.",
+		"В него изберете добавяне на профил и сканирайте:": "In it, choose to add an account and scan:",
+		"QR код за приложението": "QR code for the app",
+		"На самия телефон:": "On the phone itself:",
+		"отворете приложението": "open the app",
+		"или въведете ключа": "or type in the key",
+		"Напишете шестте цифри, които то показва.": "Type the six digits it shows.",
+		"Паролата ви": "Your password",
+		"Код от приложението": "Code from the app",
+		"Направи нови": "Make new ones",
+		"Напред": "Next",
+		"Отказ": "Cancel"
+	},
+	"lib/console/Sessions.svelte": {
+		"Къде сте влезли": "Where you are signed in",
+		"Непознато устройство": "Unknown device",
+		"Тук, от {0}": "Here, since {0}",
+		"Последно на {0}": "Last used {0}",
+		"Излез от {0}": "Sign out of {0}",
+		"непознато устройство": "unknown device",
+		"Излез": "Sign out",
+		"Готово. Влезли сте само тук.": "Done. You are signed in only here.",
+		"Ако не познавате някое, излезте от него и сменете паролата си.": "If you do not recognise one, sign it out and change your password.",
+		"Излез навсякъде другаде": "Sign out everywhere else",
+		"Покажи всички ({0})": "Show all ({0})"
+	},
+	"lib/console/second-step.ts": {
+		"Рояк:{0}": "Royak:{0}",
+		"Рояк": "Royak"
 	}
 }

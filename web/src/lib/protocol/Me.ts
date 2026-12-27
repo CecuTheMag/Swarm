@@ -3,4 +3,12 @@
 /**
  * The signed-in account.
  */
-export type Me = { id: string, email: string, name: string, is_admin: boolean, };
+export type Me = { id: string, email: string, name: string, is_admin: boolean, 
+/**
+ * Signs in with a code from an authenticator app too (spec 0052).
+ */
+second_step: boolean, 
+/**
+ * An administrator who has to switch it on before administering.
+ */
+second_step_first: boolean, };

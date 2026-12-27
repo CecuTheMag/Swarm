@@ -16,7 +16,7 @@ use axum::{
 };
 use protocol::api::{
     AccessKind, AccessRequestView, AskAccess, ChangePassword, DeleteMe, Me, OneTimeLink,
-    PasswordLinkInfo, SetPassword, UpdateMe,
+    PasswordLinkInfo, SessionView, SetPassword, UpdateMe,
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -328,7 +328,7 @@ pub async fn password_link_info(
     tag = "accounts",
     params(("token" = String, Path, description = "Token of the link")),
     request_body = protocol::api::SetPassword,
-    responses((status = 200, description = "Password set; signed in", body = protocol::api::Me), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
+    responses((status = 200, description = "Password set; signed in", body = protocol::api::Me), (status = 204, description = "Password set; the account signs in with a code too, so sign in with both"), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
     security(())
 )]
 pub async fn use_password_link(
@@ -352,8 +352,9 @@ pub async fn use_password_link(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let (email, name, is_admin): (String, String, bool) = sqlx::query_as(
-        "UPDATE accounts SET password_hash = $2 WHERE id = $1 RETURNING email, name, is_admin",
+    let (email, name, is_admin, second_step): (String, String, bool, bool) = sqlx::query_as(
+        "UPDATE accounts SET password_hash = $2 WHERE id = $1
+         RETURNING email, name, is_admin, totp_on_at IS NOT NULL",
     )
     .bind(account)
     .bind(hashed(body.password).await?)
@@ -370,14 +371,19 @@ pub async fn use_password_link(
     tx.commit().await?;
     state.logins.succeeded(&email.to_lowercase());
     tracing::info!(account_id = %account, "password set with a link");
+    // The link stands in for the password, not for the code.
+    if second_step {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let cookie = start_session(&state, account, &headers).await?;
     let account = auth::Account {
         id: account,
         email,
         name,
         is_admin,
+        second_step,
     };
-    Ok(([(header::SET_COOKIE, cookie)], Json(me(&account))).into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Json(me(&state, &account))).into_response())
 }
 
 /// `PATCH /api/me`: the account's name.
@@ -403,12 +409,12 @@ pub async fn update(
         .bind(&account.name)
         .execute(&state.db)
         .await?;
-    Ok(Json(me(&account)))
+    Ok(Json(me(&state, &account)))
 }
 
 /// The signed-in account, once `password` is confirmed to be its own. Wrong ones count
 /// towards the sign-in limit, so an unlocked computer is no way to guess it.
-async fn confirmed(
+pub(crate) async fn confirmed(
     state: &AppState,
     method: &Method,
     headers: &HeaderMap,
@@ -416,25 +422,18 @@ async fn confirmed(
 ) -> Result<auth::Account, AppError> {
     let account = auth::require_account(state, method, headers).await?;
     let email = account.email.to_lowercase();
-    if state.logins.blocked(&email) {
-        return Err(AppError::TooManyRequests);
-    }
+    let attempt = state.logins.attempt(&email)?;
     let hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM accounts WHERE id = $1")
             .bind(account.id)
             .fetch_optional(&state.db)
             .await?;
     if !auth::check_sign_in(state, password, hash).await? {
-        state.logins.failed(&email);
+        attempt.wrong();
         return Err(AppError::BadRequest("wrong password".into()));
     }
-    state.logins.succeeded(&email);
+    attempt.right();
     Ok(account)
-}
-
-/// The hash of the session the request came with.
-fn this_session(headers: &HeaderMap) -> Vec<u8> {
-    auth::token_hash(&auth::cookie(headers, auth::SESSION_COOKIE).unwrap_or_default())
 }
 
 /// `POST /api/me/password`: a new password; ends the account's other sessions.
@@ -464,7 +463,7 @@ pub async fn change_password(
         .await?;
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND token_hash <> $2")
         .bind(account.id)
-        .bind(this_session(&headers))
+        .bind(auth::this_session(&headers))
         .execute(&mut *tx)
         .await?;
     // A link made for the forgotten password is of no use any more.
@@ -494,9 +493,74 @@ pub async fn sign_out_others(
     let account = auth::require_account(&state, &method, &headers).await?;
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND token_hash <> $2")
         .bind(account.id)
-        .bind(this_session(&headers))
+        .bind(auth::this_session(&headers))
         .execute(&state.db)
         .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/me/sessions`: where the account is open.
+#[utoipa::path(
+    operation_id = "own_account_sessions",
+    get,
+    path = "/api/me/sessions",
+    tag = "accounts",
+    responses((status = 200, description = "The account's sessions, last used first", body = Vec<protocol::api::SessionView>), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError)),
+    security(("session" = []))
+)]
+pub async fn sessions(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Json<Vec<SessionView>>, AppError> {
+    let account = auth::require_account(&state, &method, &headers).await?;
+    let rows: Vec<(Uuid, String, OffsetDateTime, OffsetDateTime, bool)> = sqlx::query_as(
+        "SELECT id, device, created_at, last_used_at, token_hash = $2 FROM sessions
+         WHERE account_id = $1 AND expires_at > now()
+         ORDER BY token_hash = $2 DESC, last_used_at DESC",
+    )
+    .bind(account.id)
+    .bind(auth::this_session(&headers))
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, device, since, last_used, this)| SessionView {
+                id,
+                device,
+                since: db::unix_ms(since),
+                last_used: db::unix_ms(last_used),
+                this,
+            })
+            .collect(),
+    ))
+}
+
+/// `DELETE /api/me/sessions/{id}`: signs one of them out.
+#[utoipa::path(
+    operation_id = "own_account_end_session",
+    delete,
+    path = "/api/me/sessions/{id}",
+    tag = "accounts",
+    params(("id" = uuid::Uuid, Path, description = "Session id")),
+    responses((status = 204, description = "Ended"), (status = 401, description = "Not signed in or unknown API key", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 404, description = "Not found, or not visible to the caller", body = protocol::ApiError)),
+    security(("session" = []))
+)]
+pub async fn end_session(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    let account = auth::require_account(&state, &method, &headers).await?;
+    let ended = sqlx::query("DELETE FROM sessions WHERE id = $1 AND account_id = $2")
+        .bind(id)
+        .bind(account.id)
+        .execute(&state.db)
+        .await?;
+    if ended.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

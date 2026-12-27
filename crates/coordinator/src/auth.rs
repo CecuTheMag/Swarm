@@ -151,6 +151,8 @@ pub struct Account {
     pub email: String,
     pub name: String,
     pub is_admin: bool,
+    /// Signs in with a code from an app too (spec 0052).
+    pub second_step: bool,
 }
 
 /// The account of the session cookie, if it is valid.
@@ -161,20 +163,79 @@ pub async fn session_account(
     let Some(token) = cookie(headers, SESSION_COOKIE) else {
         return Ok(None);
     };
-    let row: Option<(Uuid, String, String, bool)> = sqlx::query_as(
-        "SELECT a.id, a.email, a.name, a.is_admin FROM sessions s
+    let token = token_hash(&token);
+    let row: Option<(Uuid, String, String, bool, bool, bool)> = sqlx::query_as(
+        "SELECT a.id, a.email, a.name, a.is_admin, a.totp_on_at IS NOT NULL,
+                s.last_used_at < now() - interval '5 minutes'
+         FROM sessions s
          JOIN accounts a ON a.id = s.account_id
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )
-    .bind(token_hash(&token))
+    .bind(&token)
     .fetch_optional(&state.db)
     .await?;
-    Ok(row.map(|(id, email, name, is_admin)| Account {
+    let Some((id, email, name, is_admin, second_step, stale)) = row else {
+        return Ok(None);
+    };
+    // For the list of sessions; not on every request, which would write each time.
+    if stale {
+        sqlx::query("UPDATE sessions SET last_used_at = now() WHERE token_hash = $1")
+            .bind(&token)
+            .execute(&state.db)
+            .await?;
+    }
+    Ok(Some(Account {
         id,
         email,
         name,
         is_admin,
+        second_step,
     }))
+}
+
+/// The hash of the session the request came with.
+pub fn this_session(headers: &HeaderMap) -> Vec<u8> {
+    token_hash(&cookie(headers, SESSION_COOKIE).unwrap_or_default())
+}
+
+/// The browser and the system of whoever signs in, as "Firefox · Windows": names that are
+/// the same in every language. Empty when the browser does not say.
+pub fn device_words(headers: &HeaderMap) -> String {
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    // Browsers name those they descend from too, so the most particular come first.
+    let first = |names: &[(&str, &'static str)]| {
+        names
+            .iter()
+            .find(|(sign, _)| agent.contains(sign))
+            .map(|(_, name)| *name)
+    };
+    let browser = first(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("SamsungBrowser", "Samsung Internet"),
+        ("Firefox/", "Firefox"),
+        ("FxiOS", "Firefox"),
+        ("CriOS", "Chrome"),
+        ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]);
+    let system = first(&[
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("CrOS", "ChromeOS"),
+        ("Mac OS X", "macOS"),
+        ("Linux", "Linux"),
+    ]);
+    [browser, system]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The signed-in account, or 401. For requests that change something, also checks
@@ -294,7 +355,8 @@ pub async fn key_network(state: &AppState, key: &str) -> Result<Option<Uuid>, Ap
     Ok(network)
 }
 
-/// Failed sign-ins per email: after `MAX` within `WINDOW`, further attempts wait.
+/// Failed sign-ins per email (and wrong codes per account): after `MAX` within `WINDOW`,
+/// further attempts wait.
 #[derive(Default)]
 pub struct LoginLimiter {
     failures: std::sync::Mutex<std::collections::HashMap<String, (u32, Instant)>>,
@@ -304,27 +366,61 @@ impl LoginLimiter {
     const MAX: u32 = 8;
     const WINDOW: Duration = Duration::from_secs(15 * 60);
 
-    pub fn blocked(&self, email: &str) -> bool {
-        let map = self.failures.lock().unwrap();
-        map.get(email)
-            .is_some_and(|(n, since)| *n >= Self::MAX && since.elapsed() < Self::WINDOW)
-    }
-
-    pub fn failed(&self, email: &str) {
+    /// Counts an attempt before it is checked, so that guesses sent all at once do not get
+    /// past the limit, or refuses it.
+    pub fn attempt<'a>(&'a self, whose: &'a str) -> Result<Attempt<'a>, AppError> {
         let mut map = self.failures.lock().unwrap();
-        let entry = map.entry(email.to_owned()).or_insert((0, Instant::now()));
-        if entry.1.elapsed() >= Self::WINDOW {
-            *entry = (0, Instant::now());
-        }
-        entry.0 += 1;
         // Bounded memory under a flood of made-up emails.
         if map.len() > 10_000 {
             map.retain(|_, (_, since)| since.elapsed() < Self::WINDOW);
         }
+        let entry = map.entry(whose.to_owned()).or_insert((0, Instant::now()));
+        if entry.1.elapsed() >= Self::WINDOW {
+            *entry = (0, Instant::now());
+        }
+        if entry.0 >= Self::MAX {
+            return Err(AppError::TooManyRequests);
+        }
+        entry.0 += 1;
+        Ok(Attempt {
+            limiter: self,
+            whose,
+            decided: false,
+        })
     }
 
-    pub fn succeeded(&self, email: &str) {
-        self.failures.lock().unwrap().remove(email);
+    /// Forgets the failures: the owner proved who they are.
+    pub fn succeeded(&self, whose: &str) {
+        self.failures.lock().unwrap().remove(whose);
+    }
+}
+
+/// One attempt at a password or a code. Dropped before it is decided (the server was busy,
+/// or the client hung up and learned nothing), it does not count.
+pub struct Attempt<'a> {
+    limiter: &'a LoginLimiter,
+    whose: &'a str,
+    decided: bool,
+}
+
+impl Attempt<'_> {
+    pub fn wrong(mut self) {
+        self.decided = true;
+    }
+
+    pub fn right(mut self) {
+        self.decided = true;
+        self.limiter.succeeded(self.whose);
+    }
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        if !self.decided
+            && let Some((n, _)) = self.limiter.failures.lock().unwrap().get_mut(self.whose)
+        {
+            *n = n.saturating_sub(1);
+        }
     }
 }
 
@@ -396,15 +492,54 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_is_named_in_two_words() {
+        for (agent, words) in [
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+                "Firefox · Windows",
+            ),
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0",
+                "Edge · Windows",
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+                "Safari · iPhone",
+            ),
+            (
+                "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+                "Chrome · Android",
+            ),
+            ("curl/8.7.1", ""),
+        ] {
+            let mut h = HeaderMap::new();
+            h.insert(header::USER_AGENT, HeaderValue::from_static(agent));
+            assert_eq!(device_words(&h), words);
+        }
+        assert_eq!(device_words(&HeaderMap::new()), "");
+    }
+
+    #[test]
     fn repeated_failures_block_sign_in_for_a_while() {
         let limiter = LoginLimiter::default();
         for _ in 0..LoginLimiter::MAX {
-            assert!(!limiter.blocked("a@b"));
-            limiter.failed("a@b");
+            limiter.attempt("a@b").unwrap().wrong();
         }
-        assert!(limiter.blocked("a@b"));
-        assert!(!limiter.blocked("c@d"));
+        assert!(limiter.attempt("a@b").is_err());
+        limiter.attempt("c@d").unwrap().right();
         limiter.succeeded("a@b");
-        assert!(!limiter.blocked("a@b"));
+        limiter.attempt("a@b").unwrap().right();
+    }
+
+    #[test]
+    fn attempts_at_the_same_moment_count_before_they_are_checked() {
+        let limiter = LoginLimiter::default();
+        let running: Vec<_> = (0..LoginLimiter::MAX)
+            .map(|_| limiter.attempt("a@b").unwrap())
+            .collect();
+        assert!(limiter.attempt("a@b").is_err());
+        // Given up before an answer: they cost nothing.
+        drop(running);
+        assert!(limiter.attempt("a@b").is_ok());
     }
 }

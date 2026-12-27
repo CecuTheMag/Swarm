@@ -69,6 +69,9 @@ export default defineConfig({
 				SWARM_SUBMIT_TOKEN: 'e2e-submit-password',
 				// The platform admin the console tests sign in as (e2e/submit.ts).
 				SWARM_BOOTSTRAP_ADMIN: 'e2e-admin@swarm.test:e2e admin password',
+				// It signs in with a password alone; what that would forbid it is tested in
+				// crates/coordinator/tests/accounts.rs and e2e/second-step.e2e.ts.
+				SWARM_ADMIN_SECOND_STEP: 'off',
 				// The catalog's tiny test model (spec 0017), fetched by the command above.
 				SWARM_TEST_MODELS: '1'
 			},

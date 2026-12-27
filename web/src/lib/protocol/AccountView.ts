@@ -3,4 +3,4 @@
 /**
  * An account, for the platform admin.
  */
-export type AccountView = { id: string, email: string, name: string, is_admin: boolean, created_at: number, last_login_at: number | null, };
+export type AccountView = { id: string, email: string, name: string, is_admin: boolean, second_step: boolean, created_at: number, last_login_at: number | null, };

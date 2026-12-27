@@ -77,7 +77,12 @@ if [ -f "$FILE" ]; then
 fi
 
 echo "Signing in as the platform admin on $BASE ..."
-login "$TMP/admin.jar" "$ADMIN_EMAIL" "$ADMIN_PASSWORD" || { echo "Sign-in failed." >&2; exit 1; }
+login "$TMP/admin.jar" "$ADMIN_EMAIL" "$ADMIN_PASSWORD" || {
+  # A platform admin signs in with a code from the phone too (spec 0052).
+  read -r -p "Code from the authenticator app: " code
+  api "$TMP/admin.jar" POST /api/auth/login "$(jq -nc --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_PASSWORD" \
+    --arg c "$code" '{email:$e,password:$p,code:$c}')" >/dev/null || { echo "Sign-in failed." >&2; exit 1; }
+}
 [ "$(api "$TMP/admin.jar" GET /api/me | jq -r '.is_admin')" = "true" ] \
   || { echo "$ADMIN_EMAIL is not a platform admin." >&2; exit 1; }
 

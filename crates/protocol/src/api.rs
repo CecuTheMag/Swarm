@@ -16,6 +16,77 @@ pub struct Me {
     pub email: String,
     pub name: String,
     pub is_admin: bool,
+    /// Signs in with a code from an authenticator app too (spec 0052).
+    #[serde(default)]
+    pub second_step: bool,
+    /// An administrator who has to switch it on before administering.
+    #[serde(default)]
+    pub second_step_first: bool,
+}
+
+/// Where an account is open (spec 0052).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct SessionView {
+    pub id: Uuid,
+    /// "Firefox · Windows"; empty when the browser did not say.
+    pub device: String,
+    #[ts(type = "number")]
+    pub since: i64,
+    #[ts(type = "number")]
+    pub last_used: i64,
+    /// The one that asks.
+    pub this: bool,
+}
+
+/// The second step at sign-in (spec 0052).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct SecondStep {
+    pub on: bool,
+    /// Recovery codes not used yet.
+    pub recovery_left: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct SecondStepKey {
+    /// Base32, for the authenticator app.
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct Password {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct Code {
+    pub code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct PasswordAndCode {
+    pub password: String,
+    /// From the authenticator app, or a recovery code.
+    pub code: String,
+}
+
+/// Shown once; the coordinator keeps only their hashes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct RecoveryCodes {
+    pub codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -24,6 +95,10 @@ pub struct Me {
 pub struct Login {
     pub email: String,
     pub password: String,
+    /// For an account with the second step on: from the app, or a recovery code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
 }
 
 /// What an invitation link offers, before it is accepted.
@@ -506,6 +581,8 @@ pub struct AccountView {
     pub email: String,
     pub name: String,
     pub is_admin: bool,
+    #[serde(default)]
+    pub second_step: bool,
     #[ts(type = "number")]
     pub created_at: i64,
     #[ts(type = "number | null")]

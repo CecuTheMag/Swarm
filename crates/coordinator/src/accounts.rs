@@ -4,7 +4,7 @@
 use crate::{
     api::AppError,
     auth::{self, MIN_PASSWORD_LEN, PUBLIC_NETWORK},
-    db, networks,
+    db, networks, second_step,
     state::AppState,
 };
 use axum::{
@@ -20,13 +20,20 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-pub(crate) fn me(account: &auth::Account) -> Me {
+pub(crate) fn me(state: &AppState, account: &auth::Account) -> Me {
     Me {
         id: account.id,
         email: account.email.clone(),
         name: account.name.clone(),
         is_admin: account.is_admin,
+        second_step: account.second_step,
+        second_step_first: second_step_first(state, account),
     }
+}
+
+/// Whether an administrator has to switch the second step on before administering.
+fn second_step_first(state: &AppState, account: &auth::Account) -> bool {
+    account.is_admin && !account.second_step && state.config.admins_need_second_step
 }
 
 pub(crate) fn normalize_email(email: &str) -> Result<String, AppError> {
@@ -59,12 +66,13 @@ pub(crate) async fn start_session(
 ) -> Result<HeaderValue, AppError> {
     let token = auth::random_token();
     sqlx::query(
-        "INSERT INTO sessions (token_hash, account_id, expires_at)
-         VALUES ($1, $2, now() + make_interval(days => $3))",
+        "INSERT INTO sessions (token_hash, account_id, expires_at, device)
+         VALUES ($1, $2, now() + make_interval(days => $3), $4)",
     )
     .bind(auth::token_hash(&token))
     .bind(account_id)
     .bind(auth::SESSION_DAYS as i32)
+    .bind(auth::device_words(headers))
     .execute(&state.db)
     .await?;
     sqlx::query("UPDATE accounts SET last_login_at = now() WHERE id = $1")
@@ -92,7 +100,7 @@ pub(crate) async fn start_session(
     path = "/api/auth/login",
     tag = "accounts",
     request_body = protocol::api::Login,
-    responses((status = 200, description = "Signed in; sets the session cookie", body = protocol::api::Me), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 429, description = "Too many attempts", body = protocol::ApiError)),
+    responses((status = 200, description = "Signed in; sets the session cookie", body = protocol::api::Me), (status = 400, description = "Invalid request", body = protocol::ApiError), (status = 403, description = "Role too low, or a change from another site", body = protocol::ApiError), (status = 428, description = "The password is right; a code from the account's authenticator app is needed", body = protocol::ApiError), (status = 429, description = "Too many attempts", body = protocol::ApiError)),
     security(())
 )]
 pub async fn login(
@@ -105,31 +113,41 @@ pub async fn login(
         return Err(AppError::Forbidden);
     }
     let email = body.email.trim().to_lowercase();
-    if state.logins.blocked(&email) {
-        return Err(AppError::TooManyRequests);
-    }
-    let row: Option<(Uuid, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, email, name, password_hash, is_admin FROM accounts WHERE lower(email) = $1",
+    let attempt = state.logins.attempt(&email)?;
+    let row: Option<(Uuid, String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT id, email, name, password_hash, is_admin, totp_on_at IS NOT NULL
+         FROM accounts WHERE lower(email) = $1",
     )
     .bind(&email)
     .fetch_optional(&state.db)
     .await?;
     let hash = row.as_ref().map(|r| r.3.clone());
     let valid = auth::check_sign_in(&state, body.password.clone(), hash).await?;
-    let Some((id, email_db, name, _, is_admin)) = row.filter(|_| valid) else {
-        state.logins.failed(&email);
+    let Some((id, email_db, name, _, is_admin, second_step)) = row.filter(|_| valid) else {
+        attempt.wrong();
         return Err(AppError::BadRequest("wrong email or password".into()));
     };
-    state.logins.succeeded(&email);
-    let cookie = start_session(&state, id, &headers).await?;
+    attempt.right();
     let account = auth::Account {
         id,
         email: email_db,
         name,
         is_admin,
+        second_step,
     };
+    if second_step {
+        let code = body
+            .code
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .ok_or(AppError::SecondStep(
+                "a code from the authenticator app is needed",
+            ))?;
+        second_step::require_code(&state, &account, code).await?;
+    }
+    let cookie = start_session(&state, id, &headers).await?;
     tracing::info!(account_id = %id, "signed in");
-    Ok(([(header::SET_COOKIE, cookie)], Json(me(&account))).into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Json(me(&state, &account))).into_response())
 }
 
 /// `POST /api/auth/logout`: ends this session.
@@ -174,7 +192,7 @@ pub async fn current(
     headers: HeaderMap,
 ) -> Result<Json<Me>, AppError> {
     let account = auth::require_account(&state, &method, &headers).await?;
-    Ok(Json(me(&account)))
+    Ok(Json(me(&state, &account)))
 }
 
 struct InviteRow {
@@ -356,6 +374,11 @@ pub(crate) async fn require_admin(
     if !account.is_admin {
         return Err(AppError::Forbidden);
     }
+    if second_step_first(state, &account) {
+        return Err(AppError::SecondStep(
+            "administrators switch on the second step first",
+        ));
+    }
     Ok(account)
 }
 
@@ -396,15 +419,18 @@ pub async fn admin_accounts(
     headers: HeaderMap,
 ) -> Result<Json<Vec<AccountView>>, AppError> {
     require_admin(&state, &method, &headers).await?;
-    let rows: Vec<(
+    type Row = (
         Uuid,
         String,
         String,
         bool,
+        bool,
         OffsetDateTime,
         Option<OffsetDateTime>,
-    )> = sqlx::query_as(
-        "SELECT id, email, name, is_admin, created_at, last_login_at FROM accounts
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, email, name, is_admin, totp_on_at IS NOT NULL, created_at, last_login_at
+         FROM accounts
              ORDER BY created_at",
     )
     .fetch_all(&state.db)
@@ -412,11 +438,12 @@ pub async fn admin_accounts(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, email, name, is_admin, created_at, last_login_at)| AccountView {
+                |(id, email, name, is_admin, second_step, created_at, last_login_at)| AccountView {
                     id,
                     email,
                     name,
                     is_admin,
+                    second_step,
                     created_at: db::unix_ms(created_at),
                     last_login_at: last_login_at.map(db::unix_ms),
                 },

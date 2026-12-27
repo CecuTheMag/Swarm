@@ -4,7 +4,7 @@
 
 use crate::{
     accounts, api, catalog, chaos, edits, flags, lab, mcp, models, networks, old_jobs, openai,
-    own_account, ready, retention, schools, speech, team, ws,
+    own_account, ready, retention, schools, second_step, speech, team, ws,
 };
 use axum::{
     http::header,
@@ -26,7 +26,8 @@ use utoipa::{
             Sign in with `POST /api/auth/login` (a session cookie), or send a network's API \
             key as `Authorization: Bearer <key>`. A request that changes data must come from \
             this site: its `Origin` must match the host. A network the caller cannot see \
-            answers 404, so its existence does not leak.",
+            answers 404, so its existence does not leak. The platform administrator's \
+            addresses answer 428 until that account has its second step on.",
         license(name = "GPL-3.0-only", identifier = "GPL-3.0-only")
     ),
     paths(
@@ -52,6 +53,14 @@ use utoipa::{
         own_account::change_password,
         own_account::sign_out_others,
         own_account::delete,
+        own_account::sessions,
+        own_account::end_session,
+        second_step::get,
+        second_step::start,
+        second_step::switch_on,
+        second_step::switch_off,
+        second_step::new_codes,
+        second_step::admin_off,
         networks::join_info,
         networks::list,
         networks::create,

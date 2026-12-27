@@ -76,6 +76,18 @@ async fn main() -> anyhow::Result<()> {
         println!("{email} can sign in with the password: {password}");
         return Ok(());
     }
+    // `coordinator second-step-off EMAIL`: for an administrator who lost the phone and the
+    // recovery codes. Its sessions end; the password stays.
+    if args.get(1).map(String::as_str) == Some("second-step-off") {
+        let email = args
+            .get(2)
+            .context("usage: coordinator second-step-off EMAIL")?;
+        if !coordinator::second_step::switch_off_for(&db, email).await? {
+            anyhow::bail!("no account {email}");
+        }
+        println!("{email} signs in with the password alone; switch the second step on again");
+        return Ok(());
+    }
     let stale = coordinator::db::mark_all_disconnected(&db).await?;
     if stale > 0 {
         tracing::info!(

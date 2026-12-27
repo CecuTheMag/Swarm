@@ -26,7 +26,7 @@
 		await networks.reload();
 		ready = true;
 		// Nobody mails the admin that someone asks for access: the sidebar says so.
-		if (me.is_admin) await accessRequests.reload().catch(() => {});
+		if (me.is_admin && !me.second_step_first) await accessRequests.reload().catch(() => {});
 	});
 
 	async function logout() {

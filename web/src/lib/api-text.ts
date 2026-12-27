@@ -10,6 +10,20 @@ const SAID: [RegExp, Say][] = [
 	// Accounts (specs 0010, 0044).
 	[/^wrong email or password$/, 'Грешен имейл или парола.'],
 	[/^wrong password$/, 'Паролата не е вярна.'],
+	[
+		/^wrong code$/,
+		'Кодът не е верен или вече е използван. Изчакайте следващия в приложението и опитайте пак.'
+	],
+	[
+		/^a code from the authenticator app is needed$/,
+		'Нужен е и код от приложението на телефона ви.'
+	],
+	[
+		/^administrators switch on the second step first$/,
+		'Първо включете втората стъпка при влизане от „Моят профил“.'
+	],
+	[/^the second step is already on$/, 'Втората стъпка вече е включена. Презаредете страницата.'],
+	[/^the second step is off$/, 'Втората стъпка е изключена. Презаредете страницата.'],
 	[/^a valid email address$/, 'Проверете имейла: изглежда непълен.'],
 	[/^a password of at least (\S+) characters$/, (n) => `Паролата трябва да е поне ${n} знака.`],
 	[/^could not set the password$/, 'Паролата не можа да се запази. Опитайте пак.'],

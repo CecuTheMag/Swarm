@@ -351,6 +351,9 @@ async fn model_served(v: &Visitor, model: &ModelFiles) -> Found {
     Ok(format!("{} files", model.files.len()))
 }
 
+/// An account with the second step on (spec 0052): its password is right, but the check has
+/// no code to go further with. That is as it should be for the platform's administrator.
+const ASKED_FOR_A_CODE: &str = "asked for a code";
 const ROLES: [&str; 4] = ["platform admin", "owner", "admin", "viewer"];
 
 /// Signs in with every test account, checks that all four roles are among them and that
@@ -383,6 +386,7 @@ async fn sign_ins(o: &Options, report: &mut Report) -> Option<Visitor> {
             let missing: Vec<_> = ROLES
                 .iter()
                 .filter(|r| !found.contains(*r))
+                .filter(|r| **r != ROLES[0] || !found.contains(&ASKED_FOR_A_CODE))
                 .copied()
                 .collect();
             if missing.is_empty() {
@@ -399,6 +403,9 @@ async fn sign_ins(o: &Options, report: &mut Report) -> Option<Visitor> {
 async fn sign_in(v: &Visitor, email: &str, password: &str) -> Result<Vec<&'static str>, String> {
     let login = json!({ "email": email, "password": password });
     let res = v.post("/api/auth/login", &login).await?;
+    if res.status() == StatusCode::PRECONDITION_REQUIRED {
+        return Ok(vec![ASKED_FOR_A_CODE]);
+    }
     if res.status() != StatusCode::OK {
         return Err(format!("refused with {}", res.status().as_u16()));
     }

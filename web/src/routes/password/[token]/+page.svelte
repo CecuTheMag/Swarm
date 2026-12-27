@@ -32,7 +32,8 @@
 		try {
 			await api(path, { body: { password } });
 			await account.refresh();
-			await goto(resolve('/app'), { replaceState: true });
+			// With the second step on, the code is still to be given.
+			await goto(resolve(account.me ? '/app' : '/login'), { replaceState: true });
 		} catch (e) {
 			if (isMissing(e)) missing = true;
 			else error = failureText(e);

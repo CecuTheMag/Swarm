@@ -23,6 +23,7 @@ pub mod ready;
 pub mod render;
 pub mod retention;
 pub mod schools;
+pub mod second_step;
 pub mod speech;
 pub mod state;
 pub mod team;
@@ -95,6 +96,22 @@ pub fn router(state: AppState) -> Router {
             post(own_account::sign_out_others),
         )
         .route("/api/me/delete", post(own_account::delete))
+        .route("/api/me/sessions", get(own_account::sessions))
+        .route(
+            "/api/me/sessions/{id}",
+            axum::routing::delete(own_account::end_session),
+        )
+        .route(
+            "/api/me/second-step",
+            get(second_step::get).post(second_step::start),
+        )
+        .route("/api/me/second-step/on", post(second_step::switch_on))
+        .route("/api/me/second-step/off", post(second_step::switch_off))
+        .route("/api/me/second-step/recovery", post(second_step::new_codes))
+        .route(
+            "/api/admin/accounts/{id}/second-step",
+            axum::routing::delete(second_step::admin_off),
+        )
         .route("/api/access-requests", post(own_account::ask))
         .route(
             "/api/password-links/{token}",

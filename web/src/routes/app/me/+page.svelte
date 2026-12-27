@@ -3,8 +3,11 @@
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { account } from '#lib/account.svelte.ts';
+	import SecondStep from '#lib/console/SecondStep.svelte';
+	import Sessions from '#lib/console/Sessions.svelte';
 
-	// One's own account (spec 0044): name, password, other sessions, leaving.
+	// One's own account (specs 0044, 0052): name, password, second step, sessions, leaving.
+	let sessions = $state<Sessions>();
 	let name = $state(account.me?.name ?? '');
 	let current = $state('');
 	let password = $state('');
@@ -44,13 +47,11 @@
 			'Паролата е сменена. На другите устройства трябва да влезете отново.',
 			() => api('/api/me/password', { body: { current, password } })
 		);
-		if (ok) current = password = '';
+		if (ok) {
+			current = password = '';
+			await sessions?.load();
+		}
 	}
-
-	const signOutOthers = () =>
-		act('sessions', 'Готово. Влезли сте само тук.', () =>
-			api('/api/me/sign-out-others', { body: {} })
-		);
 
 	async function remove(event: SubmitEvent) {
 		event.preventDefault();
@@ -118,14 +119,8 @@
 		<button type="submit" disabled={busy}>Смени паролата</button>
 	</form>
 
-	<section class="card">
-		<h2>Други устройства</h2>
-		<p class="muted">Влезли сте на чужд или общ компютър и сте забравили да излезете?</p>
-		{@render result('sessions')}
-		<button class="secondary" onclick={signOutOthers} disabled={busy} data-testid="me-others">
-			Излез навсякъде другаде
-		</button>
-	</section>
+	<SecondStep onchange={() => sessions?.load()} />
+	<Sessions bind:this={sessions} />
 
 	<form class="card" onsubmit={remove}>
 		<h2>Изтриване на профила</h2>

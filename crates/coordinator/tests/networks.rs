@@ -32,6 +32,8 @@ fn config() -> Config {
         honeypot_rate: 0.0,
         new_client_honeypot_rate: 0.0,
         no_work_retry: Duration::from_millis(100),
+        // tests/accounts.rs has it on.
+        admins_need_second_step: false,
         ..Config::default()
     }
 }

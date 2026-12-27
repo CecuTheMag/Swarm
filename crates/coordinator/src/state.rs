@@ -83,6 +83,9 @@ pub struct Config {
     /// The private CA that signed this coordinator's certificate, which those cheaters
     /// trust when it serves TLS (spec 0023).
     pub self_ca: Option<Vec<u8>>,
+    /// Platform administrators sign in with a second step before they administer
+    /// (spec 0052). `SWARM_ADMIN_SECOND_STEP=off` for development and tests only.
+    pub admins_need_second_step: bool,
     /// Session cookies are always `Secure`, not only for pages served over HTTPS: set
     /// when the coordinator serves TLS, as in production (spec 0023).
     pub secure_cookies: bool,
@@ -120,6 +123,8 @@ impl Config {
             .ok()
             .filter(|t| !t.is_empty());
         cfg.open_public = std::env::var("SWARM_OPEN_PUBLIC").is_ok_and(|v| v == "1");
+        cfg.admins_need_second_step =
+            std::env::var("SWARM_ADMIN_SECOND_STEP").as_deref() != Ok("off");
         cfg.test_models = std::env::var("SWARM_TEST_MODELS").is_ok_and(|v| v == "1");
         if let Some(dir) = std::env::var_os("SWARM_MODELS_DIR").filter(|d| !d.is_empty()) {
             cfg.models_dir = dir.into();
@@ -183,6 +188,7 @@ impl Default for Config {
             max_leases_per_worker: protocol::MAX_LEASES_PER_WORKER as usize,
             sign_in_wait: Duration::from_secs(10),
             submit_token: None,
+            admins_need_second_step: true,
             open_public: false,
             self_url: None,
             self_ca: None,

@@ -31,6 +31,10 @@ pub enum AppError {
     Conflict(String),
     #[error("too many attempts; try again later")]
     TooManyRequests,
+    /// The account's second step comes first (spec 0052): a code at sign-in, or switching
+    /// it on for an administrator.
+    #[error("{0}")]
+    SecondStep(&'static str),
     /// Nobody can do it now (no device of the network can answer, say).
     #[error("{0}")]
     Unavailable(String),
@@ -56,6 +60,7 @@ impl IntoResponse for AppError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::SecondStep(_) => StatusCode::PRECONDITION_REQUIRED,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Database(e) => {
                 tracing::error!(error = %e, "database error");

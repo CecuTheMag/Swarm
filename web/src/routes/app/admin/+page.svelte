@@ -33,6 +33,25 @@
 		}
 	}
 
+	/** The account whose second step is about to be switched off: a second tap does it. */
+	let removing = $state<string | null>(null);
+	async function removeSecondStep(id: string) {
+		if (removing !== id) {
+			removing = id;
+			return;
+		}
+		removing = null;
+		error = null;
+		try {
+			await api(`/api/admin/accounts/${id}/second-step`, { method: 'DELETE' });
+		} catch (e) {
+			error = failureText(e);
+		}
+		// One's own: that also signs this browser out.
+		if (id === account.me?.id) await account.refresh();
+		else await load();
+	}
+
 	// Programs waiting for review before they may run on the public network (spec 0012).
 	let pending = $state<ProgramSummary[]>([]);
 	let notes = $state<Record<string, string>>({});
@@ -86,7 +105,7 @@
 		}
 	}
 	$effect(() => {
-		if (account.me?.is_admin) void load();
+		if (account.me?.is_admin && !account.me.second_step_first) void load();
 	});
 
 	async function invite(event: SubmitEvent) {
@@ -115,6 +134,16 @@
 
 {#if !account.me?.is_admin}
 	<p class="notice bad">Тази страница е за администратора на платформата.</p>
+{:else if account.me.second_step_first}
+	<section class="card" data-testid="second-step-first">
+		<h2>Първо включете втората стъпка</h2>
+		<p>
+			Оттук се управляват всички профили, затова само парола не стига. Нужен е и код от телефона ви.
+			Включва се веднъж.
+		</p>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a place on the page is added -->
+		<a class="button" href={`${resolve('/app/me')}#second-step`}>Към „Моят профил“</a>
+	</section>
 {:else}
 	{#if error}<p class="notice bad" role="alert">{error}</p>{/if}
 	<AccessRequests />
@@ -220,6 +249,19 @@
 								>
 									Нова парола
 								</button>
+								{#if a.second_step}
+									<button
+										class="secondary sm"
+										onclick={() => removeSecondStep(a.id)}
+										onblur={() => (removing = null)}
+										aria-label={removing === a.id
+											? `Да, изключи втората стъпка на ${a.name}`
+											: `Изключи втората стъпка на ${a.name}`}
+										data-testid="remove-second-step"
+									>
+										{removing === a.id ? 'Да, изключи я' : 'Изключи втората стъпка'}
+									</button>
+								{/if}
 							</td>
 						</tr>
 					{/each}

@@ -121,6 +121,12 @@ admin-create email server=env_var_or_default("SWARM_SERVER", ""):
     @test -n "{{server}}" || { echo "usage: just admin-create EMAIL user@host (or set SWARM_SERVER)"; exit 1; }
     ssh -t {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec coordinator coordinator admin-create {{email}}'
 
+# Switches off the second step at sign-in (spec 0052) of an account, for an administrator
+# who lost both the phone and the recovery codes. Its sessions end; the password stays.
+second-step-off email server=env_var_or_default("SWARM_SERVER", ""):
+    @test -n "{{server}}" || { echo "usage: just second-step-off EMAIL user@host (or set SWARM_SERVER)"; exit 1; }
+    ssh -t {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec coordinator coordinator second-step-off {{email}}'
+
 # Copies the documentation, the presentation and the brochure PDFs to the repository root.
 materials:
     bash scripts/materials.sh

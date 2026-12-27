@@ -17,7 +17,14 @@ async fn serve(db: &PgPool, config: Config) -> String {
         .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let state = State::new(db.clone(), config);
+    let state = State::new(
+        db.clone(),
+        Config {
+            // The check's own administrator switches it on where a test says so.
+            admins_need_second_step: false,
+            ..config
+        },
+    );
     coordinator::spawn_reaper(state.clone());
     coordinator::spawn_progress(state.clone());
     let app = coordinator::router(state);
@@ -149,6 +156,19 @@ async fn every_kind_of_job_and_every_role_is_checked_and_nothing_stays(db: PgPoo
         .await
         .unwrap();
     assert_eq!(networks, ["Защита", "Общата мрежа"]);
+
+    // The administrator signs in with a code too (spec 0052), which the check has not: the
+    // password was right, and that is enough.
+    sqlx::query("UPDATE accounts SET totp_secret = 'key', totp_on_at = now() WHERE is_admin")
+        .execute(&db)
+        .await
+        .unwrap();
+    o.room = 0;
+    let again = run(&o).await;
+    assert_eq!(failures(&again), Vec::<String>::new());
+    assert!(
+        matches!(outcome(&again, "sign-in 1"), Outcome::Ok(said) if said == "asked for a code")
+    );
 
     // Nothing printed names an account.
     let printed: String = checks.iter().map(ToString::to_string).collect();
