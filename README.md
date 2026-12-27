@@ -167,4 +167,5 @@ docs/         спецификации, измервания, тестове, д
 
 Направление „Разпределени приложения“ на Националния есенен турнир по информационни технологии „Джон Атанасов“ 2026: второ място.
 
-Свободен софтуер под [GPL-3.0](LICENSE). Принос: [CONTRIBUTING.md](CONTRIBUTING.md) · сигурност: [SECURITY.md](SECURITY.md) · [кодекс на поведение](CODE_OF_CONDUCT.md) · [промени](CHANGELOG.md).
+Свободен софтуер под [GPL-3.0](LICENSE). Готовите набори от белтъци са от
+[UniProt](https://www.uniprot.org), издание 2026_04, с лиценз [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Принос: [CONTRIBUTING.md](CONTRIBUTING.md) · сигурност: [SECURITY.md](SECURITY.md) · [кодекс на поведение](CODE_OF_CONDUCT.md) · [промени](CHANGELOG.md).

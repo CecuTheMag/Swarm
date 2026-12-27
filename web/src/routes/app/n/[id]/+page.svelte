@@ -73,6 +73,13 @@
 			show: !view.public
 		},
 		{
+			href: resolve('/app/n/[id]/start/protein', { id }),
+			icon: 'dna' as const,
+			title: 'Познай белтъка',
+			text: 'Кой е, на кое животно прилича и какво се е променило',
+			show: true
+		},
+		{
 			href: '#add',
 			icon: 'phone' as const,
 			title: 'Добави компютри',

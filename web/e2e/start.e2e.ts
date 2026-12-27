@@ -33,10 +33,10 @@ const wish = (page: Page, name: string) => page.getByTestId('wish').filter({ has
 const sideways = (page: Page) =>
 	page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
-test('four sections and five choices; the rest is one button away and stays', async ({ page }) => {
+test('four sections and six choices; the rest is one button away and stays', async ({ page }) => {
 	const { url } = await createNetwork(page, 'Начало');
 	await expect(tabs(page).getByRole('link')).toHaveText(['Начало', 'Задачи', 'Компютри', 'Хора']);
-	await expect(page.getByTestId('wish')).toHaveCount(5);
+	await expect(page.getByTestId('wish')).toHaveCount(6);
 
 	// An address leads to its section, which is then among the tabs.
 	await page.goto(`${url}/rules`);
@@ -130,7 +130,7 @@ test('nothing is cut off on a small phone, and the keyboard is enough', async ({
 	await page.setViewportSize({ width: 320, height: 640 });
 	const { url } = await createNetwork(page, 'Телефон');
 	expect(await sideways(page)).toBeLessThanOrEqual(0);
-	for (const what of ['timetable', 'recording', 'texts', 'experiment']) {
+	for (const what of ['timetable', 'recording', 'texts', 'experiment', 'protein']) {
 		await page.goto(`${url}/start/${what}`);
 		await expect(page.getByTestId('ready')).toBeVisible();
 		expect(await sideways(page), what).toBeLessThanOrEqual(0);

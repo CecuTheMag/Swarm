@@ -654,6 +654,29 @@
 	"lib/files/xlsx.ts": {
 		"Лист {0}": "Sheet {0}"
 	},
+	"lib/proteins/questions.ts": {
+		"Кръвна проба": "Blood sample",
+		"Белтък от кръвта на болен човек. Кой е и коя буква в него е различна?": "A protein from the blood of a sick person. Which is it, and which letter in it is different?",
+		"Белтък от кръвната проба": "Protein from the blood sample",
+		"Роднините на кашалота": "The sperm whale's relatives",
+		"Белтъкът, с който мускулите на кашалота пазят кислород. На кое животно прилича най-много?": "The protein that stores oxygen in a sperm whale's muscles. Which animal's is most like it?",
+		"Миоглобин на кашалот": "Myoglobin of a sperm whale",
+		"Човекът сред животните": "Humans among the animals",
+		"Хемоглобинът на човека до този на маймуни, коне, птици и риби.": "Human haemoglobin beside that of monkeys, horses, birds and fish.",
+		"Хемоглобин на човек": "Haemoglobin of a human",
+		"Инсулин за хората": "Insulin for people",
+		"Преди хората с диабет получаваха инсулин от животни. Чий е най-близо до нашия?": "People with diabetes used to get insulin from animals. Whose is nearest to ours?",
+		"Инсулин на човек": "Insulin of a human",
+		"Белтъци на животни": "Proteins of animals",
+		"Всички човешки белтъци": "All human proteins",
+		"Белтъците не се заредиха. Опитайте пак.": "The proteins did not load. Try again.",
+		"Поставете само един белтък.": "Paste one protein only.",
+		"Поставете буквите на белтъка.": "Paste the letters of the protein.",
+		"„{0}“ не е буква на аминокиселина.": "“{0}” is not a letter of an amino acid.",
+		"Твърде кратко е: нужни са поне 10 букви.": "Too short: at least 10 letters are needed.",
+		"Най-много {0} букви, а са {1}.": "At most {0} letters, and there are {1}.",
+		"Това прилича на ДНК. Тук се търсят белтъци, в които има и други букви.": "This looks like DNA. Here we search proteins, which have other letters too."
+	},
 	"lib/school/WeekPicker.svelte": {
 		"отсъства": "away",
 		"на разположение": "available",
@@ -1312,7 +1335,9 @@
 		"QR код на връзката за включване": "QR code of the join link",
 		"Цял кабинет с Windows": "A whole room with Windows",
 		"Направи опит": "Run an experiment",
-		"Епидемия, махало, магнит и още, с много настройки": "Epidemic, pendulum, magnet and more, with many settings"
+		"Епидемия, махало, магнит и още, с много настройки": "Epidemic, pendulum, magnet and more, with many settings",
+		"Познай белтъка": "Which protein is it",
+		"Кой е, на кое животно прилича и какво се е променило": "What it is, which animal's it is like, and what has changed"
 	},
 	"routes/app/n/[id]/api/+page.svelte": {
 		"API · {0} · Рояк": "API · {0} · Royak",
@@ -1626,8 +1651,22 @@
 		"Скрий": "Hide",
 		"Подрежда се…": "Lining up…",
 		"Оценка {0} · еднакви {1} от {2} ({3}) · сходни {4} ({5}) · пропуски {6}": "Score {0} · identical {1} of {2} ({3}) · similar {4} ({5}) · gaps {6}",
-		"Търсена {0} {1} {2}\n                {3}\nБаза    {4} {5} {6}\n\n": "Query   {0} {1} {2}\n                {3}\nMatch   {4} {5} {6}\n\n",
-		"Двойката е твърде голяма, за да се покаже подравняването: оценка {0}, свършва при буква {1} от търсената и {2} от последователността в базата.": "The pair is too large to show the alignment: score {0}, it ends at letter {1} of the query and {2} of the sequence in the database."
+		"Двойката е твърде голяма, за да се покаже подравняването: оценка {0}, свършва при буква {1} от търсената и {2} от последователността в базата.": "The pair is too large to show the alignment: score {0}, it ends at letter {1} of the query and {2} of the sequence in the database.",
+		"Търсена": "Query",
+		"Животно": "Animal",
+		"Попадения": "Hits",
+		"Еднакви букви": "Same letters",
+		"Еднакви, %": "Same, %",
+		"Попадения.xlsx": "Hits.xlsx",
+		"Изтегли за Excel": "Download for Excel",
+		"Ново търсене": "New search",
+		"Белтъци може да сравнява всеки компютър или телефон с отворена страница на Рояк.": "Any computer or phone with Royak's page open can compare proteins.",
+		"Търсене в последователности": "Sequence search",
+		"Еднакви": "Same",
+		"„Еднакви“ е делът на еднаквите букви в подравнената част. Оценката е по-висока, колкото по-дълга и по-точна е приликата.": "“Same” is the share of equal letters in the part that lines up. The score is higher the longer and closer the likeness.",
+		"Белтъците са от": "The proteins are from",
+		"(CC BY 4.0). За учене е, не е медицинско изследване.": "(CC BY 4.0). For learning, not a medical test.",
+		"База": "Match"
 	},
 	"routes/app/n/[id]/jobs/[job]/answers/+page.svelte": {
 		"чака устройства": "waiting for devices",
@@ -2131,6 +2170,25 @@
 		"И още {0}.": "And {0} more.",
 		"Опити може да смята всеки компютър или телефон с отворена страница на Рояк.": "Any computer or phone with Royak's page open can compute experiments."
 	},
+	"routes/app/n/[id]/start/protein/+page.svelte": {
+		"Изчакайте белтъците да се заредят.": "Wait for the proteins to load.",
+		"Моят белтък": "My protein",
+		"Познай белтъка": "Which protein is it",
+		"Белтъците са дълги думи от двайсет букви. Устройствата сравняват един от тях с хиляди други и намират на кой прилича най-много.": "Proteins are long words of twenty letters. The devices compare one of them with thousands of others and find which it is most like.",
+		"Търси": "Search",
+		"Какво търсим?": "What are we looking for?",
+		"Мой белтък": "My protein",
+		"Поставяте буквите и избирате къде да се търси.": "Paste the letters and choose where to search.",
+		"Буквите, които се търсят ({0}):": "The letters searched for ({0}):",
+		"Буквите на белтъка": "The letters of the protein",
+		"Къде да се търси": "Where to search",
+		"Търси се в „{0}“: {1} белтъка, {2} букви.": "The search is in “{0}”: {1} proteins, {2} letters.",
+		"При пускане се изпращат около 13 MB.": "About 13 MB are sent when it starts.",
+		"Данните са от": "The data are from",
+		", издание 2026_04, с лиценз": ", release 2026_04, licensed",
+		". За учене е, не е медицинско изследване.": ". For learning, not a medical test.",
+		"Белтъци може да сравнява всеки компютър или телефон с отворена страница на Рояк.": "Any computer or phone with Royak's page open can compare proteins."
+	},
 	"routes/app/n/[id]/start/recording/+page.svelte": {
 		"Записът се отваря…": "Opening the recording…",
 		"В записа няма звук.": "The recording has no sound.",
@@ -2387,7 +2445,10 @@
 		"След „Пусни опита“ графиката се попълва, докато устройствата смятат. Изберете кой резултат и според коя настройка да показва. Всичко се изтегля за Excel.": "After “Run the experiment” the chart fills in while the devices compute. Choose which result it shows and against which setting. Everything can be downloaded for Excel.",
 		"Един и същ ред дава един и същ резултат на всяко устройство, и там, където има случайност. За нов късмет сменете „Номер на опита“. Опитите са опростени модели за час: не предсказват истинска епидемия и не са съвет за пари.": "The same row gives the same result on every device, also where chance plays a part. For another draw change the “Trial number”. The experiments are simplified models for a class: they do not predict a real epidemic and are no advice about money.",
 		"Опит с много настройки": "Experiment with many settings",
-		"Едно изчисление с много различни числа и графика на резултатите (вж. по-горе).": "One calculation with many different numbers, and a chart of the results (see above)."
+		"Едно изчисление с много различни числа и графика на резултатите (вж. по-горе).": "One calculation with many different numbers, and a chart of the results (see above).",
+		"Учител: познай белтъка": "Teacher: which protein is it",
+		"В „Начало“ натиснете „Познай белтъка“. Готови са четири въпроса за час по биология: кръвна проба с една сменена буква, роднините на кашалота, хемоглобинът на човека сред животните и инсулинът. Може да поставите и буквите на друг белтък.": "In “Home” press “Which protein is it”. Four questions for a biology class are ready: a blood sample with one letter changed, the sperm whale's relatives, human haemoglobin among the animals, and insulin. You can also paste the letters of another protein.",
+		"Устройствата сравняват търсения белтък буква по буква с избраните: 231 белтъка на животни или всички 20 429 проверени човешки белтъка. Класацията казва на кое животно е всеки и колко букви са еднакви, а „Подравняване“ показва къде точно се различават. Данните са от UniProt.": "The devices compare the protein letter by letter with those chosen: 231 proteins of animals, or all 20,429 reviewed human proteins. The ranking says which animal each belongs to and how many letters are the same, and “Alignment” shows exactly where they differ. The data are from UniProt."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",

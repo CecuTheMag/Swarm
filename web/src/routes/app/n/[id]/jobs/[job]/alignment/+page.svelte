@@ -5,7 +5,12 @@
 	import { api, failureText, isMissing } from '#lib/api.ts';
 	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import { alignmentBlocks } from '#lib/sw.ts';
+	import ReadyNote from '#lib/console/ReadyNote.svelte';
+	import TellMe from '#lib/console/TellMe.svelte';
+	import { saveFile } from '#lib/files/save.ts';
+	import { writeXlsx, XLSX_TYPE } from '#lib/files/xlsx.ts';
+	import { known, SETS } from '#lib/proteins/questions.ts';
+	import { alignmentText } from '#lib/sw.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -55,6 +60,69 @@
 		failed: 'неуспешна'
 	};
 	const kind = $derived(params?.alphabet === 'dna' ? 'ДНК' : 'белтъци');
+
+	/** Whether the search was among the proteins the site carries (spec 0064). */
+	const prepared = $derived(
+		Object.values(SETS).some(
+			(s) => s.proteins === params?.sequences && s.letters === params?.letters
+		)
+	);
+
+	/** Rounded down: one letter changed among a thousand is not 100 %. */
+	const percent = (share: number) => `${(Math.floor(share * 1000) / 10).toLocaleString('bg-BG')} %`;
+
+	/** How many letters are the same, by query and hit: asked for one after another once the
+	    search is over, for as many as a page can wait for. */
+	let same = $state<Record<string, { of: number; share: number }>>({});
+	const MOST_SHARES = 200;
+	const MOST_CELLS = 5_000_000;
+	$effect(() => {
+		if (!result) return;
+		const at = base;
+		const hits = result.queries
+			.flatMap((q, qi) => q.hits.map((h, hi) => ({ qi, hi, cells: q.length * h.length })))
+			.filter((h) => h.cells <= MOST_CELLS)
+			.slice(0, MOST_SHARES);
+		let left = false;
+		void (async () => {
+			for (const { qi, hi } of hits) {
+				if (left) return;
+				try {
+					const a = await api<SwAlignment>(`${at}/alignment?query=${qi}&hit=${hi}`);
+					if (left) return;
+					if (a.columns > 0) {
+						same[`${qi} ${hi}`] = { of: a.identities, share: a.identities / a.columns };
+					}
+				} catch {
+					// The table is complete without the shares; the button says what is wrong.
+					return;
+				}
+			}
+		})();
+		return () => (left = true);
+	});
+
+	function excel() {
+		const rows = result!.queries.flatMap((q, qi) =>
+			q.hits.map((h, hi) => {
+				const share = same[`${qi} ${hi}`];
+				const k = known(h.name);
+				return [
+					q.name,
+					hi + 1,
+					k?.animal ?? '',
+					k ? `${k.protein}, ${k.latin}` : h.name,
+					h.length,
+					h.score,
+					share ? share.of : '',
+					share ? Math.floor(share.share * 1000) / 10 : ''
+				];
+			})
+		);
+		const head = ['Търсена', '№', 'Животно', 'Последователност', 'Дължина', 'Оценка'];
+		const sheet = { name: 'Попадения', rows: [[...head, 'Еднакви букви', 'Еднакви, %'], ...rows] };
+		saveFile('Попадения.xlsx', XLSX_TYPE, writeXlsx([sheet]));
+	}
 
 	/** The alignment open, by query and rank. */
 	let open = $state<{ query: number; hit: number } | null>(null);
@@ -130,10 +198,25 @@
 		<div class="progress" aria-hidden="true">
 			<div style:width="{(100 * job.units_done) / Math.max(job.units_total, 1)}%"></div>
 		</div>
-		{#if admin && running}
-			<div class="actions">
+		<div class="actions">
+			{#if result}
+				<button onclick={excel} data-testid="hits-excel">Изтегли за Excel</button>
+			{/if}
+			{#if prepared}
+				<a class="button secondary" href={resolve('/app/n/[id]/start/protein', { id })}>
+					Ново търсене
+				</a>
+			{/if}
+			{#if admin && running}
 				<ConfirmButton label="Спри" confirm="Да се спре ли търсенето?" onconfirm={stop} />
-			</div>
+			{/if}
+		</div>
+		{#if running}
+			<ReadyNote
+				job={job.id}
+				which="Белтъци може да сравнява всеки компютър или телефон с отворена страница на Рояк."
+			/>
+			<TellMe job={job.id} name="Търсене в последователности" />
 		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>
@@ -163,16 +246,25 @@
 									<th scope="col">Последователност</th>
 									<th scope="col" class="num">Дължина</th>
 									<th scope="col" class="num">Оценка</th>
+									<th scope="col" class="num">Еднакви</th>
 									<th scope="col"><span class="visually-hidden">Подравняване</span></th>
 								</tr>
 							</thead>
 							<tbody>
 								{#each q.hits as h, hi (h.target)}
+									{@const k = known(h.name)}
+									{@const share = same[`${qi} ${hi}`]}
 									<tr class:open={open?.query === qi && open.hit === hi}>
 										<td class="num">{hi + 1}</td>
-										<td class="name">{h.name}</td>
+										<td class="name">
+											{#if k}
+												<strong>{k.animal}</strong>
+												<span class="muted latin">{k.protein}, <i>{k.latin}</i></span>
+											{:else}{h.name}{/if}
+										</td>
 										<td class="num">{h.length.toLocaleString('bg-BG')}</td>
 										<td class="num">{h.score}</td>
+										<td class="num" data-testid="same">{share ? percent(share.share) : ''}</td>
 										<td>
 											<button
 												class="secondary sm"
@@ -186,7 +278,7 @@
 									</tr>
 									{#if open?.query === qi && open.hit === hi}
 										<tr class="detail">
-											<td colspan="5">
+											<td colspan="6">
 												{#if aligning}
 													<p class="muted">Подрежда се…</p>
 												{:else if alignment}
@@ -196,9 +288,11 @@
 															({pct(alignment.identities, alignment.columns)}) · сходни {alignment.positives}
 															({pct(alignment.positives, alignment.columns)}) · пропуски {alignment.gaps}
 														</p>
-														<pre
-															class="rows"
-															data-testid="alignment-rows">{#each alignmentBlocks(alignment) as b, bi (bi)}{`Търсена ${String(b.queryStart).padStart(6)} ${b.query} ${b.queryEnd}\n                ${b.middle}\nБаза    ${String(b.targetStart).padStart(6)} ${b.target} ${b.targetEnd}\n\n`}{/each}</pre>
+														<pre class="rows" data-testid="alignment-rows">{alignmentText(
+																alignment,
+																'Търсена',
+																'База'
+															)}</pre>
 													{:else}
 														<p class="muted">
 															Двойката е твърде голяма, за да се покаже подравняването: оценка {alignment.score},
@@ -217,6 +311,15 @@
 				{/if}
 			</section>
 		{/each}
+		<p class="muted credit">
+			„Еднакви“ е делът на еднаквите букви в подравнената част. Оценката е по-висока, колкото
+			по-дълга и по-точна е приликата.
+			{#if prepared}
+				Белтъците са от
+				<a href="https://www.uniprot.org" target="_blank" rel="noopener">UniProt</a> (CC BY 4.0). За учене
+				е, не е медицинско изследване.
+			{/if}
+		</p>
 	{/if}
 {/if}
 
@@ -246,6 +349,7 @@
 	}
 	.head {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-3);
 	}
 	.title {
@@ -255,7 +359,7 @@
 		flex-wrap: wrap;
 	}
 	.title > div {
-		flex: 1;
+		flex: 1 1 210px;
 		min-width: 0;
 	}
 	.title p {
@@ -273,11 +377,19 @@
 	}
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--s-2);
 	}
 	.num {
 		text-align: right;
 		font-variant-numeric: tabular-nums;
+	}
+	.latin {
+		display: block;
+	}
+	.credit {
+		margin: var(--s-4) 0 0;
+		font-size: var(--text-sm);
 	}
 	.name {
 		overflow-wrap: anywhere;

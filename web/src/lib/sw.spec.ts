@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignmentBlocks, parseQueries } from './sw.ts';
+import { alignmentBlocks, alignmentText, parseQueries } from './sw.ts';
 
 describe('sequence alignment helpers', () => {
 	it('reads queries from FASTA, or one query without a header', () => {
@@ -32,5 +32,20 @@ describe('sequence alignment helpers', () => {
 			[104, 107],
 			[108, 109]
 		]);
+	});
+
+	it('puts every mark between the two letters it compares', () => {
+		const rows = {
+			query_row: 'MVHLTPVEK',
+			middle: '|||||| ||',
+			target_row: 'MVHLTPEEK',
+			query_start: 1,
+			target_start: 1
+		};
+		const [query, middle, target] = alignmentText(rows, 'Търсена', 'База').split('\n');
+		const at = query.indexOf('MVHL');
+		expect(target.indexOf('MVHL')).toBe(at);
+		expect(middle.slice(at)).toBe(rows.middle);
+		expect(middle.slice(0, at).trim()).toBe('');
 	});
 });

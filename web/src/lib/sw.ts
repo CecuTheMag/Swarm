@@ -142,3 +142,23 @@ export function alignmentBlocks(
 	}
 	return blocks;
 }
+
+/** An alignment as fixed-width text: each block's three rows, the middle one's marks exactly
+ *  between the letters they compare. */
+export function alignmentText(
+	a: Parameters<typeof alignmentBlocks>[0],
+	query: string,
+	target: string
+): string {
+	const wide = Math.max(query.length, target.length);
+	const row = (name: string, start: number) => `${name.padEnd(wide)} ${String(start).padStart(6)} `;
+	return alignmentBlocks(a)
+		.map((b) =>
+			[
+				`${row(query, b.queryStart)}${b.query} ${b.queryEnd}`,
+				`${' '.repeat(wide + 8)}${b.middle}`,
+				`${row(target, b.targetStart)}${b.target} ${b.targetEnd}`
+			].join('\n')
+		)
+		.join('\n\n');
+}

@@ -1448,3 +1448,16 @@ exact answer.
 
 The longest run the limits allow takes 3.1 s there (a magnet of 200 × 200, 5 000 rounds); a row of
 the tables the page begins with, under 0.2 s.
+
+## The ready protein search (spec 0064), 27 December 2026
+
+The prepared sets, from UniProt release 2026_04 (CC BY 4.0): 20,429 human proteins, 11,417,710 letters, 7.1 MB
+compressed; 231 proteins of animals, 30,833 letters, 9.5 kB compressed.
+
+- **One processor thread** of an Apple M1 Max, WebAssembly (Node), human haemoglobin beta (147 letters) against
+  every human protein: **5.6 s** (three runs, 5.58–5.61), 1.68·10⁹ cells. The swarm splits it in 9 parts.
+- **The answers**, checked by the site's tests with the same kernel: the changed blood protein is haemoglobin beta,
+  146 of 147 letters the same; the sperm whale's myoglobin is nearest to the pygmy sperm whale's, then other whales
+  and dolphins; human haemoglobin beta's first four are the human, the chimpanzee, the bonobo and the gorilla.
+
+Not measured: the time on a phone, and in a classroom.
