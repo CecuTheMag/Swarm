@@ -409,6 +409,20 @@ pub fn install_machine(state: &Path, args: &[String], tray_port: u16) -> anyhow:
     )
 }
 
+/// Ends the agent and the tray of a whole-computer installation, for a newer version to
+/// take their place.
+#[cfg(windows)]
+pub fn stop_machine() -> anyhow::Result<()> {
+    let _ = crate::tray_start::stop_everywhere();
+    crate::tray_start::remove()?;
+    remove_service()
+}
+
+#[cfg(not(windows))]
+pub fn stop_machine() -> anyhow::Result<()> {
+    bail!("installing for the whole computer is for Windows")
+}
+
 #[cfg(not(windows))]
 pub fn install_machine(_: &Path, _: &[String], _: u16) -> anyhow::Result<()> {
     bail!("installing for the whole computer is for Windows")

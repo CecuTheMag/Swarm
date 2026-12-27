@@ -141,7 +141,7 @@ pub fn control(rules: &NetworkRules, device: &DeviceRecord, now: Timestamp) -> D
 
 /// A join code: short enough to type, from letters and digits that cannot be confused.
 pub fn new_join_code() -> String {
-    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    const ALPHABET: &[u8] = protocol::JOIN_CODE_ALPHABET;
     let mut bytes = [0u8; 10];
     getrandom::fill(&mut bytes).expect("the OS has a random source");
     bytes

@@ -94,7 +94,7 @@ jobs:
       - name: The .msi installs per user, runs, and its removal leaves nothing
         shell: pwsh
         run: |
-          $msi = (Get-ChildItem dist\*.msi).FullName
+          $msi = (Get-ChildItem dist\swarm-agent-*.msi).FullName
           $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "install: $($p.ExitCode)" }
           $exe = "$env:LOCALAPPDATA\Programs\Swarm Agent\swarm-agent.exe"
@@ -162,6 +162,57 @@ jobs:
           }
           if (Get-Process swarm-agent, swarm-tray -ErrorAction SilentlyContinue) { throw 'still running' }
           if (Test-Path $exe) { throw 'program left behind' }
+          $global:LASTEXITCODE = 0
+      - name: The lab installer takes the code from its name, and leaves nothing (spec 0051)
+        shell: pwsh
+        run: |
+          $built = (Get-ChildItem dist\swarm-lab-*.msi).FullName
+          $exe = "$env:ProgramFiles\Swarm Agent\swarm-agent.exe"
+          $state = "$env:ProgramData\swarm-agent"
+          $options = '--url ws://127.0.0.1:9/ws/worker --when always --status-port 17713'
+          function Msi($arguments, $log) {
+            (Start-Process msiexec -ArgumentList "$arguments /qn /l*v $log" -Wait -PassThru).ExitCode
+          }
+          function Clean {
+            foreach ($path in $exe, $state) { if (Test-Path $path) { throw "there: $path" } }
+            foreach ($task in 'Swarm agent', 'Swarm agent tray') {
+              schtasks /Query /TN $task 2>$null | Out-Null
+              if ($LASTEXITCODE -eq 0) { throw "there: $task" }
+            }
+            if (Get-Process swarm-agent, swarm-tray -ErrorAction SilentlyContinue) { throw 'running' }
+          }
+          function Joined($code) {
+            $xml = schtasks /Query /TN 'Swarm agent' /XML | Out-String
+            if ($xml -notlike "*--join $code*") { throw "the task does not join ${code}: $xml" }
+            for ($i = 0; $i -lt 60; $i++) {
+              try { $s = Invoke-RestMethod http://127.0.0.1:17713/status; break } catch { Start-Sleep 1 }
+            }
+            if (-not $s.shared) { throw 'the agent does not answer as a shared one' }
+          }
+
+          # No code: refuses and changes nothing.
+          $code = Msi "/i `"$built`" OPTIONS=`"$options`"" none.log
+          if ($code -eq 0) { throw 'installed without a code' }
+          Clean
+
+          # The code in its name, as a browser names a second download, in a folder with spaces.
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\Нова папка"
+          $named = "$folder\Royak-7kq2m9xwpa (1).msi"
+          Copy-Item $built $named
+          $code = Msi "/i `"$named`" OPTIONS=`"$options`"" named.log
+          if ($code -ne 0) { Get-Content named.log -Tail 60; throw "install: $code" }
+          Joined '7kq2m9xwpa'
+          $code = Msi "/x `"$named`"" remove.log
+          if ($code -ne 0) { Get-Content remove.log -Tail 60; throw "remove: $code" }
+          Clean
+
+          # Given as a parameter, as a script for many computers does.
+          $code = Msi "/i `"$built`" JOIN=abcdefghjk OPTIONS=`"$options`"" given.log
+          if ($code -ne 0) { Get-Content given.log -Tail 60; throw "install: $code" }
+          Joined 'abcdefghjk'
+          $code = Msi "/x `"$built`"" remove2.log
+          if ($code -ne 0) { Get-Content remove2.log -Tail 60; throw "remove: $code" }
+          Clean
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
         with:
