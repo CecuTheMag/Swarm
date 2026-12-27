@@ -64,8 +64,14 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
     ssh {{server}} 'test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)'
     # What private data is sealed with in the database (spec 0054): made there, never printed.
     ssh {{server}} 'grep -q "^SWARM_DATA_KEY=" ~/swarm.env || (umask 077 && echo "SWARM_DATA_KEY=$(openssl rand -base64 32)" >> ~/swarm.env)'
+    # The passwords of the database's two users (spec 0059), the same way.
+    ssh {{server}} 'for name in SWARM_DB_PASSWORD SWARM_DB_ADMIN_PASSWORD; do grep -q "^$name=" ~/swarm.env || (umask 077 && echo "$name=$(openssl rand -hex 24)" >> ~/swarm.env); done'
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
-    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans'
+    ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml build --pull && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --remove-orphans'
+
+# Whether each service on the server is as much apart as it should be (spec 0058).
+apart-check server=env_var_or_default("SWARM_SERVER", ""):
+    ssh {{server}} 'sh ~/swarm/scripts/apart-check.sh swarm'
 
 # Spec 0023, acceptance 4: the server stack on this machine, a job through it, and
 # packet captures on every hop in which none of its marker values may appear (as CI).
@@ -188,6 +194,7 @@ public server=env_var_or_default("SWARM_SERVER", ""):
 stack:
     test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)
     grep -q '^SWARM_DATA_KEY=' ~/swarm.env || echo "SWARM_DATA_KEY=$(openssl rand -base64 32)" >> ~/swarm.env
+    for name in SWARM_DB_PASSWORD SWARM_DB_ADMIN_PASSWORD; do grep -q "^$name=" ~/swarm.env || echo "$name=$(openssl rand -hex 24)" >> ~/swarm.env; done
     grep -q '^SWARM_BACKUP_RECIPIENT=' ~/swarm.env \
       || echo "SWARM_BACKUP_RECIPIENT=$(sh scripts/backup-key.sh ~/.config/swarm/stack-backup.key)" >> ~/swarm.env
     docker compose -p swarm-stack --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans
@@ -203,7 +210,7 @@ fleet n="4" server=env_var_or_default("SWARM_SERVER", ""):
 # For the live demo (docs/competition/demo-day.md); it stops by itself once blocked.
 # A device that makes up every result joins the server's grid and is caught (spec 0004).
 cheater server=env_var_or_default("SWARM_SERVER", ""):
-    ssh {{server}} 'docker run --rm --network swarm_default --volume swarm_tls:/tls:ro --label com.centurylinklabs.watchtower.enable=false swarm-coordinator sim-worker --url wss://coordinator:7700/ws/worker --ca /tls/ca.pem --cheat-rate 1 --delay-ms 1000'
+    ssh {{server}} 'docker run --rm --network swarm_inside --volume swarm_tls:/tls:ro --label com.centurylinklabs.watchtower.enable=false swarm-coordinator sim-worker --url wss://coordinator:7700/ws/worker --ca /tls/ca.pem --cheat-rate 1 --delay-ms 1000'
 
 # Restores the server's latest nightly dump into a scratch database and compares row
 # counts with the live one (deploy/backup). The live database is only read. The dump is

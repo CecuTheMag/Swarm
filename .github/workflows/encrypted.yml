@@ -2,7 +2,8 @@ name: Encrypted traffic
 
 # Spec 0023, acceptance 4: the server stack, a job sent through it, and packet captures
 # on every hop (edge, proxy to coordinator and site, coordinator to PostgreSQL) in which
-# none of the job's marker values may appear. scripts/capture-check.sh does it; this
+# none of the job's marker values may appear; and spec 0058: whether each service is as
+# much apart from the rest as it should be. scripts/capture-check.sh does it; this
 # runs it whenever what is on those hops may have changed, and by hand.
 on:
   push:
@@ -13,6 +14,7 @@ on:
       - "deploy/**"
       - "Cargo.lock"
       - "scripts/capture-check.sh"
+      - "scripts/apart-check.sh"
       - ".github/workflows/encrypted.yml"
   pull_request:
     paths:
@@ -21,6 +23,7 @@ on:
       - "deploy/**"
       - "Cargo.lock"
       - "scripts/capture-check.sh"
+      - "scripts/apart-check.sh"
       - ".github/workflows/encrypted.yml"
   workflow_dispatch:
 

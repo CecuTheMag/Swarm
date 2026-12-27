@@ -21,9 +21,12 @@ used=$(psql -d postgres -Atc "SELECT count(*) FROM pg_stat_activity WHERE datnam
 [ "$used" -eq 0 ] || { echo "$LIVE is in use: stop the coordinator first" >&2; exit 1; }
 
 dropdb --if-exists "$NEW"
-createdb "$NEW"
+# The coordinator's own user, where there is one (postgres/roles.sh), owns what is restored.
+owner=$(psql -d postgres -Atc "SELECT rolname FROM pg_roles WHERE rolname = 'swarm_app'")
+owner=${owner:-$PGUSER}
+createdb --owner="$owner" "$NEW"
 age --decrypt --identity "$IDENTITY" "$DUMP" \
-  | pg_restore --exit-on-error --no-owner --dbname="$NEW" \
+  | pg_restore --exit-on-error --no-owner --role="$owner" --dbname="$NEW" \
   || { dropdb "$NEW"; echo "the dump did not restore; $LIVE is untouched" >&2; exit 1; }
 # Both names change or neither does.
 psql -q -d postgres -v ON_ERROR_STOP=1 --single-transaction \

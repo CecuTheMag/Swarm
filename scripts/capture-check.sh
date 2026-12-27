@@ -33,13 +33,17 @@ TOKEN="tok$(random_of a-z0-9 32)"
 CONTROL="ctl$(random_of a-z0-9 24)"
 COOKIE="ck$(random_of a-z0-9 24)"
 DATA_KEY=$(openssl rand -base64 32)
+DB_PASSWORD=$(openssl rand -hex 24)
+DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+RECIPIENT=unused
 
 # The stack's bind mounts live under ${HOME}: a scratch one, so nothing is created in
 # the real home. Docker's own settings (contexts) stay where they are.
 export DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}
 compose() {
-	HOME="$WORK/home" SWARM_SUBMIT_TOKEN="$TOKEN" SWARM_BACKUP_RECIPIENT=unused \
-		SWARM_DATA_KEY="$DATA_KEY" \
+	HOME="$WORK/home" SWARM_SUBMIT_TOKEN="$TOKEN" SWARM_BACKUP_RECIPIENT="$RECIPIENT" \
+		SWARM_DATA_KEY="$DATA_KEY" SWARM_EDGE=swarm-cap-edge \
+		SWARM_DB_PASSWORD="$DB_PASSWORD" SWARM_DB_ADMIN_PASSWORD="$DB_ADMIN_PASSWORD" \
 		SWARM_PORT="$PORT" SWARM_LOCAL_PORT="$LOCAL_PORT" SWARM_PUBLIC_HOSTS=localhost \
 		docker compose -p "$PROJECT" -f "$ROOT/deploy/compose.server.yaml" "$@"
 }
@@ -71,12 +75,22 @@ for _ in $(seq 120); do
 done
 curl -sf --cacert "$CA" "https://localhost:$PORT/healthz" >/dev/null
 
+echo "== each service is apart from the rest (spec 0058)"
+compose build --quiet backup
+# A key nobody keeps: the backups of this stack are never read.
+RECIPIENT=$(docker run --rm --network none swarm-backup age-keygen 2>/dev/null | sed -n 's/.*public key: //p')
+compose up -d --no-build --no-deps backup
+sh "$ROOT/scripts/apart-check.sh" "$PROJECT"
+
 echo "== capturing in the proxy, the coordinator, the site and the database"
+# Made beforehand: from inside the stack's networks nothing can be downloaded (spec 0058).
+printf 'FROM %s\nRUN apk add -q --no-cache tcpdump\n' "${CAPTURE_IMAGE:-alpine:3}" |
+	docker build -q -t swarm-capture-tools - >/dev/null
 for service in proxy coordinator web postgres; do
 	id=$(compose ps -q "$service")
 	docker run -d --label swarm-capture=1 --net "container:$id" \
-		-v "$CAPTURES:/captures" "${CAPTURE_IMAGE:-alpine:3}" \
-		sh -c "apk add -q --no-cache tcpdump >/dev/null && touch /captures/$service.ready && exec tcpdump -i any -p -s 0 -U -w /captures/$service.pcap" >/dev/null
+		-v "$CAPTURES:/captures" swarm-capture-tools \
+		sh -c "touch /captures/$service.ready && exec tcpdump -i any -p -s 0 -U -w /captures/$service.pcap" >/dev/null
 done
 for service in proxy coordinator web postgres; do
 	for _ in $(seq 60); do [ -f "$CAPTURES/$service.ready" ] && break; sleep 1; done
@@ -129,7 +143,7 @@ for from in "https://localhost:$PORT localhost:$PORT" "https://localhost 192.0.2
 	origin=${from% *} host=${from#* }
 	session=$(curl -sf -D - -o /dev/null --cacert "$CA" -H "Origin: $origin" -H "Host: $host" -H 'content-type: application/json' \
 		-d "{\"email\":\"someone@swarm.test\",\"password\":\"$PASSWORD\"}" "https://localhost:$PORT/api/auth/login" |
-		tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')
+		tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \(swarm_session=[^;]*\).*/\1/p')
 	curl -sf -o /dev/null --cacert "$CA" -H "Origin: $origin" -H "Host: $host" -H "Cookie: $session" \
 		-H 'content-type: application/json' -d '{"name":"A room"}' "https://localhost:$PORT/api/networks" ||
 		{ echo "a signed-in person at $origin (Host $host) could not make a network"; exit 1; }

@@ -81,7 +81,10 @@ sql() { docker exec "$NET-db" psql -U swarm -Atc "$2" -d "$1"; }
 sql swarm "DELETE FROM jobs" >/dev/null
 if restore <"$WORK/other-key" >/dev/null 2>&1; then echo "restored with another key"; exit 1; fi
 [ "$(sql swarm 'SELECT count(*) FROM jobs')" = 0 ] || { echo "a failed restore changed the database"; exit 1; }
+# On a server the coordinator has a user of its own (spec 0059), who must own what comes back.
+sql postgres "CREATE ROLE swarm_app" >/dev/null
 restore <"$WORK/key"
+[ "$(sql swarm "SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'")" = swarm_app ] || { echo "the coordinator's user does not own the restored tables"; exit 1; }
 [ "$(sql swarm 'SELECT count(*) FROM jobs')" = 1 ] || { echo "the job did not come back"; exit 1; }
 old=$(sql postgres "SELECT datname FROM pg_database WHERE datname LIKE 'swarm\_before\_%'")
 [ "$(sql "$old" 'SELECT count(*) FROM jobs')" = 0 ] || { echo "the old database was not kept"; exit 1; }
