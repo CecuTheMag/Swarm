@@ -69,6 +69,34 @@ Useful options (`swarm-agent install --help` lists them all):
 
 Install again with other options to change them.
 
+## A computer room (Windows)
+
+A computer many people share needs the agent for the whole computer, not for whoever
+installed it ([spec 0051](specs/0051-a-lab-in-one-afternoon.md)). The network's page has an
+installer for that, „Цял кабинет с Windows“, whose name holds the network's code. Run it as
+an administrator, or silently on many computers:
+
+```
+msiexec /i "Royak-CODE.msi" /qn
+msiexec /i Royak.msi JOIN=CODE OPTIONS="--idle-minutes 10" /qn
+msiexec /x "Royak-CODE.msi" /qn
+```
+
+`OPTIONS` takes the options of `swarm-agent install`; the last line removes it, with its
+settings. Without the installer, `swarm-agent install --machine --join CODE` does the same.
+
+It starts with the computer, before anyone signs in, as Windows' account Local Service. It
+computes while nobody is signed in, or nobody has touched the computer for five minutes. The
+icon runs for everyone who signs in; if it is ended, the computer counts as in use. A pause
+lasts until everybody has signed out, and only an administrator changes the power. A newer
+installer goes over the old one; the computer stays the same device in the console.
+
+If a computer does not appear on the network's page, run on it as an administrator:
+
+```
+"C:\Program Files\Swarm Agent\swarm-agent.exe" check --machine
+```
+
 ## While it runs
 
 Besides the rules above, it waits while a program keeps the screen on or runs full
