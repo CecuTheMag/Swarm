@@ -78,6 +78,17 @@ test('the home page names the timetable and speech first, and leads to the guide
 	await expect(page.locator('#app')).toBeInViewport({ timeout: 30_000 });
 });
 
+// WebKit on a slow runner once took the click and never changed the page (run 52094029249).
+test('a link opens its page even when the browser never draws the cross-fade', async ({ page }) => {
+	await page.addInitScript(() => {
+		document.startViewTransition = (() => ({})) as unknown as Document['startViewTransition'];
+	});
+	await page.goto('/');
+	await page.getByRole('link', { name: 'Как се добавя кабинет' }).click();
+	await expect(page).toHaveURL('/guide#app');
+	await expect(page.locator('#app')).toBeInViewport({ timeout: 30_000 });
+});
+
 test('the guide adds a lab with the app, and keeps the command line folded away', async ({
 	page
 }) => {

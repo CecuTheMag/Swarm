@@ -11,6 +11,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import Logo from '#lib/ui/Logo.svelte';
 	import TabBar from '#lib/ui/TabBar.svelte';
+	import { crossFade } from '#lib/ui/page-change.ts';
 	import HiveBackdrop from '#lib/ui/HiveBackdrop.svelte';
 	import Bees from '#lib/ui/Bees.svelte';
 	import Toasts from '#lib/ui/Toasts.svelte';
@@ -102,12 +103,7 @@
 		if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			return;
 		}
-		return new Promise((done) => {
-			document.startViewTransition(async () => {
-				done();
-				await navigation.complete;
-			});
-		});
+		return crossFade((update) => document.startViewTransition(update), navigation.complete);
 	});
 
 	const year = new Date().getFullYear();
