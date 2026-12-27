@@ -126,6 +126,7 @@ describe('timetables', () => {
 			clashes: 0,
 			unavailable: 0,
 			pins_moved: 0,
+			class_excess: 0,
 			class_gaps: 0,
 			late_starts: 0,
 			subject_excess: 0,
@@ -228,5 +229,34 @@ describe('editing a timetable (spec 0015)', () => {
 		expect(pinned.lessons[0].pinned).toEqual([{ day: 0, period: 0 }]);
 		// Two hours of one lesson pinned at one slot cannot be.
 		expect(() => withPins(pinned, [0, 0, 2, 1], [1])).toThrow(/Два часа на 8А Математика/);
+	});
+});
+
+describe('shifts, rooms of a kind and a longest day (spec 0062)', () => {
+	const two = (count: number): TtSchool => ({
+		...school,
+		classes: [
+			{ name: '8А', unavailable: [], from: 1, max_per_day: 1 },
+			{ name: '8Б', unavailable: [], to: 1 }
+		],
+		rooms: [{ name: 'Салон', count }],
+		lessons: school.lessons.map((l) => ({ ...l, room: 0 }))
+	});
+
+	it('numbers the rooms, none twice at one time', () => {
+		const placed = placeAll(two(2), [1, 4, 1]);
+		expect(placed.map((p) => p.room)).toEqual(['Салон 1', 'Салон 1', 'Салон 2']);
+		expect(conflicts(two(2), placed)).toEqual([]);
+	});
+
+	it('names too few rooms, an hour outside the shift and a day too long', () => {
+		expect(conflicts(two(1), placeAll(two(1), [1, 4, 1]))).toEqual([
+			'Салон: 2 часа едновременно в понеделник, 2. час: 8А Математика, 8Б Физическо.'
+		]);
+		expect(conflicts(two(2), placeAll(two(2), [0, 1, 5]))).toEqual([
+			'8А Математика е в понеделник, 1. час, извън смяната на паралелката.',
+			'8Б Физическо е във вторник, 3. час, извън смяната на паралелката.',
+			'8А има 2 часа в понеделник, а най-много може 1.'
+		]);
 	});
 });

@@ -28,6 +28,28 @@ describe('school checks', () => {
 		expect(check(school())).toEqual([]);
 	});
 
+	it('count a shift, a longest day and several rooms of a kind (spec 0062)', () => {
+		const s = school();
+		// Five hours: two days of two do not hold them, two days of three do.
+		s.classes[0].from = 1;
+		expect(check(s).map((f) => f.text)).toEqual([
+			'8А има 5 часа седмично, а седмицата ѝ има 4 часа.'
+		]);
+		s.classes[0] = { name: '8А', unavailable: [], max_per_day: 2 };
+		expect(check(s)).toHaveLength(1);
+		s.classes[0] = { name: '8А', unavailable: [], from: 2, to: 5 };
+		expect(check(s)[0].text).toBe('Смяната на 8А не се побира в деня: той има 3 часа.');
+		// Two lessons pinned at one time in one room; two of the kind are enough.
+		const r = school();
+		r.classes.push({ name: '8Б', unavailable: [] });
+		const pe = { ...r.lessons[1], pinned: [{ day: 0, period: 0 }] };
+		r.teachers.push({ name: 'Илиев', unavailable: [] });
+		r.lessons = [pe, { ...pe, class: 1, teacher: 2 }];
+		expect(check(r)).toHaveLength(1);
+		r.rooms[0].count = 2;
+		expect(check(r)).toEqual([]);
+	});
+
 	it('find a class with more hours than its week', () => {
 		const s = school();
 		s.classes[0].unavailable = [{ day: 0, period: 0 }];

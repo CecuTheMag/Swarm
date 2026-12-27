@@ -860,7 +860,8 @@ macro_rules! device_fits {
             "
            -- Code written by others (a network's programs, Python tests: spec 0012,
            -- 0025) only where the device agreed to run it.
-           AND ((j.program_id IS NULL AND j.needs IS NULL) OR $4)
+           -- (A timetable's newer rules, spec 0062, are nobody's code.)
+           AND ((j.program_id IS NULL AND (j.needs IS NULL OR j.needs LIKE 'tt:%')) OR $4)
            -- A language model only for a device whose GPU can hold it (spec 0017).
            AND (j.min_gpu_buffer IS NULL OR j.min_gpu_buffer <=
                 (SELECT w.max_buffer_size FROM workers w WHERE w.id = $2))

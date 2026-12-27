@@ -35,7 +35,7 @@ pub struct Teacher {
     pub max_per_day: Option<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "TtClass"))]
 #[serde(deny_unknown_fields)]
 pub struct Class {
@@ -43,6 +43,18 @@ pub struct Class {
     /// Slots the class has no lessons (another activity, an afternoon off).
     #[serde(default)]
     pub unavailable: Vec<Slot>,
+    /// The class's shift (spec 0062): the first and the last period, from 0, it may have
+    /// lessons. Without them, the school's first and last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub from: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub to: Option<u8>,
+    /// Most periods the class may have in a day (spec 0062); more is a hard violation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub max_per_day: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +62,22 @@ pub struct Class {
 #[serde(deny_unknown_fields)]
 pub struct Room {
     pub name: String,
+    /// How many such rooms there are, 1 unless said (spec 0062): any of them will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub count: Option<u8>,
+}
+
+impl School {
+    /// Whether it has any of the rules of spec 0062, which devices of before refuse.
+    pub fn has_shifts_or_shared_rooms(&self) -> bool {
+        self.periods > 12
+            || self.rooms.iter().any(|r| r.count.is_some())
+            || self
+                .classes
+                .iter()
+                .any(|c| c.from.is_some() || c.to.is_some() || c.max_per_day.is_some())
+    }
 }
 
 /// A subject a class has with a teacher, `per_week` times a week.

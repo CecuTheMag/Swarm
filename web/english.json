@@ -455,7 +455,10 @@
 		"{0} е {1}, когато {2} отсъства.": "{0} is {1}, when {2} is away.",
 		"{0} е {1}, когато паралелката няма часове.": "{0} is {1}, when the class has no lessons.",
 		"{0}: закрепен {1}, а е {2}.": "{0}: pinned {1}, but is {2}.",
-		"Два часа на {0} {1} са закрепени {2}. Преместете единия.": "Two lessons of {0} {1} are pinned {2}. Move one of them."
+		"Два часа на {0} {1} са закрепени {2}. Преместете единия.": "Two lessons of {0} {1} are pinned {2}. Move one of them.",
+		"часове над позволените на ден за класа": "lessons over the class's daily limit",
+		"{0} е {1}, извън смяната на паралелката.": "{0} is {1}, outside the class's shift.",
+		"{0} има {1} часа {2}, а най-много може {3}.": "{0} has {1} lessons {2}, and may have at most {3}."
 	},
 	"lib/console/watch.svelte.ts": {
 		"Готово": "Done",
@@ -573,7 +576,8 @@
 		" и ": " and ",
 		"{0} има {1} закрепени часа {2}: {3}.": "{0} has {1} pinned lessons {2}: {3}.",
 		"{0}, {1}: {2} седмично ": "{0}, {1}: {2} a week ",
-		"при най-много {0} на ден: някои дни ще имат повече.": "with at most {0} a day: some days will have more."
+		"при най-много {0} на ден: някои дни ще имат повече.": "with at most {0} a day: some days will have more.",
+		"Смяната на {0} не се побира в деня: той има {1}.": "The shift of {0} does not fit in the day, which has {1}."
 	},
 	"lib/school/csv.ts": {
 		"Ред {0}: кавичките не са затворени.": "Line {0}: the quotes are not closed."

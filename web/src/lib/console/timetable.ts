@@ -26,6 +26,9 @@ const DAYS_IN = ['понеделник', 'вторник', 'сряда', 'чет
 export const atSlot = (day: number, period: number) =>
 	`${day === 1 ? 'във' : 'в'} ${dayPeriod(day, period)}`;
 
+/** On which day, inside a sentence: „в понеделник“. */
+const onDay = (day: number) => `${day === 1 ? 'във' : 'в'} ${DAYS_IN[day] ?? `ден ${day + 1}`}`;
+
 /** What a slot is pinned for: „за понеделник, 1. час“. */
 export const forSlot = (day: number, period: number) => `за ${dayPeriod(day, period)}`;
 
@@ -87,8 +90,31 @@ export function placeAll(school: TtSchool, slots: number[]): Placed[] {
 		}
 	});
 	if (placed.length !== slots.length) throw new Error('the timetable does not fit the school');
+	numberRooms(school, placed);
 	return placed;
 }
+
+/**
+ * Of several rooms of a kind (spec 0062), says which one each hour gets: „Компютърен
+ * кабинет 2“. They are given out in lesson order, none twice at one time; an hour there
+ * is no room left for keeps the bare name, and is among the conflicts.
+ */
+function numberRooms(school: TtSchool, placed: Placed[]) {
+	const taken = new Map<string, number>();
+	for (const p of placed) {
+		const room = school.lessons[p.lesson].room;
+		const count = room == null ? 1 : (school.rooms[room].count ?? 1);
+		if (count === 1) continue;
+		const at = `${room} ${p.day} ${p.period}`;
+		const n = (taken.get(at) ?? 0) + 1;
+		taken.set(at, n);
+		if (n <= count) p.room = `${p.room} ${n}`;
+	}
+}
+
+/** Whether a class may have a lesson in `period` of a day: it is within its shift. */
+export const inShift = (school: TtSchool, c: TtSchool['classes'][number], period: number) =>
+	period >= (c.from ?? 0) && period <= (c.to ?? school.periods - 1);
 
 export type View = { kind: 'class' | 'teacher'; index: number };
 
@@ -167,6 +193,7 @@ export const RULES: [keyof TtBreakdown, string, boolean][] = [
 	['clashes', 'застъпвания (учител, клас или стая на две места)', true],
 	['unavailable', 'часове, когато учителят или класът не може', true],
 	['pins_moved', 'закрепени часове не на мястото си', true],
+	['class_excess', 'часове над позволените на ден за класа', true],
 	['class_gaps', 'прозорци за учениците', false],
 	['late_starts', 'късно започващи дни', false],
 	['subject_excess', 'твърде много от един предмет в ден', false],
@@ -204,7 +231,10 @@ export function conflicts(school: TtSchool, placed: Placed[]): string[] {
 		}
 	}
 	for (const [key, hours] of at) {
-		if (hours.length < 2) continue;
+		const room = key.startsWith('r')
+			? school.rooms[school.lessons[hours[0].lesson].room!]
+			: undefined;
+		if (hours.length <= (room?.count ?? 1)) continue;
 		const when = atSlot(hours[0].day, hours[0].period);
 		const first = hours[0];
 		if (key.startsWith('t')) {
@@ -217,7 +247,7 @@ export function conflicts(school: TtSchool, placed: Placed[]): string[] {
 			);
 		} else {
 			out.push(
-				`${first.room}: ${hours.length} часа едновременно ${when}: ${hours.map(lessonText).join(', ')}.`
+				`${room!.name}: ${hours.length} часа едновременно ${when}: ${hours.map(lessonText).join(', ')}.`
 			);
 		}
 	}
@@ -230,8 +260,11 @@ export function conflicts(school: TtSchool, placed: Placed[]): string[] {
 		if (off(school.teachers[p.teacherIndex].unavailable, p)) {
 			out.push(`${lessonText(p)} е ${when}, когато ${p.teacher} отсъства.`);
 		}
-		if (off(school.classes[p.classIndex].unavailable, p)) {
+		const its = school.classes[p.classIndex];
+		if (off(its.unavailable, p)) {
 			out.push(`${lessonText(p)} е ${when}, когато паралелката няма часове.`);
+		} else if (!inShift(school, its, p.period)) {
+			out.push(`${lessonText(p)} е ${when}, извън смяната на паралелката.`);
 		}
 		const pin = p.pinned
 			? school.lessons[p.lesson].pinned?.[p.hour - firstHour.get(p.lesson)!]
@@ -240,6 +273,17 @@ export function conflicts(school: TtSchool, placed: Placed[]): string[] {
 			out.push(`${lessonText(p)}: закрепен ${forSlot(pin.day, pin.period)}, а е ${when}.`);
 		}
 	}
+	school.classes.forEach((c, i) => {
+		if (c.max_per_day == null) return;
+		for (let day = 0; day < school.days; day++) {
+			const n = new Set(
+				placed.filter((p) => p.classIndex === i && p.day === day).map((p) => p.period)
+			).size;
+			if (n > c.max_per_day) {
+				out.push(`${c.name} има ${n} часа ${onDay(day)}, а най-много може ${c.max_per_day}.`);
+			}
+		}
+	});
 	return out;
 }
 

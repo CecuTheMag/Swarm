@@ -173,6 +173,7 @@ impl Agent {
                 if let Some(p) = self.painter.get() {
                     c.push(protocol::templates::img::needs(&p.model.id));
                 }
+                c.push(tt::SHIFTS.to_owned());
                 c
             },
         }

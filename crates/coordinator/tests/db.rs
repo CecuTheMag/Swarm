@@ -1937,6 +1937,35 @@ async fn a_model_gets_no_more_units_than_its_slots(db: PgPool) {
     );
 }
 
+/// A timetable with shifts (spec 0062) waits for a device whose solver knows them, and
+/// that is not one that must have agreed to run others' code.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_timetable_with_shifts_only_goes_to_a_device_that_knows_them(db: PgPool) {
+    use protocol::templates::tt;
+    let mut school = timetable::sample::school(1, 2);
+    school.classes[0].max_per_day = Some(7);
+    let params = json!({"school": school, "searches": 1, "iterations": 10_000, "seed": 1});
+    let t = templates::get(tt::ID).unwrap();
+    let units = t.template.split(&params).unwrap();
+    db::create_job(&db, db::NewJob::new(PUBLIC_NETWORK, t, &params, units, 1))
+        .await
+        .unwrap();
+    let claim = async |w| {
+        db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg())
+            .await
+            .unwrap()
+    };
+    let old = worker_with(&db, vec!["python".into()]).await;
+    assert!(claim(old).await.is_none());
+    let new = worker_with(&db, vec![tt::SHIFTS.into()]).await;
+    sqlx::query("UPDATE workers SET community = false WHERE id = $1")
+        .bind(new)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(claim(new).await.is_some());
+}
+
 /// A device that holds the given capabilities, of a new client.
 async fn worker_with(db: &PgPool, capabilities: Vec<String>) -> Uuid {
     let id = Uuid::now_v7();

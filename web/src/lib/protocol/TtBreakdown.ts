@@ -5,7 +5,7 @@
  */
 export type TtBreakdown = { 
 /**
- * Extra lessons of a teacher, class or room at one slot.
+ * Extra lessons of a teacher or class at one slot, or of a room beyond how many there are.
  */
 clashes: number, 
 /**
@@ -17,11 +17,15 @@ unavailable: number,
  */
 pins_moved: number, 
 /**
+ * Periods of a class beyond the most it may have in a day (spec 0062).
+ */
+class_excess: number, 
+/**
  * Empty periods inside a class's day.
  */
 class_gaps: number, 
 /**
- * Empty periods before a class's first lesson of the day.
+ * Empty periods of a class's shift before its first lesson of the day.
  */
 late_starts: number, 
 /**

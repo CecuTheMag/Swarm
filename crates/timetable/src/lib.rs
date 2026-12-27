@@ -44,15 +44,16 @@ pub(crate) mod testing {
             classes: vec![
                 Class {
                     name: "8А".into(),
-                    unavailable: vec![],
+                    ..Class::default()
                 },
                 Class {
                     name: "8Б".into(),
-                    unavailable: vec![],
+                    ..Class::default()
                 },
             ],
             rooms: vec![Room {
                 name: "Физкултурен салон".into(),
+                count: None,
             }],
             lessons: vec![
                 Lesson {

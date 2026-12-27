@@ -4,8 +4,8 @@
 use super::Template;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use protocol::templates::tt::{
-    ID, JobParams, JobResult, MAX_ITERATIONS, MAX_SEARCHES, MIN_ITERATIONS, UnitOutput, UnitParams,
-    VERSION, school_bytes,
+    ID, JobParams, JobResult, MAX_ITERATIONS, MAX_SEARCHES, MIN_ITERATIONS, SHIFTS, UnitOutput,
+    UnitParams, VERSION, school_bytes,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -60,6 +60,13 @@ impl Template for Tt {
     /// the fixed inputs and the exact outputs it must give for them.
     fn kernel_source(&self) -> Option<&'static str> {
         Some(include_str!("../../../../templates/tt/vectors.json"))
+    }
+
+    fn needs(&self, params: &Value) -> Option<String> {
+        let p: JobParams = parse(params, "params").ok()?;
+        p.school
+            .has_shifts_or_shared_rooms()
+            .then(|| SHIFTS.to_owned())
     }
 
     fn split(&self, params: &Value) -> Result<Vec<Value>, String> {
@@ -347,7 +354,8 @@ mod vectors {
     //! `templates/tt/vectors.json`: fixed schools and searches, and the exact timetables
     //! the solver must give for them, natively and in the browser (browser tests). Its
     //! hash pins the template. `UPDATE_VECTORS=1 cargo test -p coordinator tt::vectors`
-    //! rewrites the file.
+    //! rewrites the file. `vectors-shifts.json` holds those of the rules of spec 0062; it
+    //! is apart, so that the template's hash is still the one older devices know.
 
     use super::*;
     use timetable::{School, Search, sample, solve};
@@ -367,6 +375,27 @@ mod vectors {
         env!("CARGO_MANIFEST_DIR"),
         "/../../templates/tt/vectors.json"
     );
+    const SHIFTS_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../templates/tt/vectors-shifts.json"
+    );
+
+    /// An example school in two shifts of seven periods, its rooms of one kind counted.
+    fn in_two_shifts(school_seed: u64, classes: usize) -> School {
+        let mut school = sample::school(school_seed, classes);
+        school.periods = 14;
+        for (i, c) in school.classes.iter_mut().enumerate() {
+            let first = if i % 2 == 0 { 0 } else { 7 };
+            (c.from, c.to, c.max_per_day) = (Some(first), Some(first + 6), Some(7));
+        }
+        let rooms = school.rooms.len() as u8;
+        school.rooms.truncate(1);
+        school.rooms[0].count = Some(rooms);
+        for l in &mut school.lessons {
+            l.room = l.room.map(|_| 0);
+        }
+        school
+    }
 
     /// An example school with the first hour of every third lesson pinned where a
     /// search put it, as a deputy director would fix a found timetable (spec 0015).
@@ -384,39 +413,64 @@ mod vectors {
         school
     }
 
-    fn computed() -> Vec<Vector> {
-        [
+    fn known_to_all() -> Vec<(School, u32, u32, u32)> {
+        vec![
             (sample::school(1, 1), 7, 0, 20_000),
             (sample::school(2, 3), 7, 1, 50_000),
             (sample::school(3, 6), 2026, 2, 30_000),
             (sample::school(4, 6), 2026, 3, 30_000),
             (pinned(5, 4), 2026, 1, 30_000),
         ]
-        .into_iter()
-        .map(|(school, seed, index, iterations)| {
-            let problem = Problem::new(&school).unwrap();
-            let slots = solve(&problem, Search::unit(seed, index, iterations));
-            let bytes: Vec<u8> = slots.iter().flat_map(|s| s.to_le_bytes()).collect();
-            Vector {
-                cost: timetable::cost(&problem, &slots).unwrap().total,
-                slots_sha256: hex::encode(Sha256::digest(&bytes)),
-                school,
-                seed,
-                index,
-                iterations,
-            }
-        })
-        .collect()
+    }
+
+    fn computed(cases: Vec<(School, u32, u32, u32)>) -> Vec<Vector> {
+        cases
+            .into_iter()
+            .map(|(school, seed, index, iterations)| {
+                let problem = Problem::new(&school).unwrap();
+                let slots = solve(&problem, Search::unit(seed, index, iterations));
+                let bytes: Vec<u8> = slots.iter().flat_map(|s| s.to_le_bytes()).collect();
+                Vector {
+                    cost: timetable::cost(&problem, &slots).unwrap().total,
+                    slots_sha256: hex::encode(Sha256::digest(&bytes)),
+                    school,
+                    seed,
+                    index,
+                    iterations,
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn shared_vectors_match_the_solver() {
-        let vectors = computed();
-        if std::env::var_os("UPDATE_VECTORS").is_some() {
-            std::fs::write(PATH, serde_json::to_string(&vectors).unwrap() + "\n").unwrap();
+        let shifts = vec![
+            (in_two_shifts(6, 4), 2026, 0, 30_000),
+            (in_two_shifts(7, 8), 7, 3, 50_000),
+        ];
+        for (path, cases) in [(PATH, known_to_all()), (SHIFTS_PATH, shifts)] {
+            let vectors = computed(cases);
+            if std::env::var_os("UPDATE_VECTORS").is_some() {
+                std::fs::write(path, serde_json::to_string(&vectors).unwrap() + "\n").unwrap();
+            }
+            let file: Vec<Vector> =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            assert_eq!(file, vectors);
         }
-        let file: Vec<Vector> =
-            serde_json::from_str(&std::fs::read_to_string(PATH).unwrap()).unwrap();
-        assert_eq!(file, vectors);
+    }
+
+    #[test]
+    fn only_the_newer_rules_need_a_newer_device() {
+        let params = |school: School| {
+            to_value(&JobParams {
+                school,
+                searches: 1,
+                iterations: MIN_ITERATIONS,
+                seed: 1,
+            })
+        };
+        assert_eq!(Tt.needs(&params(sample::school(1, 2))), None);
+        let needed = Tt.needs(&params(in_two_shifts(1, 2)));
+        assert_eq!(needed.as_deref(), Some(SHIFTS));
     }
 }

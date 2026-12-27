@@ -18,7 +18,7 @@ pub struct Limits {
 
 pub const LIMITS: Limits = Limits {
     days: 7,
-    periods: 12,
+    periods: 14,
     teachers: 200,
     classes: 100,
     rooms: 100,
@@ -59,7 +59,13 @@ pub struct Problem {
     pub teacher_max: Vec<u8>,
     /// Most periods a class's day should hold for an even spread over the week.
     pub class_cap: Vec<u8>,
-    /// Unavailable slots by teacher and by class, `slots` entries each.
+    /// The first period of each class's shift: a day begins late counted from here.
+    pub class_first: Vec<u8>,
+    /// Most periods each class may have in a day; `u8::MAX` for no limit.
+    pub class_max: Vec<u8>,
+    /// How many there are of each room.
+    pub room_count: Vec<u8>,
+    /// Unavailable slots by teacher and by class (outside its shift too), `slots` entries each.
     pub teacher_off: Vec<bool>,
     pub class_off: Vec<bool>,
 }
@@ -147,14 +153,33 @@ impl Problem {
             }
         }
         let mut class_off = vec![false; school.classes.len() * slots];
+        let (mut class_first, mut class_span, mut class_max) = (vec![], vec![], vec![]);
         for (i, c) in school.classes.iter().enumerate() {
             check_name(&format!("class {i}"), &c.name)?;
             for s in &c.unavailable {
                 class_off[i * slots + in_range("class", i, s)?] = true;
             }
+            let (from, to) = (c.from.unwrap_or(0), c.to.unwrap_or(school.periods - 1));
+            if from > to || to >= school.periods {
+                return Err(format!(
+                    "class {i}: a shift from period {from} to {to} is not in the day"
+                ));
+            }
+            for (s, off) in class_off[i * slots..(i + 1) * slots].iter_mut().enumerate() {
+                *off |= !(usize::from(from)..=usize::from(to)).contains(&(s % periods));
+            }
+            if c.max_per_day == Some(0) {
+                return Err(format!("class {i}: max_per_day must be at least 1"));
+            }
+            class_first.push(from);
+            class_span.push(usize::from(to - from) + 1);
+            class_max.push(c.max_per_day.unwrap_or(u8::MAX));
         }
         for (i, r) in school.rooms.iter().enumerate() {
             check_name(&format!("room {i}"), &r.name)?;
+            if r.count == Some(0) {
+                return Err(format!("room {i}: count must be at least 1"));
+            }
         }
         check_unique("teachers", school.teachers.iter().map(|t| t.name.as_str()))?;
         check_unique("classes", school.classes.iter().map(|c| c.name.as_str()))?;
@@ -228,10 +253,24 @@ impl Problem {
                 });
             }
         }
+        for (i, c) in school.classes.iter().enumerate() {
+            // Only where the rules of spec 0062 are used: a school of before is searched
+            // even when it cannot be solved, and its result says what is broken.
+            let longest = class_span[i].min(usize::from(class_max[i]));
+            let limited = c.from.is_some() || c.to.is_some() || c.max_per_day.is_some();
+            if limited && class_total[i] > longest * days {
+                return Err(format!(
+                    "class {i}: {} hours a week do not fit {days} days of {longest}",
+                    class_total[i]
+                ));
+            }
+        }
         let class_cap = class_total
             .iter()
-            .map(|&n| (n.div_ceil(days) + 1).min(periods) as u8)
+            .zip(&class_span)
+            .map(|(&n, &span)| (n.div_ceil(days) + 1).min(span) as u8)
             .collect();
+        let room_count = school.rooms.iter().map(|r| r.count.unwrap_or(1)).collect();
         Ok(Problem {
             days,
             periods,
@@ -245,6 +284,9 @@ impl Problem {
             lessons: school.lessons.len(),
             teacher_max,
             class_cap,
+            class_first,
+            class_max,
+            room_count,
             teacher_off,
             class_off,
         })
@@ -291,7 +333,28 @@ mod tests {
         let cases: Vec<(&str, Change)> = vec![
             ("days", Box::new(|s| s.days = 0)),
             ("days", Box::new(|s| s.days = 8)),
-            ("periods", Box::new(|s| s.periods = 13)),
+            ("periods", Box::new(|s| s.periods = 15)),
+            (
+                "class 0: a shift from period 2 to 1",
+                Box::new(|s| (s.classes[0].from, s.classes[0].to) = (Some(2), Some(1))),
+            ),
+            (
+                "class 1: a shift from period 0 to 3",
+                Box::new(|s| s.classes[1].to = Some(3)),
+            ),
+            (
+                "class 0: max_per_day",
+                Box::new(|s| s.classes[0].max_per_day = Some(0)),
+            ),
+            (
+                "class 0: 3 hours a week do not fit 2 days of 1",
+                Box::new(|s| s.classes[0].max_per_day = Some(1)),
+            ),
+            (
+                "class 0: 3 hours a week do not fit 2 days of 1",
+                Box::new(|s| s.classes[0].from = Some(2)),
+            ),
+            ("room 0: count", Box::new(|s| s.rooms[0].count = Some(0))),
             ("no class", Box::new(|s| s.lessons[0].class = 2)),
             ("no teacher", Box::new(|s| s.lessons[0].teacher = 9)),
             ("no room", Box::new(|s| s.lessons[0].room = Some(1))),

@@ -1,0 +1,58 @@
+# 0062 — Two shifts, several rooms of a kind, a class's longest day
+
+Status: the solver, the devices and the checks are built; the editor and Excel are next (criteria 7 and 8)
+
+## Problem
+
+The timetable search (spec 0013) knows a school that starts everyone at the first period. Many
+Bulgarian schools cannot be described that way:
+
+- **Two shifts.** The older classes come in the morning, the younger after noon. Today a class of the
+  second shift is counted as starting late every single day, and the longest day allowed, 12 periods,
+  is too short for two shifts of seven.
+- **Several rooms of a kind.** Three computer rooms or two gyms: any will do. Today each lesson names
+  one room, so the deputy director has to share the rooms out by hand before the search begins.
+- **A class's longest day.** "No more than six periods for the fifth grade" can only be hoped for.
+
+## What
+
+Three optional fields; a school without them is searched exactly as before.
+
+1. **A class's shift**: `from` and `to`, the first and the last period it may have lessons, as people
+   count them. Outside is a hard violation, like an unavailable slot. A late start is counted from
+   `from`, not from the first period of the day. The most periods in a day grows from 12 to 14.
+2. **How many of a room there are**: `count`, 1 unless said. That many lessons at once are no clash;
+   each one more is. The found timetable says which of them each lesson gets („Компютърен кабинет 2“),
+   shared out in order, so the printed timetable needs no work by hand.
+3. **A class's most periods in a day**: `max_per_day`. Each period beyond it is a hard violation: it is
+   a rule for the children's sake, not a wish.
+
+In the editor the shift is a choice, „първа смяна / втора смяна / цял ден“, set once for the school
+(which periods each is) and picked per class, for many classes at a time. Excel import and export carry
+all three.
+
+**Devices with an older version** refuse a school with fields they do not know. A device says that its
+solver knows these rules (`tt:shifts`), and such a job is given only to those; the job's page says so if
+none is there. The template's hash is unchanged, so older devices go on with every other school; the
+new rules' exact answers are pinned in a file of their own, `templates/tt/vectors-shifts.json`.
+
+## Acceptance criteria
+
+1. A school without the new fields gives the same timetables bit for bit (the vectors of specs 0013 and
+   0015 unchanged); new vectors pin the new rules, and native and WebAssembly agree on them.
+2. The cost kept move by move equals the cost from scratch with all three (property tests).
+3. A school of two shifts with shared teachers and rooms is solved with no hard violation, and no class
+   of the second shift is counted as late.
+4. A shift that is empty or too short for the class's plan, a count of 0, and more hours than a class's
+   longest days can hold are refused or named in the editor before a search, in words.
+5. No room number is given twice at one time (property test).
+6. An older device is never given such a job.
+7. In every browser engine: the shift is set for several classes at once, survives Excel out and in, and
+   the found timetable shows the room's number.
+8. Quality is measured on a published set of school timetabling problems, as far as its rules are ours,
+   with the best known results beside ours; what our rules cannot express is said.
+
+## How it is verified
+
+1 to 5: `cargo nextest run -p timetable` and the coordinator's tests; 4, 5: also Vitest; 6: a
+coordinator test with an old device; 7: Playwright; 8: `docs/measurements.md`.

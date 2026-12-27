@@ -131,6 +131,7 @@ describe('a school’s own timetable', () => {
 				clashes: 0,
 				unavailable: 0,
 				pins_moved: 0,
+				class_excess: 0,
 				class_gaps: 0,
 				late_starts: 0,
 				subject_excess: 0,

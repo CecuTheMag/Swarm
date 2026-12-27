@@ -139,7 +139,11 @@ impl<'a> State<'a> {
                     .iter()
                     .map(|&(x, s)| t.teacher_clash_cost(x, s)),
             )
-            .chain(k.room_slots.iter().map(|&(r, s)| t.room_clash_cost(r, s)))
+            .chain(
+                k.room_slots
+                    .iter()
+                    .map(|&(r, s)| t.room_clash_cost(p, r, s)),
+            )
             .sum()
     }
 
@@ -403,6 +407,39 @@ mod tests {
         school
     }
 
+    /// `school` in two shifts of seven periods, every second class in the second, its
+    /// rooms of one kind made one entry with a count, and days of at most seven.
+    fn in_two_shifts(mut school: crate::School) -> crate::School {
+        school.periods = 14;
+        for (i, c) in school.classes.iter_mut().enumerate() {
+            let first = if i % 2 == 0 { 0 } else { 7 };
+            (c.from, c.to, c.max_per_day) = (Some(first), Some(first + 6), Some(7));
+        }
+        let rooms = school.rooms.len() as u8;
+        if let Some(r) = school.rooms.first_mut() {
+            r.count = Some(rooms);
+            school.rooms.truncate(1);
+            for l in &mut school.lessons {
+                l.room = l.room.map(|_| 0);
+            }
+        }
+        school
+    }
+
+    #[test]
+    fn a_school_of_two_shifts_is_solved_without_a_violation() {
+        let school = in_two_shifts(sample::school(5, 10));
+        let p = Problem::new(&school).unwrap();
+        let slots = solve(&p, Search::unit(1, 1, 300_000));
+        let c = cost(&p, &slots).unwrap();
+        assert_eq!(c.hard, 0, "{c:?}");
+        assert_eq!(c.breakdown.late_starts, 0, "{c:?}");
+        for (h, &s) in slots.iter().enumerate() {
+            let second = p.hours[h].class % 2 == 1;
+            assert_eq!(usize::from(s) % 14 >= 7, second);
+        }
+    }
+
     #[test]
     fn a_school_with_every_hour_pinned_is_returned_as_pinned() {
         let mut school = tiny();
@@ -456,9 +493,14 @@ mod tests {
             seed in any::<u64>(),
             classes in 1usize..8,
             one_in in 1usize..8,
+            shifts in any::<bool>(),
             moves in proptest::collection::vec((any::<u32>(), any::<u32>(), any::<bool>()), 1..200),
         ) {
-            let p = Problem::new(&pinned_school(seed, classes, one_in)).unwrap();
+            let mut school = pinned_school(seed, classes, one_in);
+            if shifts {
+                school = in_two_shifts(school);
+            }
+            let p = Problem::new(&school).unwrap();
             let mut state = State::new(&p);
             state.greedy(&mut crate::rng::Rng::new(seed));
             prop_assert_eq!(state.cost, cost(&p, &state.slots).unwrap().total);

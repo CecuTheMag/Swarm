@@ -81,11 +81,11 @@ export function isHandheld(nav: NavigatorFacts): boolean {
 /**
  * What a device tells the coordinator about itself. A handheld leaves out the size of its
  * GPU's buffers: the coordinator gives language-model units only to devices that report
- * one big enough.
+ * one big enough. Every browser's solver knows shifts and shared rooms (spec 0062).
  */
 export function announced(device: DeviceInfo, nav: NavigatorFacts): DeviceInfo {
-	if (!isHandheld(nav)) return device;
-	const rest = { ...device };
+	const rest = { ...device, capabilities: [...(device.capabilities ?? []), 'tt:shifts'] };
+	if (!isHandheld(nav)) return rest;
 	delete rest.max_buffer_size;
 	return rest;
 }

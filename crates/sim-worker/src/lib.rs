@@ -478,6 +478,7 @@ pub async fn run(opts: Options) -> anyhow::Result<Stats> {
     if let Some(model) = &opts.image_model {
         capabilities.push(img::needs(model));
     }
+    capabilities.push(protocol::templates::tt::SHIFTS.to_owned());
     let engine = Arc::new(Simulated {
         cheat: opts.cheat,
         ai_unfit: opts.ai_unfit,

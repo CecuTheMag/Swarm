@@ -115,12 +115,20 @@ describe('announced', () => {
 	} as const;
 
 	it('keeps the buffer size of a computer, so it can take a language model', () => {
-		expect(announced(gpu, { userAgent: MAC })).toEqual(gpu);
+		expect(announced(gpu, { userAgent: MAC })).toEqual({
+			...gpu,
+			capabilities: ['tt:shifts']
+		});
 	});
 
 	it('leaves it out for a phone, so none is given', () => {
 		const phone = announced(gpu, { userAgent: PIXEL });
-		expect(phone).toEqual({ backend: 'webgpu', vendor: 'apple', architecture: 'metal-3' });
+		expect(phone).toEqual({
+			backend: 'webgpu',
+			vendor: 'apple',
+			architecture: 'metal-3',
+			capabilities: ['tt:shifts']
+		});
 		expect('max_buffer_size' in phone).toBe(false);
 	});
 });

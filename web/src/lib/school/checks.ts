@@ -2,7 +2,7 @@
 // a search starts (spec 0014). These are counts only: a school that passes can still have
 // no valid timetable, and the search then reports its conflicts.
 
-import { atSlot, forSlot } from '#lib/console/timetable.ts';
+import { atSlot, forSlot, inShift } from '#lib/console/timetable.ts';
 import type { TtSchool } from '#lib/protocol/TtSchool.ts';
 
 export interface Finding {
@@ -27,8 +27,22 @@ export function check(school: TtSchool): Finding[] {
 
 	school.classes.forEach((c, index) => {
 		const need = sum((l) => l.class === index);
-		const can = free(c.unavailable);
-		if (need > can) {
+		const away = new Set(c.unavailable.map((s) => s.day * school.periods + s.period));
+		let can = 0;
+		for (let day = 0; day < school.days; day++) {
+			let open = 0;
+			for (let p = 0; p < school.periods; p++) {
+				if (inShift(school, c, p) && !away.has(day * school.periods + p)) open++;
+			}
+			can += Math.min(open, c.max_per_day ?? open);
+		}
+		if ((c.from ?? 0) > (c.to ?? school.periods - 1) || (c.to ?? 0) >= school.periods) {
+			found.push({
+				level: 'problem',
+				about: { kind: 'class', index },
+				text: `Смяната на ${c.name} не се побира в деня: той има ${hours(school.periods)}.`
+			});
+		} else if (need > can) {
 			found.push({
 				level: 'problem',
 				about: { kind: 'class', index },
@@ -57,11 +71,12 @@ export function check(school: TtSchool): Finding[] {
 
 	school.rooms.forEach((r, index) => {
 		const need = sum((l) => l.room === index);
-		if (need > week) {
+		const can = week * (r.count ?? 1);
+		if (need > can) {
 			found.push({
 				level: 'problem',
 				about: { kind: 'room', index },
-				text: `Стаята „${r.name}“ трябва да е свободна ${hours(need)} седмично, а седмицата има ${hours(week)}.`
+				text: `Стаята „${r.name}“ трябва да е свободна ${hours(need)} седмично, а седмицата има ${hours(can)}.`
 			});
 		}
 	});
@@ -84,7 +99,8 @@ export function check(school: TtSchool): Finding[] {
 					text: `${lessonName(l)}: закрепен ${at}, когато ${teacher.name} отсъства.`
 				});
 			}
-			if (away(school.classes[l.class]?.unavailable)) {
+			const its = school.classes[l.class];
+			if (away(its?.unavailable) || (its && !inShift(school, its, s.period))) {
 				found.push({
 					level: 'problem',
 					about: { kind: 'lesson', index },
@@ -100,9 +116,9 @@ export function check(school: TtSchool): Finding[] {
 		}
 	});
 	for (const [slot, lessons] of pinnedAt) {
-		if (lessons.length < 2) continue;
 		const [kind, which, day, period] = slot.split(' ');
 		const i = Number(which);
+		if (lessons.length <= (kind === 'room' ? (school.rooms[i]?.count ?? 1) : 1)) continue;
 		const at = atSlot(Number(day), Number(period));
 		const list = lessons.map((l) => lessonName(school.lessons[l])).join(' и ');
 		const who =

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import vectors from '../../../../templates/tt/vectors.json';
+import known from '../../../../templates/tt/vectors.json';
+import shifts from '../../../../templates/tt/vectors-shifts.json';
 import { sha256OfBytes } from '#lib/bytes.ts';
 import { solveTimetable, timetableScorer, type TtExports, type TtScoreExports } from '#lib/tt.ts';
 
@@ -9,6 +10,9 @@ const wasmPath = new URL(
 	'../../../../target/wasm32-unknown-unknown/release/kernels_wasm.wasm',
 	import.meta.url
 );
+
+// The second are the rules of spec 0062: shifts, rooms of a kind, a class's longest day.
+const vectors = [...known, ...shifts];
 
 describe('WebAssembly timetable solver', () => {
 	it('gives the shared vectors exactly', async () => {
@@ -74,6 +78,7 @@ describe('WebAssembly timetable solver', () => {
 				clashes: 2,
 				unavailable: 1,
 				pins_moved: 0,
+				class_excess: 0,
 				class_gaps: 0,
 				late_starts: 3,
 				subject_excess: 1,

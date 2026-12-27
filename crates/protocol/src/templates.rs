@@ -512,6 +512,10 @@ pub mod tt {
 
     pub const ID: &str = "tt";
     pub const VERSION: u32 = 1;
+    /// The capability of a device whose solver knows the rules of spec 0062: one from
+    /// before refuses a school that has them. The template's hash stays, so that every
+    /// device goes on with the schools it knows.
+    pub const SHIFTS: &str = "tt:shifts";
 
     pub const MAX_SEARCHES: u32 = 500;
     pub const MIN_ITERATIONS: u32 = 10_000;

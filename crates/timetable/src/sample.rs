@@ -120,7 +120,7 @@ pub fn school(seed: u64, classes: usize) -> School {
     let class_list: Vec<Class> = (0..classes)
         .map(|i| Class {
             name: format!("{}{}", 8 + i % 5, LETTERS[i / 5]),
-            unavailable: vec![],
+            ..Class::default()
         })
         .collect();
 
@@ -144,6 +144,7 @@ pub fn school(seed: u64, classes: usize) -> School {
             .map(|i| {
                 rooms.push(Room {
                     name: format!("{name} {}", i + 1),
+                    count: None,
                 });
                 (rooms.len() - 1) as u16
             })

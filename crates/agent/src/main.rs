@@ -409,7 +409,7 @@ async fn check_connection(
         vendor: "cpu".into(),
         architecture: std::env::consts::ARCH.into(),
         max_buffer_size: None,
-        capabilities: Vec::new(),
+        capabilities: vec![protocol::templates::tt::SHIFTS.to_owned()],
     };
     let version = concat!("swarm-agent-", env!("CARGO_PKG_VERSION"));
     let mut opts = worker_core::Options::new(url.clone(), version, device);

@@ -19,16 +19,19 @@ const CLASS_OVERLOAD: u64 = 20;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "TtBreakdown"))]
 pub struct Breakdown {
-    /// Extra lessons of a teacher, class or room at one slot.
+    /// Extra lessons of a teacher or class at one slot, or of a room beyond how many there are.
     pub clashes: u32,
     /// Lessons at a slot their teacher or class is unavailable.
     pub unavailable: u32,
     /// Pinned hours away from their pin (spec 0015). Absent from results of before.
     #[serde(default)]
     pub pins_moved: u32,
+    /// Periods of a class beyond the most it may have in a day (spec 0062).
+    #[serde(default)]
+    pub class_excess: u32,
     /// Empty periods inside a class's day.
     pub class_gaps: u32,
-    /// Empty periods before a class's first lesson of the day.
+    /// Empty periods of a class's shift before its first lesson of the day.
     pub late_starts: u32,
     /// Hours of a subject beyond its most in a day.
     pub subject_excess: u32,
@@ -42,7 +45,7 @@ pub struct Breakdown {
 
 impl Breakdown {
     pub fn hard(&self) -> u32 {
-        self.clashes + self.unavailable + self.pins_moved
+        self.clashes + self.unavailable + self.pins_moved + self.class_excess
     }
 
     pub fn soft(&self) -> u64 {
@@ -120,7 +123,12 @@ pub(crate) struct Tally {
 
 /// Extra items beyond the first at one place.
 fn extra(n: u16) -> u64 {
-    u64::from(n.saturating_sub(1))
+    beyond(n, 1)
+}
+
+/// Items beyond the `most` a place holds.
+fn beyond(n: u16, most: u8) -> u64 {
+    u64::from(n.saturating_sub(u16::from(most)))
 }
 
 /// Occupied periods, empty periods inside the day, and empty periods before the first
@@ -176,11 +184,13 @@ impl Tally {
         &at[start..start + self.periods]
     }
 
-    /// Gaps, late start and overload of a class's day.
-    fn class_day(&self, p: &Problem, c: usize, d: usize) -> (u64, u64, u64) {
-        let (occupied, gaps, late) = shape(self.day(&self.class_at, c, d));
+    /// Gaps, late start, overload and forbidden length of a class's day.
+    fn class_day(&self, p: &Problem, c: usize, d: usize) -> (u64, u64, u64, u64) {
+        let (occupied, gaps, first) = shape(self.day(&self.class_at, c, d));
+        let late = first.saturating_sub(u64::from(p.class_first[c]));
         let over = occupied.saturating_sub(u64::from(p.class_cap[c]));
-        (gaps, late, over)
+        let excess = occupied.saturating_sub(u64::from(p.class_max[c]));
+        (gaps, late, over, excess)
     }
 
     /// Gaps and excess periods of a teacher's day.
@@ -190,8 +200,8 @@ impl Tally {
     }
 
     pub(crate) fn class_day_cost(&self, p: &Problem, c: usize, d: usize) -> u64 {
-        let (gaps, late, over) = self.class_day(p, c, d);
-        gaps * CLASS_GAP + late * LATE_START + over * CLASS_OVERLOAD
+        let (gaps, late, over, excess) = self.class_day(p, c, d);
+        gaps * CLASS_GAP + late * LATE_START + over * CLASS_OVERLOAD + excess * HARD_WEIGHT
     }
 
     pub(crate) fn teacher_day_cost(&self, p: &Problem, t: usize, d: usize) -> u64 {
@@ -212,15 +222,18 @@ impl Tally {
         extra(self.teacher_at[t * self.slots + slot]) * HARD_WEIGHT
     }
 
-    pub(crate) fn room_clash_cost(&self, r: usize, slot: usize) -> u64 {
-        extra(self.room_at[r * self.slots + slot]) * HARD_WEIGHT
+    pub(crate) fn room_clash_cost(&self, p: &Problem, r: usize, slot: usize) -> u64 {
+        beyond(self.room_at[r * self.slots + slot], p.room_count[r]) * HARD_WEIGHT
     }
 
     /// Every rule over the whole timetable.
     fn breakdown(&self, p: &Problem, slots: &[u16]) -> Breakdown {
         let mut b = Breakdown::default();
         let clashes = |at: &[u16]| at.iter().map(|&n| extra(n)).sum::<u64>() as u32;
-        b.clashes = clashes(&self.class_at) + clashes(&self.teacher_at) + clashes(&self.room_at);
+        b.clashes = clashes(&self.class_at) + clashes(&self.teacher_at);
+        for (at, &count) in self.room_at.chunks(self.slots).zip(&p.room_count) {
+            b.clashes += at.iter().map(|&n| beyond(n, count)).sum::<u64>() as u32;
+        }
         for (h, &s) in slots.iter().enumerate() {
             let (hour, s) = (p.hours[h], usize::from(s));
             b.unavailable += u32::from(p.teacher_off[usize::from(hour.teacher) * self.slots + s])
@@ -229,7 +242,8 @@ impl Tally {
         }
         for d in 0..p.days {
             for c in 0..p.classes {
-                let (gaps, late, over) = self.class_day(p, c, d);
+                let (gaps, late, over, excess) = self.class_day(p, c, d);
+                b.class_excess += excess as u32;
                 b.class_gaps += gaps as u32;
                 b.late_starts += late as u32;
                 b.class_overload += over as u32;
@@ -325,6 +339,35 @@ mod tests {
         // The PE hours trade places: the pinned one is home, the timetable is clean.
         let home = [at(0, 0), at(0, 1), at(1, 0), at(1, 0), at(0, 0)];
         assert_eq!(cost(&p, &home).unwrap().total, 0);
+    }
+
+    #[test]
+    fn a_shift_shared_rooms_and_a_longest_day() {
+        let mut school = tiny();
+        // 8А comes from the second period; its day has at most two.
+        (school.classes[0].from, school.classes[0].max_per_day) = (Some(1), Some(2));
+        // 8А's maths needs the gym's kind of room too, and there are two.
+        school.lessons[0].room = Some(0);
+        school.teachers[0].unavailable.clear();
+        school.rooms[0].count = Some(2);
+        let p = Problem::new(&school).unwrap();
+        // Both classes in the two rooms at day 0 period 1; 8А never starts late.
+        let slots = [at(0, 1), at(0, 2), at(1, 1), at(0, 1), at(1, 0)];
+        let c = cost(&p, &slots).unwrap();
+        // Only 8Б, of no shift, starts its first day late.
+        let late = Breakdown {
+            late_starts: 1,
+            ..Breakdown::default()
+        };
+        assert_eq!(c.breakdown, late);
+        // With one room, that is a clash.
+        school.rooms[0].count = None;
+        let one = cost(&Problem::new(&school).unwrap(), &slots).unwrap();
+        assert_eq!(one.breakdown.clashes, 1);
+        // Before the shift, and three hours in a day of at most two.
+        let early = [at(0, 0), at(0, 1), at(0, 2), at(1, 1), at(1, 0)];
+        let b = cost(&p, &early).unwrap().breakdown;
+        assert_eq!((b.unavailable, b.class_excess, b.hard()), (1, 1, 2));
     }
 
     #[test]

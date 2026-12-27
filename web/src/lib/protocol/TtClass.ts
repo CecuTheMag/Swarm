@@ -5,4 +5,13 @@ export type TtClass = { name: string,
 /**
  * Slots the class has no lessons (another activity, an afternoon off).
  */
-unavailable: Array<TtSlot>, };
+unavailable: Array<TtSlot>, 
+/**
+ * The class's shift (spec 0062): the first and the last period, from 0, it may have
+ * lessons. Without them, the school's first and last.
+ */
+from?: number, to?: number, 
+/**
+ * Most periods the class may have in a day (spec 0062); more is a hard violation.
+ */
+max_per_day?: number, };
