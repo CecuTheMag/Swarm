@@ -30,13 +30,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
-      # Docker Hub limits the runners; the same image comes from its public ECR mirror.
-      - name: Base image from the public ECR mirror
-        run: |
-          for try in 1 2 3; do
-            docker pull -q public.ecr.aws/docker/library/postgres:18-alpine && break
-            sleep 10
-          done
-          docker tag public.ecr.aws/docker/library/postgres:18-alpine postgres:18-alpine
+      - name: Base image
+        run: scripts/ci-images.sh postgres:18-alpine
       - name: Back up, lose everything, restore
         run: scripts/restore-drill-test.sh
