@@ -1817,7 +1817,7 @@ async fn adjust_client(
         .await?;
     tracing::warn!(%client_id, correct, incorrect, honeypot_failures, "client banned");
 
-    let (reopened_jobs, units_redone) = reopen_after_ban(tx, client_id).await?;
+    let (reopened_jobs, units_redone) = reopen_after_ban(tx, client_id, cfg).await?;
     Ok(Bans {
         clients: vec![Ban {
             client_id,
@@ -1837,9 +1837,14 @@ async fn adjust_client(
 /// unit (which compared them with that result) no longer count for or against them.
 /// This is what limits colluding cheaters: what they got accepted before being caught
 /// is redone, also when the job had already finished.
+///
+/// The same goes for clients banned earlier: one that stays under the limits once those
+/// verdicts are taken back was banned for contradicting a cheater, and may work again
+/// (spec 0052).
 async fn reopen_after_ban(
     tx: &mut Transaction<'_, Postgres>,
     client_id: Uuid,
+    cfg: &Config,
 ) -> sqlx::Result<(Vec<Uuid>, u32)> {
     let units: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
         "SELECT DISTINCT u.id, u.job_id, j.thinned_at IS NOT NULL FROM leases l
@@ -1871,7 +1876,7 @@ async fn reopen_after_ban(
              FROM leases l
              JOIN workers w ON w.id = l.worker_id
              JOIN clients c ON c.id = w.client_id
-             WHERE l.unit_id = ANY($1) AND c.banned_at IS NULL
+             WHERE l.unit_id = ANY($1) AND c.id <> $2
                AND l.verdict IN ('agreed', 'disagreed', 'honeypot_ok', 'honeypot_bad')
              FOR UPDATE OF l
          ), r AS (
@@ -1885,20 +1890,30 @@ async fn reopen_after_ban(
          FROM r GROUP BY client_id",
     )
     .bind(&unit_ids)
+    .bind(client_id)
     .fetch_all(&mut **tx)
     .await?;
     for (client, correct, incorrect, honeypot_failures) in reversed {
-        sqlx::query(
-            "UPDATE clients SET correct = correct - $2, incorrect = incorrect - $3,
-                 honeypot_failures = honeypot_failures - $4
-             WHERE id = $1",
-        )
-        .bind(client)
-        .bind(correct as i32)
-        .bind(incorrect as i32)
-        .bind(honeypot_failures as i32)
-        .execute(&mut **tx)
-        .await?;
+        let (correct, incorrect, honeypot_failures, banned): (i32, i32, i32, bool) =
+            sqlx::query_as(
+                "UPDATE clients SET correct = correct - $2, incorrect = incorrect - $3,
+                     honeypot_failures = honeypot_failures - $4
+                 WHERE id = $1
+                 RETURNING correct, incorrect, honeypot_failures, banned_at IS NOT NULL",
+            )
+            .bind(client)
+            .bind(correct as i32)
+            .bind(incorrect as i32)
+            .bind(honeypot_failures as i32)
+            .fetch_one(&mut **tx)
+            .await?;
+        if banned && !cfg.should_ban(correct, incorrect, honeypot_failures) {
+            sqlx::query("UPDATE clients SET banned_at = NULL WHERE id = $1")
+                .bind(client)
+                .execute(&mut **tx)
+                .await?;
+            tracing::warn!(client_id = %client, because_of = %client_id, "ban lifted");
+        }
     }
 
     // A job whose other parts are deleted (spec 0039) cannot be put together again: its

@@ -1477,6 +1477,75 @@ async fn images_are_shared_until_a_unit_changes_them(db: PgPool) {
     assert!(renders.png(&db, pi).await.unwrap().is_none());
 }
 
+/// Spec 0052: whoever was banned for contradicting a cheater works again once the cheater
+/// is caught; whoever has failures of its own does not.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_ban_lifts_the_bans_it_caused(db: PgPool) {
+    let cfg = verifying();
+    let traps = Config {
+        new_client_honeypot_rate: 1.0,
+        ..cfg.clone()
+    };
+    // Two colluders agree on a made-up answer, which becomes a known one.
+    pi_job_with(&db, &cfg, 1, 1000, 21).await;
+    let (m1, m2) = (worker(&db).await, worker(&db).await);
+    for m in [m1, m2] {
+        let c = db::claim_unit(&db, m, PUBLIC_NETWORK, false, &cfg)
+            .await
+            .unwrap()
+            .unwrap();
+        complete(&db, m, &c, &wrong(&c), &cfg).await;
+    }
+    // Two more clients are one failure short of a ban, and this answer is the last one.
+    let limit = cfg.ban_honeypot_failures as i32;
+    let failures = |w: Uuid, n: i32| {
+        let db = db.clone();
+        async move {
+            sqlx::query(
+                "UPDATE clients SET honeypot_failures = $2, incorrect = $2
+                 WHERE id = (SELECT client_id FROM workers WHERE id = $1)",
+            )
+            .bind(w)
+            .bind(n)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    };
+    let (honest_one, cheat) = (worker(&db).await, worker(&db).await);
+    for w in [honest_one, cheat] {
+        failures(w, limit - 1).await;
+        let trap = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &traps)
+            .await
+            .unwrap()
+            .unwrap();
+        complete(&db, w, &trap, &honest(&trap), &traps).await;
+        assert!(standing(&db, w).await.2, "banned by the made-up answer");
+    }
+    // The cheat has failed so often elsewhere that one less changes nothing.
+    failures(cheat, limit + 1).await;
+
+    // One colluder is caught on a true known answer.
+    let finished = pi_job_with(&db, &cfg, 1, 1000, 22).await;
+    two_agree(&db, finished, &cfg).await;
+    failures(m1, limit - 1).await;
+    let mut exposed = None;
+    for _ in 0..64 {
+        exposed = db::claim_unit(&db, m1, PUBLIC_NETWORK, false, &traps)
+            .await
+            .unwrap();
+        if exposed.is_some() {
+            break;
+        }
+    }
+    let exposed = exposed.expect("a known answer within 64 requests");
+    complete(&db, m1, &exposed, &wrong(&exposed), &traps).await;
+    assert!(standing(&db, m1).await.2, "the colluder is banned");
+
+    assert!(!standing(&db, honest_one).await.2, "the ban is lifted");
+    assert!(standing(&db, cheat).await.2, "failures of its own remain");
+}
+
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn a_ban_reopens_a_finished_job_and_withdraws_its_poisoned_known_answers(db: PgPool) {
     let cfg = verifying();
