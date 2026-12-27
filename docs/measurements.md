@@ -1314,8 +1314,9 @@ SSH tunnel.
 ## Private data sealed in the database (spec 0054), 27 December 2026
 
 One π job of 6 000 units of 2¹⁶ samples on a private network, 100 simulated workers with 4 units
-in flight each, one result per unit plus honeypots (about 7 500 results), release build, coordinator,
-PostgreSQL (Docker) and workers all on the MacBook (M1 Max, other programs open). The key is the only
+in flight each, the production settings (two agreeing results until a device is trusted, units with
+known answers; about 7 500 results in all), release build, coordinator, PostgreSQL (Docker) and
+workers all on the MacBook (M1 Max, other programs open). The key is the only
 difference; in three pairs of runs the open one went first, in three the sealed one.
 
 | Database | Results/s in the six runs | Median |
