@@ -1,19 +1,17 @@
 <!doctype html>
-<html lang="bg">
+<html lang="%lang%">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="text-scale" content="scale" />
-		<meta
-			name="description"
-			content="Рояк превръща телефоните и компютрите около нас в суперкомпютър: включвате се с едно докосване, без инсталиране."
-		/>
-		<!-- On a phone's home screen Рояк opens as an app, without browser chrome. -->
+		<meta name="description" content="%description%" />
+		<!-- On a phone's home screen the site opens as an app, without browser chrome. Its
+		     name there depends on the language, hence the cookie with the request. -->
 		<link rel="icon" type="image/png" sizes="192x192" href="%sveltekit.assets%/icon-192.png" />
-		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+		<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
 		<meta name="mobile-web-app-capable" content="yes" />
-		<meta name="apple-mobile-web-app-title" content="Рояк" />
+		<meta name="apple-mobile-web-app-title" content="%name%" />
 		<meta name="theme-color" content="#f6f1e6" media="(prefers-color-scheme: light)" />
 		<meta name="theme-color" content="#0b0906" media="(prefers-color-scheme: dark)" />
 		<script nonce="%sveltekit.nonce%">

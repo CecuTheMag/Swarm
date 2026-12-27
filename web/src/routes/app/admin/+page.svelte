@@ -39,6 +39,13 @@
 
 	// Features switched on and off without a deploy (spec 0020).
 	let featureFlags = $state<FeatureFlag[]>([]);
+	/** What each switch is for; one the site does not know yet keeps the server's words. */
+	const FLAGS: Record<string, string> = {
+		ai_jobs: 'Задачи „Текст с ИИ“: езикови модели в браузъра',
+		chaos_panel: 'Тест на устойчивостта: изключване на устройства и добавяне на измамници',
+		public_programs: 'Одобрени програми на мрежите в общата мрежа',
+		access_requests: 'Искане на достъп и на нова парола от страницата за вход'
+	};
 
 	async function load() {
 		try {
@@ -176,7 +183,7 @@
 					onchange={(e) => switchFlag(f.key, e.currentTarget.checked)}
 				/>
 				<span>
-					<strong>{f.description}</strong>
+					<strong>{FLAGS[f.key] ?? f.description}</strong>
 					<span class="muted small">
 						<code>{f.key}</code> · {f.enabled ? 'включена' : 'изключена'}{f.updated_by
 							? ` · ${f.updated_by}, ${new Date(f.updated_at).toLocaleString('bg-BG')}`

@@ -77,7 +77,7 @@
 </script>
 
 <svelte:head>
-	<title>Екип · {network.view?.name} · Рояк</title>
+	<title>Екип · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/teams', { id })}>

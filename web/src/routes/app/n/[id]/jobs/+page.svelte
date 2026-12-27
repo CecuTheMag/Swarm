@@ -466,7 +466,7 @@
 </script>
 
 <svelte:head>
-	<title>Задачи · {network.view?.name} · Рояк</title>
+	<title>Задачи · {network.name} · Рояк</title>
 </svelte:head>
 
 {#if admin && !consoleView.full}

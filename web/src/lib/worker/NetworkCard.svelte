@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownName } from '#lib/ui/language.ts';
 	import { onDestroy, onMount } from 'svelte';
 	import { wsUrl } from '#lib/net.ts';
 	import Icon from '#lib/ui/Icon.svelte';
@@ -48,7 +49,7 @@
 	<header>
 		<div>
 			<span class="eyebrow">Мрежата</span>
-			<h2 data-testid="network-name">{summary?.name ?? '…'}</h2>
+			<h2 data-testid="network-name">{summary ? shownName(summary.name) : '…'}</h2>
 		</div>
 		<span class="badge" class:live={connected}>
 			<span class="dot" class:pulse={connected}></span>

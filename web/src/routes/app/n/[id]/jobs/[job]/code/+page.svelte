@@ -95,7 +95,7 @@
 </script>
 
 <svelte:head>
-	<title>Код с ИИ · {network.view?.name} · Рояк</title>
+	<title>Код с ИИ · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>
@@ -161,7 +161,7 @@
 					<strong>{checked.solved} от {written.tasks.length}</strong> решени при проверката · {firstRound}
 					написани от първия опит · {written.tasks
 						.reduce((sum, t) => sum + t.tokens, 0)
-						.toLocaleString('bg')} токена, написани от модела
+						.toLocaleString('bg-BG')} токена, написани от модела
 				</p>
 			</section>
 		{/if}

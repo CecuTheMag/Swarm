@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownName } from '#lib/ui/language.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
@@ -55,7 +56,7 @@
 					<span class="icon-tile"><Icon name={n.public ? 'globe' : 'chip'} size={20} /></span>
 					<span class="badge">{roleText[n.role]}</span>
 				</div>
-				<h2>{n.name}</h2>
+				<h2>{shownName(n.name)}</h2>
 				<p class="muted">
 					<span class="online" class:on={n.devices_online > 0}></span>
 					{n.devices_online} на линия · {n.devices_total} общо

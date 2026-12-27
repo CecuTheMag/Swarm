@@ -7,9 +7,13 @@
 
 	onMount(async () => {
 		try {
-			const { default: SwaggerUIBundle } = await import('swagger-ui-dist/swagger-ui-bundle.js');
+			const [{ default: SwaggerUIBundle }, spec] = await Promise.all([
+				import('swagger-ui-dist/swagger-ui-bundle.js'),
+				fetch('/api/openapi.json').then((r) => r.json())
+			]);
+			spec.info.title = 'Рояк API';
 			SwaggerUIBundle({
-				url: '/api/openapi.json',
+				spec,
 				domNode: target,
 				deepLinking: true,
 				docExpansion: 'list',

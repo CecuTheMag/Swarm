@@ -25,7 +25,8 @@ WORKDIR /app
 COPY --from=build /src/web/package.json ./
 COPY --from=build /src/web/node_modules ./node_modules
 COPY --from=build /src/web/build ./build
-COPY --from=build /src/web/tls-server.js ./
+COPY --from=build /src/web/build-en ./build-en
+COPY --from=build /src/web/tls-server.js /src/web/languages.js ./
 USER node
 # Behind the Caddy proxy in compose.server.yaml, over HTTPS with the certificate that
 # compose.server.yaml's `tls-init` issues (spec 0023).

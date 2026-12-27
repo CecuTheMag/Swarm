@@ -78,7 +78,7 @@ export default defineConfig({
 			command: process.env.E2E_BUILT ? 'pnpm preview --bypass-lock' : 'pnpm build && pnpm preview',
 			url: `http://localhost:${site}`,
 			reuseExistingServer: false,
-			timeout: 120_000
+			timeout: 300_000
 		}
 	]
 });

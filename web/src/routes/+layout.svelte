@@ -14,6 +14,7 @@
 	import HiveBackdrop from '#lib/ui/HiveBackdrop.svelte';
 	import Bees from '#lib/ui/Bees.svelte';
 	import Toasts from '#lib/ui/Toasts.svelte';
+	import LanguageSwitch from '#lib/ui/LanguageSwitch.svelte';
 	import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
 	import { theme } from '#lib/ui/theme.svelte.ts';
 	import { greetConsole, hold, listenForKeys, secrets } from '#lib/ui/secrets.svelte.ts';
@@ -151,6 +152,7 @@
 				{/each}
 			</ul>
 
+			<LanguageSwitch />
 			<ThemeSwitch />
 			<a class="button sm cta" href={resolve('/worker')} use:magnetic={0.18}>
 				<span class="cta-dot" aria-hidden="true"></span>Включи се

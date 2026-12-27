@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownName } from '#lib/ui/language.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -60,7 +61,7 @@
 							<span class="dot-wrap">
 								<span class="dot" class:on={n.devices_online > 0}></span>
 							</span>
-							<span class="net-name">{n.name}</span>
+							<span class="net-name">{shownName(n.name)}</span>
 							<span class="count">{n.devices_online}</span>
 						</a>
 					{/each}

@@ -52,7 +52,7 @@
 </script>
 
 <svelte:head>
-	<title>Заетост · {network.view?.name} · Рояк</title>
+	<title>Заетост · {network.name} · Рояк</title>
 </svelte:head>
 
 {#if error}<p class="notice bad" role="alert">{error}</p>{/if}

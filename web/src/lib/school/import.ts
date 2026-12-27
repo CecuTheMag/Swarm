@@ -13,8 +13,8 @@ const COLUMNS = {
 	class: ['паралелка', 'клас', 'class'],
 	subject: ['предмет', 'subject'],
 	teacher: ['учител', 'преподавател', 'teacher'],
-	perWeek: ['часове седмично', 'часове', 'часа седмично', 'часа', 'hours'],
-	maxPerDay: ['най-много на ден', 'на ден', 'max per day'],
+	perWeek: ['часове седмично', 'часове', 'часа седмично', 'часа', 'lessons per week', 'hours'],
+	maxPerDay: ['най-много на ден', 'на ден', 'at most per day', 'max per day'],
 	room: ['стая', 'кабинет', 'room'],
 	pinned: ['закрепени', 'закрепени часове', 'pinned']
 } as const;
@@ -56,7 +56,9 @@ function count(text: string, what: string, max: number): number | string {
 export const pinsText = (pins: TtSlot[] | undefined) =>
 	(pins ?? []).map((s) => `${DAY_SHORT[s.day]}${s.period + 1}`).join(' ');
 
-const PIN = /(пн|вт|ср|чт|пт|сб|нд)\.?\s*(\d{1,2})/g;
+/** The days as a plan may name them, whatever language the site is in. */
+const DAYS_READ = ['пн mo', 'вт tu', 'ср we', 'чт th', 'пт fr', 'сб sa', 'нд su'];
+const PIN = /(пн|вт|ср|чт|пт|сб|нд|mo|tu|we|th|fr|sa|su)\.?\s*(\d{1,2})/g;
 
 /** The pins `text` names, within the week and at most `perWeek`; or why it cannot be read. */
 function pinsOf(text: string, perWeek: number, days: number, periods: number): TtSlot[] | string {
@@ -67,7 +69,7 @@ function pinsOf(text: string, perWeek: number, days: number, periods: number): T
 	const pins: TtSlot[] = [];
 	for (const [whole, day, period] of t.matchAll(PIN)) {
 		const slot = {
-			day: DAY_SHORT.findIndex((d) => d.toLocaleLowerCase('bg') === day),
+			day: DAYS_READ.findIndex((names) => names.includes(day)),
 			period: Number(period) - 1
 		};
 		const shown = whole.replace(/\s+/g, '');

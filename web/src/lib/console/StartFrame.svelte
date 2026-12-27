@@ -60,7 +60,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} · {network.view?.name} · Рояк</title>
+	<title>{title} · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="up" href={resolve('/app/n/[id]', { id })}><Icon name="arrow" size={14} /> Начало</a>

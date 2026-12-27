@@ -69,7 +69,7 @@
 </script>
 
 <svelte:head>
-	<title>Тестове на Python · {network.view?.name} · Рояк</title>
+	<title>Тестове на Python · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>

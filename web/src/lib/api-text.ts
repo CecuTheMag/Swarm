@@ -145,10 +145,24 @@ const SAID: [RegExp, Say][] = [
 		/^text must not contain the NUL character$/,
 		'В текста има невидим знак, който не може да се запише. Изтрийте го или го напишете наново.'
 	],
+	// Why a day's summary of the computers' health could not be written (heal.rs): the
+	// server says these to people already.
+	[/^През последното денонощие/, 'През последното денонощие устройствата не са открили проблеми.'],
+	[
+		/^В момента нито едно устройство/,
+		'В момента нито едно устройство в мрежата няма езиков модел.'
+	],
+	[/^Задачите с езикови модели са изключени/, 'Задачите с езикови модели са изключени.'],
+	[/^Моделът не отговори навреме/, 'Моделът не отговори навреме. Опитайте отново.'],
+	[
+		/^Моделът не можа да напише обобщение \((.*)\)/,
+		(why) => `Моделът не можа да напише обобщение (${why}).`
+	],
+
 	[/^internal error$/, 'Нещо се обърка на сървъра. Опитайте след малко.']
 ];
 
-/** The refusal in plain Bulgarian, or null for one that is not known here. */
+/** The refusal in the site's language, or null for one that is not known here. */
 export function sayRefusal(message: string): string | null {
 	for (const [pattern, say] of SAID) {
 		const found = message.match(pattern);

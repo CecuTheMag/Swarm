@@ -358,7 +358,7 @@
 <svelte:window onbeforeunload={beforeUnload} />
 
 <svelte:head>
-	<title>Разписание · {network.view?.name} · Рояк</title>
+	<title>Разписание · {network.name} · Рояк</title>
 </svelte:head>
 
 <p><a href={resolve('/app/n/[id]/jobs', { id })}>← Задачи</a></p>

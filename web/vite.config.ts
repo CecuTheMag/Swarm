@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
-import { searchForWorkspaceRoot, type Plugin } from 'vite';
+import { searchForWorkspaceRoot, type Connect, type Plugin } from 'vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { e2ePorts } from './e2e-ports.ts';
+import { english } from './english.ts';
+import { wantsEnglish } from './languages.js';
 
 const ports = e2ePorts();
+/** `SITE_LANG=en` builds (or serves in development) the site in English (spec 0049). */
+const inEnglish = process.env.SITE_LANG === 'en';
 
 /** Where cargo writes the CPU-fallback kernels that `#lib/templates.ts` imports. */
 const KERNELS_WASM_DIR = '../target/wasm32-unknown-unknown/release';
@@ -27,8 +32,27 @@ function kernelsWasm(): Plugin {
 	};
 }
 
+/** `pnpm preview` answers in either language, as tls-server.js does on the server. */
+function bothLanguages(): Plugin {
+	return {
+		name: 'swarm:both-languages',
+		async configurePreviewServer(server) {
+			const built = new URL('./build-en/handler.js', import.meta.url);
+			if (!existsSync(built)) return;
+			const { handler } = (await import(built.href)) as { handler: Connect.NextHandleFunction };
+			server.middlewares.use((req, res, next) =>
+				wantsEnglish(req) && !/^\/(?:api|ws)(?:\/|$)/.test(req.url ?? '')
+					? handler(req, res, next)
+					: next()
+			);
+		}
+	};
+}
+
 export default defineConfig(({ command }) => ({
 	plugins: [
+		...(inEnglish ? [english()] : []),
+		bothLanguages(),
 		kernelsWasm(),
 		sveltekit({
 			compilerOptions: {
@@ -36,7 +60,8 @@ export default defineConfig(({ command }) => ({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
+			adapter: adapter({ out: inEnglish ? 'build-en' : 'build' }),
+			...(inEnglish && { appDir: '_en', outDir: '.svelte-kit/en' }),
 			// The site loads nothing from other origins and no other site may frame it
 			// (spec 0016). Inline scripts carry a nonce per response; WebAssembly compiles
 			// from the site's own modules; styles may be inline, as Svelte sets style
@@ -61,6 +86,7 @@ export default defineConfig(({ command }) => ({
 			}
 		})
 	],
+	worker: { plugins: () => (inEnglish ? [english()] : []) },
 	server: {
 		host: true,
 		port: 7701,

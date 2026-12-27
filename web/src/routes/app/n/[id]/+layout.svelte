@@ -20,6 +20,9 @@
 		get view() {
 			return current.view;
 		},
+		get name() {
+			return current.name;
+		},
 		get missing() {
 			return current.missing;
 		},
@@ -79,7 +82,7 @@
 	<header class="net-head">
 		<div>
 			<span class="eyebrow">{current.view.public ? 'Общата мрежа' : 'Мрежа'}</span>
-			<h1 data-testid="network-title">{current.view.name}</h1>
+			<h1 data-testid="network-title">{current.name}</h1>
 		</div>
 		<div class="head-badges">
 			{#if current.view.paused}<span class="badge bad">на пауза</span>{/if}

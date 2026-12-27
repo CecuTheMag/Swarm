@@ -1,10 +1,12 @@
 // Spec 0048: every page of the site is checked against WCAG 2.2 AA, light and dark, at the
-// width of a computer and of a phone. The list of pages comes from the source, so a new
+// width of a computer and of a phone, and is all in English for who chose it (spec 0049:
+// hence the English names below). The list of pages comes from the source, so a new
 // page cannot be forgotten.
 
 import { globSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { check } from './a11y.ts';
+import { untranslated } from './in-english.ts';
 import { createNetwork, deleteNetwork, PUBLIC_NETWORK, SUBMIT_HEADERS } from './submit.ts';
 
 const ROUTES = globSync('src/routes/**/+page.svelte').map(
@@ -13,7 +15,7 @@ const ROUTES = globSync('src/routes/**/+page.svelte').map(
 // eslint-disable-next-line no-empty-pattern
 test.beforeEach(({}, testInfo) => {
 	test.skip(testInfo.project.name !== 'cpu', 'the rules are the same in every browser');
-	test.setTimeout(240_000);
+	test.setTimeout(360_000);
 });
 
 /** Pages anyone can open, and where. */
@@ -61,7 +63,7 @@ test('no page is left out', () => {
 async function visit(page: Page, pages: Record<string, string>) {
 	const report: Record<string, string[]> = {};
 	for (const [route, path] of Object.entries(pages)) {
-		const found = await check(page, path);
+		const found = [...(await check(page, path)), ...(await untranslated(page, path))];
 		if (found.length > 0) report[route] = found;
 	}
 	expect(report).toEqual({});
@@ -91,7 +93,7 @@ async function network(page: Page, name: string) {
 }
 
 test('what a visitor sees can be used by everyone', async ({ page, browser }) => {
-	const { url, link, send } = await network(page, 'За всеки');
+	const { url, link, send } = await network(page, 'For everyone');
 	const { token } = await send<{ token: string }>('/invites', {
 		email: 'everyone@swarm.test',
 		role: 'viewer'
@@ -121,7 +123,7 @@ test('what a visitor sees can be used by everyone', async ({ page, browser }) =>
 });
 
 test('the console can be used by everyone', async ({ page }) => {
-	const { url, base, job } = await network(page, 'Конзола за всеки');
+	const { url, base, job } = await network(page, 'A console for everyone');
 	await job('pi', { units: 4, samples_per_unit: 65536, seed: 1 });
 	try {
 		await visit(page, {
@@ -134,7 +136,7 @@ test('the console can be used by everyone', async ({ page }) => {
 });
 
 test('the page of every kind of job can be used by everyone', async ({ page }) => {
-	const { url, base, api, send, job } = await network(page, 'Задачи за всеки');
+	const { url, base, api, send, job } = await network(page, 'Jobs for everyone');
 	await page.goto(`${url}/start/timetable`);
 	await page.getByTestId('sample').check();
 	await page.getByTestId('start').click();
@@ -156,16 +158,16 @@ test('the page of every kind of job can be used by everyone', async ({ page }) =
 		'/timetable': timetable,
 		'/answers': await job('ai', {
 			model: 'hf-internal-testing/tiny-random-LlamaForCausalLM',
-			prompts: ['Едно', 'Две'],
+			prompts: ['One', 'Two'],
 			max_new_tokens: 16
 		}),
 		'/transcript': await job('asr', {
 			model: 'Xenova/tiny-random-WhisperForConditionalGeneration',
 			language: 'bg',
 			chunks: [{ sha256: sound.sha256, start_ms: 0, ms: sound.ms }],
-			name: 'Урок'
+			name: 'Lesson'
 		}),
-		'/pictures': await job('img', { model: 'test-sketch', prompts: ['къща'], seed: 1 }),
+		'/pictures': await job('img', { model: 'test-sketch', prompts: ['a house'], seed: 1 }),
 		'/tests': await job('pytest', {
 			tasks: [{ id: 'two', solution: 'def two():\n    return 2\n', tests: says('two') }]
 		}),
@@ -182,7 +184,7 @@ test('the page of every kind of job can be used by everyone', async ({ page }) =
 	};
 	const run = await send<{ id: string }>('/teams', {
 		model: writer,
-		goal: 'Функция, която връща 2.',
+		goal: 'A function that returns 2.',
 		tests: says('two')
 	});
 	try {

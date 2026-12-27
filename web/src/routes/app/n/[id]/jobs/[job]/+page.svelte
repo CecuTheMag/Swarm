@@ -83,7 +83,7 @@
 </script>
 
 <svelte:head>
-	<title>Невронна мрежа · {network.view?.name} · Рояк</title>
+	<title>Невронна мрежа · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>

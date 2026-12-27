@@ -27,7 +27,7 @@
 </script>
 
 <svelte:head>
-	<title>Устойчивост · {network.view?.name} · Рояк</title>
+	<title>Устойчивост · {network.name} · Рояк</title>
 </svelte:head>
 
 <div class="grid-2">

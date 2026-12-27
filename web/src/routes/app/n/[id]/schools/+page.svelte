@@ -93,7 +93,7 @@
 </script>
 
 <svelte:head>
-	<title>Училища · {network.view?.name} · Рояк</title>
+	<title>Училища · {network.name} · Рояк</title>
 </svelte:head>
 
 {#if error}<p class="notice bad" role="alert" data-testid="school-error">{error}</p>{/if}

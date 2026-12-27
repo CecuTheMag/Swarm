@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { api } from '#lib/api.ts';
+import { shownName } from '#lib/ui/language.ts';
 import type { NetworkView } from '#lib/protocol/NetworkView.ts';
 import type { Role } from '#lib/protocol/Role.ts';
 
@@ -27,6 +28,11 @@ export class CurrentNetwork {
 	missing = $state(false);
 
 	constructor(readonly id: string) {}
+
+	/** For headings and titles. */
+	get name() {
+		return shownName(this.view?.name ?? '');
+	}
 
 	async reload() {
 		try {

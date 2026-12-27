@@ -56,7 +56,7 @@
 </script>
 
 <svelte:head>
-	<title>API · {network.view?.name} · Рояк</title>
+	<title>API · {network.name} · Рояк</title>
 </svelte:head>
 
 {#if error}<p class="notice bad" role="alert">{error}</p>{/if}

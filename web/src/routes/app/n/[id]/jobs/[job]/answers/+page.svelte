@@ -80,7 +80,7 @@
 </script>
 
 <svelte:head>
-	<title>Текст с ИИ · {network.view?.name} · Рояк</title>
+	<title>Текст с ИИ · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>

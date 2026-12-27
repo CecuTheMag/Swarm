@@ -344,7 +344,7 @@
 <svelte:window onbeforeunload={beforeUnload} />
 
 <svelte:head>
-	<title>{school?.name ?? 'Училище'} · {network.view?.name} · Рояк</title>
+	<title>{school?.name ?? 'Училище'} · {network.name} · Рояк</title>
 </svelte:head>
 
 <p><a href={resolve('/app/n/[id]/schools', { id })}>← Всички училища</a></p>

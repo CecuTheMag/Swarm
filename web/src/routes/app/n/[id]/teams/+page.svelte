@@ -58,7 +58,7 @@
 </script>
 
 <svelte:head>
-	<title>Екипи · {network.view?.name} · Рояк</title>
+	<title>Екипи · {network.name} · Рояк</title>
 </svelte:head>
 
 <section class="card intro">
@@ -123,7 +123,7 @@
 					<a href={resolve('/app/n/[id]/teams/[run]', { id, run: r.id })}>
 						<span class="goal">{r.goal}</span>
 						<span class="meta muted">
-							{new Date(r.created_at).toLocaleString('bg')}
+							{new Date(r.created_at).toLocaleString('bg-BG')}
 							{#if r.result}· {r.result.parts.length} части · {r.result.computers} компютъра{/if}
 						</span>
 					</a>

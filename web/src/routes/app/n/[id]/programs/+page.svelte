@@ -76,7 +76,7 @@
 </script>
 
 <svelte:head>
-	<title>Програми · {network.view?.name} · Рояк</title>
+	<title>Програми · {network.name} · Рояк</title>
 </svelte:head>
 
 {#if error}<p class="notice bad" role="alert" data-testid="program-error">{error}</p>{/if}

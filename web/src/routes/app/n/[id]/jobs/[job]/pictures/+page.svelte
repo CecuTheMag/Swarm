@@ -80,7 +80,7 @@
 <svelte:window onkeydown={onkey} />
 
 <svelte:head>
-	<title>Картини · {network.view?.name} · Рояк</title>
+	<title>Картини · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>

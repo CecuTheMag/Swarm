@@ -67,8 +67,6 @@ export function failureText(e: unknown): string {
 	}
 	const said = sayRefusal(e.message);
 	if (said) return said;
-	// The coordinator's own reasons for "not now" are in Bulgarian already (heal.rs).
-	if (/[а-я]/i.test(e.message)) return e.message;
 	return e.status >= 500
 		? 'Сървърът не отговаря в момента. Опитайте след малко.'
 		: `Сървърът не прие това: ${e.message}`;

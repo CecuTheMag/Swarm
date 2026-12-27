@@ -91,7 +91,7 @@
 </script>
 
 <svelte:head>
-	<title>Последователности · {network.view?.name} · Рояк</title>
+	<title>Последователности · {network.name} · Рояк</title>
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]/jobs', { id })}>
@@ -113,7 +113,8 @@
 					{params.queries.length}
 					{params.queries.length === 1 ? 'търсена' : 'търсени'} в база от {params.sequences.toLocaleString(
 						'bg'
-					)} последователности ({params.letters.toLocaleString('bg')} букви) · {job.units_done} от {job.units_total}
+					)} последователности ({params.letters.toLocaleString('bg-BG')} букви) · {job.units_done} от
+					{job.units_total}
 					части
 				</p>
 			</div>
@@ -170,7 +171,7 @@
 									<tr class:open={open?.query === qi && open.hit === hi}>
 										<td class="num">{hi + 1}</td>
 										<td class="name">{h.name}</td>
-										<td class="num">{h.length.toLocaleString('bg')}</td>
+										<td class="num">{h.length.toLocaleString('bg-BG')}</td>
 										<td class="num">{h.score}</td>
 										<td>
 											<button
