@@ -105,6 +105,9 @@ pub struct Config {
     /// comma-separated), which their key proofs may name (spec 0023, L4) besides the
     /// `Host` header: a proxy in front may pass on its own upstream's address instead.
     pub public_hosts: Vec<String>,
+    /// What private data is sealed with in the database (`SWARM_DATA_KEY`, spec 0054);
+    /// without it, it is stored open.
+    pub data_keys: Option<crate::seal::Keys>,
 }
 
 impl Config {
@@ -138,6 +141,7 @@ impl Config {
         cfg.agent_updates = std::env::var_os("SWARM_AGENT_UPDATES")
             .filter(|d| !d.is_empty())
             .map(Into::into);
+        cfg.data_keys = None;
         cfg.runtimes = std::env::var_os("SWARM_RUNTIMES")
             .filter(|d| !d.is_empty())
             .map(Into::into);
@@ -198,6 +202,7 @@ impl Default for Config {
             agent_updates: None,
             runtimes: None,
             public_hosts: Vec::new(),
+            data_keys: Some(crate::seal::Keys::random()),
         }
     }
 }
@@ -311,6 +316,9 @@ struct Progress {
 
 impl State {
     pub fn new(db: PgPool, config: Config) -> AppState {
+        if let Some(keys) = &config.data_keys {
+            crate::seal::use_keys(keys.clone());
+        }
         let (events, _) = broadcast::channel(1024);
         Arc::new(Self {
             db,

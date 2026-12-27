@@ -172,9 +172,9 @@ async fn part_ms(db: &PgPool, network_id: Uuid, wanted: &Wanted) -> sqlx::Result
     let ms: Option<f64> = sqlx::query_scalar(
         "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY t.ms) FROM (
              SELECT l.elapsed_ms * coalesce($4::float8 / nullif(j.iterations, 0), 1) AS ms
-             FROM (SELECT id, (params->>'iterations')::float8 AS iterations FROM jobs
+             FROM (SELECT id, iterations FROM jobs
                    WHERE coalesce(owner_network_id, network_id) = $1 AND template = $2
-                     AND params->>'model' IS NOT DISTINCT FROM $3
+                     AND model IS NOT DISTINCT FROM $3
                    ORDER BY created_at DESC LIMIT 5) j
              JOIN units u ON u.job_id = j.id
              JOIN leases l ON l.unit_id = u.id

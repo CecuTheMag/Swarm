@@ -4,6 +4,7 @@
 //! fails. Every phase is an ordinary job of the network; the run keeps the plan, the jobs
 //! it started and the result.
 
+use crate::seal::{self, Kept, KeptText};
 use crate::{
     api::AppError,
     auth::{self, Access, PUBLIC_NETWORK},
@@ -341,12 +342,12 @@ struct Row {
     id: Uuid,
     network_id: Uuid,
     model: String,
-    goal: String,
-    tests: Option<String>,
+    goal: KeptText,
+    tests: Option<KeptText>,
     status: String,
-    plan: Option<Jsonb<Vec<TeamPart>>>,
+    plan: Option<Kept>,
     steps: Jsonb<Vec<TeamStep>>,
-    result: Option<Jsonb<TeamResult>>,
+    result: Option<Kept>,
     error: Option<String>,
     created_at: time::OffsetDateTime,
     finished_at: Option<time::OffsetDateTime>,
@@ -363,22 +364,23 @@ fn status_of(s: &str) -> TeamStatus {
     }
 }
 
-impl From<Row> for TeamRun {
-    fn from(r: Row) -> Self {
-        Self {
+impl Row {
+    fn run(self) -> sqlx::Result<TeamRun> {
+        let r = self;
+        Ok(TeamRun {
             id: r.id,
             network_id: r.network_id,
             model: r.model,
-            goal: r.goal,
-            tests: r.tests,
+            goal: r.goal.0,
+            tests: r.tests.map(|t| t.0),
             status: status_of(&r.status),
-            plan: r.plan.map(|p| p.0),
+            plan: r.plan.map(Kept::read).transpose()?,
             steps: r.steps.0,
-            result: r.result.map(|r| r.0),
+            result: r.result.map(Kept::read).transpose()?,
             error: r.error,
             created_at: db::unix_ms(r.created_at),
             finished_at: r.finished_at.map(db::unix_ms),
-        }
+        })
     }
 }
 
@@ -397,7 +399,7 @@ pub async fn get(db: &PgPool, id: Uuid) -> sqlx::Result<Option<TeamRun>> {
     .bind(id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(Into::into))
+    row.map(Row::run).transpose()
 }
 
 async fn list(db: &PgPool, network_id: Uuid) -> sqlx::Result<Vec<TeamRun>> {
@@ -409,7 +411,7 @@ async fn list(db: &PgPool, network_id: Uuid) -> sqlx::Result<Vec<TeamRun>> {
     .bind(network_id)
     .fetch_all(db)
     .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    rows.into_iter().map(Row::run).collect()
 }
 
 async fn set_status(db: &PgPool, id: Uuid, status: &str) -> sqlx::Result<()> {
@@ -432,10 +434,16 @@ async fn add_step(db: &PgPool, id: Uuid, step: &TeamStep) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// What a run holds, as it is stored (spec 0054).
+fn sealed(value: &(impl serde::Serialize + ?Sized)) -> sqlx::Result<serde_json::Value> {
+    let value = serde_json::to_value(value).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    Ok(seal::private(&value).into_owned())
+}
+
 async fn set_plan(db: &PgPool, id: Uuid, plan: &[TeamPart]) -> sqlx::Result<()> {
     sqlx::query("UPDATE team_runs SET plan = $2 WHERE id = $1")
         .bind(id)
-        .bind(Jsonb(plan))
+        .bind(sealed(plan)?)
         .execute(db)
         .await?;
     Ok(())
@@ -454,7 +462,7 @@ async fn finish(
     )
     .bind(id)
     .bind(if error.is_some() { "failed" } else { "done" })
-    .bind(result.map(Jsonb))
+    .bind(result.map(sealed).transpose()?)
     .bind(error)
     .execute(db)
     .await?;
@@ -681,7 +689,7 @@ impl Run {
                     written.error.unwrap_or_default()
                 ))
             })?;
-        let writers = writers(&self.state.db, job.id).await?;
+        let writers = agreed(&self.state.db, job.id).await?;
         let check_job = result
             .check_job
             .ok_or_else(|| Stop::Failed("the written parts were not checked".into()))?;
@@ -696,7 +704,7 @@ impl Run {
                     checked.error.unwrap_or_default()
                 ))
             })?;
-        let checkers = checkers(&self.state.db, check_job).await?;
+        let checkers = agreed(&self.state.db, check_job).await?;
         let mut out = BTreeMap::new();
         for &i in which {
             let name = &parts[i].name;
@@ -711,7 +719,10 @@ impl Run {
                 i,
                 Written {
                     code,
-                    written_by: writers.get(name).cloned().unwrap_or_default(),
+                    written_by: writers
+                        .get(name)
+                        .and_then(|w| w.first().cloned())
+                        .unwrap_or_default(),
                     checked_by: checkers.get(name).cloned().unwrap_or_default(),
                     passed: verdict.map_or(0, |v| v.passed),
                     total: verdict.map_or(0, |v| v.total),
@@ -911,49 +922,29 @@ fn failing(v: &pytest::TaskResult) -> String {
         .join("\n")
 }
 
-/// A device's name as the console shows it.
-macro_rules! device_name {
-    () => {
-        "coalesce(nullif(d.name, ''), d.vendor || ' ' || d.architecture)"
-    };
-}
-
-/// Per task id of `job`, the computer whose copy was accepted.
-async fn writers(db: &PgPool, job: Uuid) -> sqlx::Result<HashMap<String, String>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(concat!(
-        "SELECT DISTINCT ON (u.id) u.params->>'id', ",
-        device_name!(),
-        "
+/// Per task id of `job`, the computers whose results are the accepted one, the earliest
+/// first: the one that wrote it, then those that agreed.
+async fn agreed(db: &PgPool, job: Uuid) -> sqlx::Result<HashMap<String, Vec<String>>> {
+    let rows: Vec<(Kept, Kept, Kept, String)> = sqlx::query_as(
+        "SELECT u.params, u.output, l.output,
+                coalesce(nullif(d.name, ''), d.vendor || ' ' || d.architecture)
          FROM units u JOIN leases l ON l.unit_id = u.id
          JOIN workers w ON w.id = l.worker_id JOIN devices d ON d.id = w.device_id
-         WHERE u.job_id = $1 AND NOT l.honeypot AND l.completed_at IS NOT NULL
-           AND l.output = u.output
-         ORDER BY u.id, l.completed_at"
-    ))
-    .bind(job)
-    .fetch_all(db)
-    .await?;
-    Ok(rows.into_iter().collect())
-}
-
-/// Per task id of `job`, the computers whose results agreed with the accepted one.
-async fn checkers(db: &PgPool, job: Uuid) -> sqlx::Result<HashMap<String, Vec<String>>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(concat!(
-        "SELECT u.params->>'id', ",
-        device_name!(),
-        "
-         FROM units u JOIN leases l ON l.unit_id = u.id
-         JOIN workers w ON w.id = l.worker_id JOIN devices d ON d.id = w.device_id
-         WHERE u.job_id = $1 AND NOT l.honeypot AND l.completed_at IS NOT NULL
-           AND l.output = u.output
-         ORDER BY l.completed_at"
-    ))
+         WHERE u.job_id = $1 AND NOT l.honeypot
+           AND l.completed_at IS NOT NULL AND l.output IS NOT NULL AND u.output IS NOT NULL
+         ORDER BY l.completed_at",
+    )
     .bind(job)
     .fetch_all(db)
     .await?;
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    for (id, name) in rows {
-        out.entry(id).or_default().push(name);
+    // Compared here: sealed, the same result looks different every time.
+    for (Kept(params), Kept(accepted), Kept(output), name) in rows {
+        if let Some(id) = params["id"].as_str()
+            && output == accepted
+        {
+            out.entry(id.to_owned()).or_default().push(name);
+        }
     }
     Ok(out)
 }
@@ -1010,8 +1001,8 @@ pub async fn start(
     .bind(id)
     .bind(network_id)
     .bind(&body.model)
-    .bind(&body.goal)
-    .bind(&body.tests)
+    .bind(seal::text(&body.goal))
+    .bind(body.tests.as_deref().map(seal::text))
     .execute(&state.db)
     .await?;
     let run = Run {

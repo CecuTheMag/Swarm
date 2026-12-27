@@ -142,6 +142,9 @@ id) and from before keys (its id bound to the key).
 
 ### L5. Private data inside the coordinator
 
+**Built 27 December 2026: [0054](0054-private-data-sealed.md)**, for everything of a private
+network rather than for jobs marked private, with a key per value.
+
 - Job inputs and results that are marked private (school data, AI prompts and answers,
   uploaded programs) are encrypted in the database with an AEAD (XChaCha20-Poly1305 or
   AES-256-GCM from RustCrypto), one key per job, wrapped by a master key from the

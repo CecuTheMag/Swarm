@@ -1,6 +1,7 @@
 //! Safer accounts (spec 0052) over HTTP: the second step at sign-in, the list of
 //! sessions, and what an administrator needs before administering.
 
+use coordinator::seal::KeptBytes;
 use coordinator::{
     accounts,
     second_step::{self, PERIOD_S},
@@ -81,6 +82,14 @@ impl Browser {
         assert_eq!(res.status(), StatusCode::OK);
         let key: SecondStepKey = res.json().await.unwrap();
         assert_eq!(key.key.len(), 32);
+        // Sealed in the database (spec 0054): longer than the 20 bytes it is.
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT totp_secret FROM accounts WHERE email = $1")
+                .bind(who.0)
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert!(stored.len() > 40, "{} bytes", stored.len());
         let code = app(db, who.0, 0).await;
         let res = self
             .post("/api/me/second-step/on", json!({ "code": code }))
@@ -93,7 +102,7 @@ impl Browser {
 /// The authenticator app: the code of the period `ahead` of now, forgetting which was used
 /// last, so that a test need not wait half a minute for the next one.
 async fn app(db: &PgPool, email: &str, ahead: i64) -> String {
-    let secret: Vec<u8> = sqlx::query_scalar(
+    let KeptBytes(secret) = sqlx::query_scalar(
         "UPDATE accounts SET totp_last_step = NULL WHERE email = $1 RETURNING totp_secret",
     )
     .bind(email)

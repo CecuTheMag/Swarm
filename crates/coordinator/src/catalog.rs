@@ -84,7 +84,7 @@ impl From<ProgramRow> for ProgramSummary {
 /// The select list and joins of `ProgramRow`; a macro so queries stay `&'static str`.
 macro_rules! program_select {
     () => {
-        "SELECT p.id, p.network_id, n.name AS network_name, p.sha256, length(m.bytes) AS size,
+        "SELECT p.id, p.network_id, n.name AS network_name, p.sha256, m.size,
                 p.name, p.description, p.source_url, p.review, p.review_note, p.created_at
          FROM programs p JOIN networks n ON n.id = p.network_id
          JOIN modules m ON m.sha256 = p.sha256"
@@ -172,11 +172,14 @@ pub async fn upload(
     if count >= MAX_PROGRAMS_PER_NETWORK {
         return Err(UploadError::TooMany);
     }
-    sqlx::query("INSERT INTO modules (sha256, bytes) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-        .bind(&sha256)
-        .bind(&module)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO modules (sha256, bytes, size) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+    )
+    .bind(&sha256)
+    .bind(crate::seal::bytes(&module))
+    .bind(module.len() as i32)
+    .execute(&mut *tx)
+    .await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO programs (id, network_id, sha256, name, description, source_url)
@@ -270,10 +273,12 @@ pub async fn decide(
 
 /// A module's bytes by their hash.
 pub async fn module(db: &PgPool, sha256: &str) -> sqlx::Result<Option<Vec<u8>>> {
-    sqlx::query_scalar("SELECT bytes FROM modules WHERE sha256 = $1")
-        .bind(sha256)
-        .fetch_optional(db)
-        .await
+    let bytes: Option<crate::seal::KeptBytes> =
+        sqlx::query_scalar("SELECT bytes FROM modules WHERE sha256 = $1")
+            .bind(sha256)
+            .fetch_optional(db)
+            .await?;
+    Ok(bytes.map(|b| b.0))
 }
 
 // The API (spec 0012).

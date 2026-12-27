@@ -111,6 +111,8 @@ services:
       SWARM_TLS_CA: /tls/ca.pem
       # Only whoever knows it starts jobs; anyone may still join as a worker.
       SWARM_SUBMIT_TOKEN: ${SWARM_SUBMIT_TOKEN:?set it in ~/swarm.env on the server}
+      # What private data is sealed with in the database (spec 0054); `just deploy` makes it.
+      SWARM_DATA_KEY: ${SWARM_DATA_KEY:?set it in ~/swarm.env on the server (openssl rand -base64 32)}
       # Language models (spec 0017), copied to the server by `just deploy-models`.
       SWARM_MODELS_DIR: /models
       # The native agent's signed updates (spec 0022), copied by `just deploy-update`.
@@ -146,6 +148,8 @@ services:
       BACKUP_HOUR: "3"
       # The owner's age public key; the private key never comes to the server.
       BACKUP_AGE_RECIPIENT: ${SWARM_BACKUP_RECIPIENT:?put the age public key in ~/swarm.env (just backup-key)}
+      # Saved beside every dump, encrypted the same way (spec 0054).
+      SWARM_DATA_KEY: ${SWARM_DATA_KEY:?set it in ~/swarm.env on the server (openssl rand -base64 32)}
     volumes:
       - "${HOME}/swarm-backups:/backups"
       - ./backup:/scripts:ro

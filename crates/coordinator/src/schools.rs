@@ -1,6 +1,7 @@
 //! The schools a network keeps for its timetables, as its deputy director entered them
 //! (spec 0014).
 
+use crate::seal::{self, Kept};
 use crate::{
     api::AppError,
     auth::{self, Access},
@@ -15,7 +16,7 @@ use axum::{
 };
 use protocol::api::JournalAction;
 use protocol::{SaveSchool, SchoolRecord, SchoolSummary, api::Role, templates::tt::School};
-use sqlx::{FromRow, PgPool, types::Json as Jsonb};
+use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -30,31 +31,33 @@ struct SchoolRow {
     id: Uuid,
     name: String,
     version: i32,
-    data: Jsonb<School>,
+    data: Kept,
     updated_at: OffsetDateTime,
     updated_by: Option<String>,
 }
 
-impl SchoolRow {
-    fn summary(&self) -> SchoolSummary {
-        let school = &self.data.0;
-        SchoolSummary {
-            id: self.id,
-            name: self.name.clone(),
-            version: self.version as u32,
-            classes: school.classes.len() as u32,
-            teachers: school.teachers.len() as u32,
-            hours: school.lessons.iter().map(|l| u32::from(l.per_week)).sum(),
-            updated_at: unix_ms(self.updated_at),
-            updated_by: self.updated_by.clone(),
-        }
-    }
+/// A school as it is stored (spec 0054).
+fn sealed(school: &School) -> Result<serde_json::Value, AppError> {
+    let value = serde_json::to_value(school).map_err(|e| AppError::BadRequest(e.to_string()))?;
+    Ok(seal::private(&value).into_owned())
+}
 
-    fn record(self) -> SchoolRecord {
-        SchoolRecord {
-            summary: self.summary(),
-            school: self.data.0,
-        }
+impl SchoolRow {
+    fn record(self) -> sqlx::Result<SchoolRecord> {
+        let school: School = self.data.read()?;
+        Ok(SchoolRecord {
+            summary: SchoolSummary {
+                id: self.id,
+                name: self.name,
+                version: self.version as u32,
+                classes: school.classes.len() as u32,
+                teachers: school.teachers.len() as u32,
+                hours: school.lessons.iter().map(|l| u32::from(l.per_week)).sum(),
+                updated_at: unix_ms(self.updated_at),
+                updated_by: self.updated_by,
+            },
+            school,
+        })
     }
 }
 
@@ -94,7 +97,7 @@ pub async fn of_network(db: &PgPool, network_id: Uuid) -> sqlx::Result<Vec<Schoo
     .bind(network_id)
     .fetch_all(db)
     .await?;
-    Ok(rows.iter().map(SchoolRow::summary).collect())
+    rows.into_iter().map(|r| Ok(r.record()?.summary)).collect()
 }
 
 async fn get_in(db: &PgPool, network_id: Uuid, id: Uuid) -> sqlx::Result<Option<SchoolRow>> {
@@ -171,7 +174,7 @@ pub async fn create(
     .bind(school_id)
     .bind(id)
     .bind(&body.school.name)
-    .bind(Jsonb(&body.school))
+    .bind(sealed(&body.school)?)
     .bind(editor(&access))
     .execute(&mut *tx)
     .await?;
@@ -184,7 +187,7 @@ pub async fn create(
     let row = get_in(&state.db, id, school_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok((StatusCode::CREATED, Json(row.record())))
+    Ok((StatusCode::CREATED, Json(row.record()?)))
 }
 
 /// `GET /api/networks/{id}/schools/{school}` (members).
@@ -207,7 +210,7 @@ pub async fn get(
     let row = get_in(&state.db, id, school_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Json(row.record()))
+    Ok(Json(row.record()?))
 }
 
 /// `PUT /api/networks/{id}/schools/{school}` (admins): saves an edit of `version`; 409
@@ -243,7 +246,7 @@ pub async fn save(
     .bind(school_id)
     .bind(i32::try_from(version).unwrap_or(i32::MAX))
     .bind(&body.school.name)
-    .bind(Jsonb(&body.school))
+    .bind(sealed(&body.school)?)
     .bind(editor(&access))
     .execute(&state.db)
     .await?
@@ -265,7 +268,7 @@ pub async fn save(
         .thing(&body.school.name)
         .write(&state.db)
         .await?;
-    Ok(Json(row.record()))
+    Ok(Json(row.record()?))
 }
 
 /// `DELETE /api/networks/{id}/schools/{school}` (admins). Jobs searched for it keep

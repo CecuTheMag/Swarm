@@ -152,7 +152,7 @@ async fn store_image(
     }
     sqlx::query("INSERT INTO job_images (job_id, png) VALUES ($1, $2)")
         .bind(job_id)
-        .bind(&png[..])
+        .bind(crate::seal::bytes(&png))
         .execute(&mut **tx)
         .await?;
     Ok(true)

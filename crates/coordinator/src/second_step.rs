@@ -2,6 +2,7 @@
 //! with the parameters every such app has: SHA-1, six digits, 30 seconds) and one-time
 //! recovery codes.
 
+use crate::seal::{self, KeptBytes};
 use crate::{
     accounts::require_admin, api::AppError, auth, journal, own_account::confirmed, state::AppState,
 };
@@ -90,14 +91,14 @@ fn new_recovery_code() -> String {
 /// works once, also when two sign-ins bring it at the same moment.
 pub(crate) async fn use_code(db: &PgPool, account: Uuid, code: &str) -> Result<bool, AppError> {
     let code = normal(code);
-    let row: Option<(Vec<u8>, Option<i64>)> = sqlx::query_as(
+    let row: Option<(KeptBytes, Option<i64>)> = sqlx::query_as(
         "SELECT totp_secret, totp_last_step FROM accounts
          WHERE id = $1 AND totp_secret IS NOT NULL",
     )
     .bind(account)
     .fetch_optional(db)
     .await?;
-    let Some((secret, last)) = row else {
+    let Some((KeptBytes(secret), last)) = row else {
         return Ok(false);
     };
     let now = OffsetDateTime::now_utc().unix_timestamp();
@@ -258,7 +259,7 @@ pub async fn start(
          WHERE id = $1 AND totp_on_at IS NULL",
     )
     .bind(account.id)
-    .bind(&secret[..])
+    .bind(seal::bytes(&secret))
     .execute(&state.db)
     .await?;
     if set.rows_affected() == 0 {

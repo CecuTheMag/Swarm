@@ -9,6 +9,12 @@ mkdir -p "$TO"
 name=$(ssh "$SERVER" 'basename "$(readlink -f ~/swarm-backups/latest.dump.age)"')
 case $name in swarm-*.dump.age) ;; *) echo "no dump on $SERVER" >&2; exit 1 ;; esac
 [ "$name" = "$(basename "$name")" ] || exit 1
+# The key its private data is sealed with (spec 0054), encrypted too; older dumps have none.
+key=${name%.dump.age}.key.age
+if ssh "$SERVER" "test -f ~/swarm-backups/'$key'"; then
+	ssh "$SERVER" "cat ~/swarm-backups/'$key'" >"$TO/$key"
+	[ "$(head -c 21 "$TO/$key")" = "age-encryption.org/v1" ] || { echo "$key is not encrypted" >&2; exit 1; }
+fi
 if [ -f "$TO/$name" ]; then
 	echo "already here: $TO/$name"
 	exit 0
@@ -21,6 +27,6 @@ ssh "$SERVER" "cat ~/swarm-backups/'$name'" >"$TO/$name.part"
 mv "$TO/$name.part" "$TO/$name"
 # Dated names sort by age; only names of this shape are ever removed.
 find "$TO" -maxdepth 1 -name 'swarm-20??-??-??T????.dump.age' | sort -r | tail -n +4 | while read -r old; do
-	rm -f "$old"
+	rm -f "$old" "${old%.dump.age}.key.age"
 done
 echo "copied: $TO/$name ($(du -h "$TO/$name" | cut -f1 | tr -d ' '))"

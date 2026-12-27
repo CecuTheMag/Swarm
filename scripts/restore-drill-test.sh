@@ -27,6 +27,7 @@ cargo build -q --release --manifest-path "$ROOT/Cargo.toml" -p coordinator -p si
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 
 echo "== a coordinator with an account and a finished job"
+DATA_KEY=$(openssl rand -base64 32)
 docker network create "$NET" >/dev/null
 docker run -d --name "$NET-db" --network "$NET" -p 127.0.0.1::5432 -e POSTGRES_USER=swarm \
 	-e POSTGRES_PASSWORD=swarm -e POSTGRES_DB=swarm swarm-restore-drill >/dev/null
@@ -37,7 +38,7 @@ done
 port=$(docker port "$NET-db" 5432/tcp | head -1 | sed 's/.*://')
 http=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 (cd "$WORK" && exec env -i PATH="$PATH" HOME="$WORK" RUST_LOG=warn SWARM_OPEN_PUBLIC=1 \
-	SWARM_REDUNDANCY=1 SWARM_BOOTSTRAP_ADMIN="drill@swarm.test:a throwaway password" \
+	SWARM_REDUNDANCY=1 SWARM_DATA_KEY="$DATA_KEY" SWARM_BOOTSTRAP_ADMIN="drill@swarm.test:a throwaway password" \
 	DATABASE_URL="postgres://swarm:swarm@127.0.0.1:$port/swarm" COORDINATOR_ADDR="127.0.0.1:$http" \
 	"$TARGET/release/coordinator") &
 coordinator=$!
@@ -56,15 +57,18 @@ docker run --rm swarm-restore-drill age-keygen >"$WORK/other-key" 2>/dev/null
 chmod 600 "$WORK/key" "$WORK/other-key"
 docker run -d --name "$NET-backup" --network "$NET" -v "$WORK/backups:/backups" \
 	-v "$ROOT/deploy/backup:/scripts:ro" -e PGHOST="$NET-db" -e PGUSER=swarm -e PGPASSWORD=swarm \
-	-e PGDATABASE=swarm -e BACKUP_AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key")" \
+	-e PGDATABASE=swarm -e SWARM_DATA_KEY="$DATA_KEY" -e BACKUP_AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key")" \
 	--entrypoint sh swarm-restore-drill /scripts/backup.sh >/dev/null
 for _ in $(seq 60); do [ -L "$WORK/backups/latest.dump.age" ] && break; sleep 1; done
 cp -L "$WORK/backups/latest.dump.age" "$WORK/good.dump.age"
+cp -L "$WORK/backups/latest.key.age" "$WORK/good.key.age"
+! grep -aqF "$DATA_KEY" "$WORK/good.key.age" || { echo "the data key lies open"; exit 1; }
 ! grep -aq drill@swarm.test "$WORK/good.dump.age" || { echo "the dump is readable without the key"; exit 1; }
 
 echo "== it comes back"
 BACKUP_KEY="$WORK/key" "$ROOT/scripts/restore-drill.sh" "$WORK/good.dump.age" | tee "$WORK/out"
 grep -q "job is served: $job" "$WORK/out"
+grep -q "the key beside the dump opens its private data" "$WORK/out"
 grep -Eq '^ +accounts +restored +1$' "$WORK/out"
 grep -Eq '^ +units +restored +8$' "$WORK/out"
 
@@ -89,6 +93,8 @@ refused() { # WHAT KEY DUMP
 	echo "   refused: $1 ($(tail -2 "$WORK/refused" | head -1))"
 }
 echo "== what must not pass"
+cp "$WORK/good.dump.age" "$WORK/keyless.dump.age"
+refused "a dump without the key of its data" "$WORK/key" "$WORK/keyless.dump.age"
 refused "another key" "$WORK/other-key" "$WORK/good.dump.age"
 size=$(wc -c <"$WORK/good.dump.age")
 head -c $((size - 100)) "$WORK/good.dump.age" >"$WORK/cut.dump.age"

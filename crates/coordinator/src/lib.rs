@@ -24,6 +24,7 @@ pub mod ready;
 pub mod render;
 pub mod retention;
 pub mod schools;
+pub mod seal;
 pub mod second_step;
 pub mod speech;
 pub mod state;
@@ -396,6 +397,19 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
                     }
                 }
                 Err(e) => tracing::error!(error = %e, "deleting finished jobs' parts failed"),
+            }
+        }
+    })
+}
+
+/// Seals what was stored before the server had a key, or with an older one (spec 0054).
+pub fn spawn_sealer(state: AppState, keys: seal::Keys) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        match seal::seal_rest(&state.db, &keys).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(values = n, "sealed private data that was stored open"),
+            Err(e) => {
+                tracing::error!(error = %e, "sealing private data stopped; it goes on at the next start")
             }
         }
     })

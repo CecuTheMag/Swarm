@@ -1,6 +1,7 @@
 //! Networks of devices that clients own and operate (spec 0010): their rules, devices,
 //! members, API keys and jobs, as the console manages them.
 
+use crate::seal::Kept;
 use crate::{
     api::AppError,
     auth::{self, Access, PUBLIC_NETWORK},
@@ -1222,7 +1223,7 @@ pub async fn job_picture(
     if job.template != protocol::templates::img::ID {
         return Err(AppError::NotFound);
     }
-    let output: Option<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
+    let output: Option<Kept> = sqlx::query_scalar(
         "SELECT output FROM units WHERE job_id = $1 AND seq = $2 AND status = 'done'",
     )
     .bind(job_id)
@@ -1401,7 +1402,7 @@ pub async fn leaderboard(
     {
         return Ok(Json(board));
     }
-    let rows: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+    let rows: Vec<(Kept, Kept)> = sqlx::query_as(
         "SELECT params, output FROM units WHERE job_id = $1 AND status = 'done' AND output IS NOT NULL",
     )
     .bind(job_id)
@@ -1411,8 +1412,8 @@ pub async fn leaderboard(
         .into_iter()
         .filter_map(|(p, o)| {
             Some((
-                serde_json::from_value(p).ok()?,
-                serde_json::from_value(o).ok()?,
+                serde_json::from_value(p.0).ok()?,
+                serde_json::from_value(o.0).ok()?,
             ))
         })
         .collect::<Vec<_>>();

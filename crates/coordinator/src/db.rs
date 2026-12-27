@@ -2,6 +2,7 @@
 //! single transaction here, so correctness does not depend on how many
 //! coordinator instances run.
 
+use crate::seal::{self, Kept, KeptBytes};
 use crate::{auth::PUBLIC_NETWORK, state::Config, templates};
 use protocol::{DeviceInfo, JobStatus, JobSummary, TemplateRef};
 use serde_json::Value;
@@ -46,10 +47,10 @@ struct JobRow {
     network_id: Uuid,
     template: String,
     status: String,
-    params: Json<Value>,
+    params: Kept,
     units_total: i32,
     units_done: i32,
-    result: Option<Json<Value>>,
+    result: Option<Kept>,
     error: Option<String>,
     quorum: i32,
     owner_network_id: Option<Uuid>,
@@ -133,6 +134,23 @@ impl<'a> NewJob<'a> {
     }
 }
 
+/// The files (table `blobs`) a job's units read, by their hashes: the one all its units
+/// name, or a recording's pieces. Kept beside the sealed values, to know when a file may go.
+fn files_of(template: &dyn templates::Template, params: &Value, units: &[Value]) -> Vec<String> {
+    let named = template
+        .blob_field()
+        .and_then(|field| units.first()?[field].as_str());
+    let pieces = params["chunks"].as_array().into_iter().flatten();
+    let mut files: Vec<String> = pieces
+        .filter_map(|c| c["sha256"].as_str())
+        .chain(named)
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
 /// Creates a job and all its units in one transaction.
 pub async fn create_job(db: &PgPool, new: NewJob<'_>) -> sqlx::Result<JobSummary> {
     let mut tx = db.begin().await?;
@@ -168,9 +186,9 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
         "INSERT INTO jobs (id, template, template_version, template_sha256, params, status,
                            units_total, network_id, quorum, program_id, owner_network_id,
                            min_gpu_buffer, needs, follow_up_quorum, conversation,
-                           prefer_device, prefer_until)
+                           prefer_device, prefer_until, model, iterations, files)
          VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                 $15, now() + make_interval(secs => $16))
+                 $15, now() + make_interval(secs => $16), $17, $18, $19)
          RETURNING ",
         job_columns!(),
         ""
@@ -179,7 +197,7 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
     .bind(template.template.id())
     .bind(template.template.version() as i32)
     .bind(&kernel_sha256)
-    .bind(Json(params))
+    .bind(Json(seal::json(network_id, params)))
     .bind(unit_params.len() as i32)
     .bind(network_id)
     .bind(quorum)
@@ -196,11 +214,18 @@ async fn insert_job(tx: &mut Transaction<'_, Postgres>, new: NewJob<'_>) -> sqlx
     .bind(conversation)
     .bind(prefer.map(|(device, _)| device))
     .bind(prefer.map_or(0.0, |(_, secs)| secs))
+    .bind(params["model"].as_str())
+    .bind(params["iterations"].as_f64())
+    .bind(files_of(template.template, params, &unit_params))
     .fetch_one(&mut **tx)
     .await?;
 
     let ids: Vec<Uuid> = (0..unit_params.len()).map(|_| Uuid::now_v7()).collect();
     let seqs: Vec<i32> = (0..unit_params.len() as i32).collect();
+    let unit_params: Vec<Value> = unit_params
+        .iter()
+        .map(|p| seal::json(network_id, p).into_owned())
+        .collect();
     sqlx::query(
         "INSERT INTO units (id, job_id, seq, params, status, created_at, target, network_id)
          SELECT id, $2, seq, params, 'pending', $5, $6, $7
@@ -225,7 +250,7 @@ pub async fn put_blob(db: &PgPool, bytes: &[u8]) -> sqlx::Result<String> {
     let sha256 = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes));
     sqlx::query("INSERT INTO blobs (sha256, bytes) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(&sha256)
-        .bind(bytes)
+        .bind(seal::bytes(bytes))
         .execute(db)
         .await?;
     sqlx::query("DELETE FROM recordings WHERE sha256 = $1")
@@ -236,10 +261,11 @@ pub async fn put_blob(db: &PgPool, bytes: &[u8]) -> sqlx::Result<String> {
 }
 
 pub async fn blob(db: &PgPool, sha256: &str) -> sqlx::Result<Option<Vec<u8>>> {
-    sqlx::query_scalar("SELECT bytes FROM blobs WHERE sha256 = $1")
+    let bytes: Option<KeptBytes> = sqlx::query_scalar("SELECT bytes FROM blobs WHERE sha256 = $1")
         .bind(sha256)
         .fetch_optional(db)
-        .await
+        .await?;
+    Ok(bytes.map(|b| b.0))
 }
 
 /// Gives a template the blob its checks read, when it does not hold it (spec 0024: a
@@ -253,11 +279,11 @@ async fn load_template_blob(
     let Some(sha256) = template.needs_blob(job_params) else {
         return Ok(());
     };
-    let bytes: Option<Vec<u8>> = sqlx::query_scalar("SELECT bytes FROM blobs WHERE sha256 = $1")
+    let bytes: Option<KeptBytes> = sqlx::query_scalar("SELECT bytes FROM blobs WHERE sha256 = $1")
         .bind(&sha256)
         .fetch_optional(&mut **tx)
         .await?;
-    match bytes.map(|b| template.load_blob(&sha256, &b)) {
+    match bytes.map(|b| template.load_blob(&sha256, &b.0)) {
         Some(Ok(())) => {}
         Some(Err(e)) => tracing::error!(%sha256, error = %e, "a job's blob could not be read"),
         None => tracing::error!(%sha256, "a job's blob is missing"),
@@ -279,7 +305,7 @@ pub async fn public_jobs_of(db: &PgPool, network_id: Uuid) -> sqlx::Result<i64> 
 /// The accepted output of each unit of a job in unit order; `None` for units not
 /// decided yet.
 pub async fn unit_outputs(db: &PgPool, job_id: Uuid) -> sqlx::Result<Vec<Option<Value>>> {
-    let outputs: Vec<Option<Json<Value>>> = sqlx::query_scalar(
+    let outputs: Vec<Option<Kept>> = sqlx::query_scalar(
         "SELECT CASE WHEN status = 'done' THEN output END FROM units WHERE job_id = $1 ORDER BY seq",
     )
     .bind(job_id)
@@ -727,7 +753,7 @@ pub async fn claim_unit(
     let Some(PendingUnit {
         id: unit_id,
         job_id,
-        params: Json(params),
+        params: Kept(params),
         target,
         quorum,
     }) = unit
@@ -780,7 +806,7 @@ pub async fn claim_unit(
 struct PendingUnit {
     id: Uuid,
     job_id: Uuid,
-    params: Json<Value>,
+    params: Kept,
     target: i32,
     quorum: i32,
 }
@@ -964,7 +990,7 @@ async fn claim_honeypot(
             break;
         }
     }
-    let Some((unit_id, job_id, Json(params))) = unit else {
+    let Some((unit_id, job_id, Kept(params))) = unit else {
         return Ok(None);
     };
     let template = template_ref(tx, job_id).await?;
@@ -997,7 +1023,7 @@ async fn pick_honeypot(
     worker_id: Uuid,
     client_id: Uuid,
     network_id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Uuid, Json<Value>)>> {
+) -> sqlx::Result<Option<(Uuid, Uuid, Kept)>> {
     sqlx::query_as(
         // A number is drawn once, with the job: a random() in the join condition would be
         // drawn again for every unit of the job, scanning them all and matching none or
@@ -1219,9 +1245,10 @@ impl Completion {
 struct ActiveLease {
     unit_id: Uuid,
     job_id: Uuid,
+    network_id: Uuid,
     template: String,
-    job_params: Json<Value>,
-    params: Json<Value>,
+    job_params: Kept,
+    params: Kept,
     honeypot: bool,
     solo: bool,
     quorum: i32,
@@ -1241,7 +1268,7 @@ pub async fn complete_lease(
     let mut tx = db.begin().await?;
 
     let lease: Option<ActiveLease> = sqlx::query_as(
-        "SELECT u.id AS unit_id, u.job_id, j.template, j.params AS job_params, u.params,
+        "SELECT u.id AS unit_id, u.job_id, j.network_id, j.template, j.params AS job_params, u.params,
                 l.honeypot, l.solo, j.quorum
          FROM leases l
          JOIN units u ON u.id = l.unit_id
@@ -1258,9 +1285,10 @@ pub async fn complete_lease(
     let Some(ActiveLease {
         unit_id,
         job_id,
+        network_id,
         template: template_id,
-        job_params: Json(job_params),
-        params: Json(unit_params),
+        job_params: Kept(job_params),
+        params: Kept(unit_params),
         honeypot,
         solo,
         quorum,
@@ -1301,12 +1329,12 @@ pub async fn complete_lease(
         "UPDATE leases SET completed_at = now(), output = $2, elapsed_ms = $3 WHERE id = $1",
     )
     .bind(lease_id)
-    .bind(Json(output))
+    .bind(Json(seal::json(network_id, output)))
     .bind(elapsed_ms as i32)
     .execute(&mut *tx)
     .await?;
 
-    let (status, accepted, target, seq): (String, Option<Json<Value>>, i32, i32) =
+    let (status, accepted, target, seq): (String, Option<Kept>, i32, i32) =
         sqlx::query_as("SELECT status, output, target, seq FROM units WHERE id = $1 FOR UPDATE")
             .bind(unit_id)
             .fetch_one(&mut *tx)
@@ -1315,7 +1343,7 @@ pub async fn complete_lease(
     // A honeypot, or a result for a unit that others already decided: compare it with
     // the known output, for reputation only.
     if honeypot || status == "done" {
-        let Some(Json(known)) = accepted else {
+        let Some(Kept(known)) = accepted else {
             tx.commit().await?;
             return Ok(Completion::StaleLease);
         };
@@ -1366,7 +1394,7 @@ pub async fn complete_lease(
         return Ok(decided);
     }
 
-    let results: Vec<(Uuid, Json<Value>)> = sqlx::query_as(
+    let results: Vec<(Uuid, Kept)> = sqlx::query_as(
         "SELECT l.id, l.output FROM leases l
          JOIN workers w ON w.id = l.worker_id
          LEFT JOIN clients c ON c.id = w.client_id
@@ -1482,10 +1510,10 @@ async fn update_assignment(
 #[derive(FromRow)]
 struct WaitingResult {
     unit_id: Uuid,
-    unit_params: Json<Value>,
+    unit_params: Kept,
     lease_id: Uuid,
     worker_id: Uuid,
-    output: Json<Value>,
+    output: Kept,
     template: String,
 }
 
@@ -1526,10 +1554,10 @@ pub async fn accept_unchecked(
         .await?;
         let Some(WaitingResult {
             unit_id,
-            unit_params: Json(unit_params),
+            unit_params: Kept(unit_params),
             lease_id,
             worker_id,
-            output: Json(output),
+            output: Kept(output),
             template: template_id,
         }) = waiting
         else {
@@ -1568,13 +1596,7 @@ async fn decide(
     agreed: bool,
     bans: Bans,
 ) -> sqlx::Result<Completion> {
-    sqlx::query("UPDATE units SET status = 'done', output = $2 WHERE id = $1")
-        .bind(unit_id)
-        .bind(Json(&output))
-        .execute(&mut **tx)
-        .await?;
-
-    let (units_done, units_total, Json(job_params), network_id): (i32, i32, Json<Value>, Uuid) =
+    let (units_done, units_total, Kept(job_params), network_id): (i32, i32, Kept, Uuid) =
         sqlx::query_as(
             "UPDATE jobs SET units_done = units_done + 1 WHERE id = $1
              RETURNING units_done, units_total, params, network_id",
@@ -1582,11 +1604,16 @@ async fn decide(
         .bind(job_id)
         .fetch_one(&mut **tx)
         .await?;
+    sqlx::query("UPDATE units SET status = 'done', output = $2 WHERE id = $1")
+        .bind(unit_id)
+        .bind(Json(seal::json(network_id, &output)))
+        .execute(&mut **tx)
+        .await?;
 
     let mut job_created = None;
     let job_finished = if units_done == units_total {
         load_template_blob(tx, template.template, &job_params).await?;
-        let outputs: Vec<Json<Value>> =
+        let outputs: Vec<Kept> =
             sqlx::query_scalar("SELECT output FROM units WHERE job_id = $1 ORDER BY seq")
                 .bind(job_id)
                 .fetch_all(&mut **tx)
@@ -1610,7 +1637,7 @@ async fn decide(
         ))
         .bind(job_id)
         .bind(status)
-        .bind(result.map(Json))
+        .bind(result.as_ref().map(|r| Json(seal::json(network_id, r))))
         .bind(error)
         .fetch_one(&mut **tx)
         .await?;

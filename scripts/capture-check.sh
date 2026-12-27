@@ -32,12 +32,14 @@ SEED=$(random_of 1-9 9)
 TOKEN="tok$(random_of a-z0-9 32)"
 CONTROL="ctl$(random_of a-z0-9 24)"
 COOKIE="ck$(random_of a-z0-9 24)"
+DATA_KEY=$(openssl rand -base64 32)
 
 # The stack's bind mounts live under ${HOME}: a scratch one, so nothing is created in
 # the real home. Docker's own settings (contexts) stay where they are.
 export DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}
 compose() {
 	HOME="$WORK/home" SWARM_SUBMIT_TOKEN="$TOKEN" SWARM_BACKUP_RECIPIENT=unused \
+		SWARM_DATA_KEY="$DATA_KEY" \
 		SWARM_PORT="$PORT" SWARM_LOCAL_PORT="$LOCAL_PORT" SWARM_PUBLIC_HOSTS=localhost \
 		docker compose -p "$PROJECT" -f "$ROOT/deploy/compose.server.yaml" "$@"
 }
@@ -120,6 +122,19 @@ sign_in 400 "https://localhost:$PORT"
 sign_in 400 https://localhost 192.0.2.1:7780
 sign_in 403 https://evil.example
 sign_in 403 https://evil.example 192.0.2.1:7780
+# The right password signs in, and the session may change things: both ways again.
+PASSWORD=$(compose exec -T coordinator coordinator admin-create someone@swarm.test | sed -n 's/.*password: //p')
+[ -n "$PASSWORD" ] || { echo "no account was made"; exit 1; }
+for from in "https://localhost:$PORT localhost:$PORT" "https://localhost 192.0.2.1:7780"; do
+	origin=${from% *} host=${from#* }
+	session=$(curl -sf -D - -o /dev/null --cacert "$CA" -H "Origin: $origin" -H "Host: $host" -H 'content-type: application/json' \
+		-d "{\"email\":\"someone@swarm.test\",\"password\":\"$PASSWORD\"}" "https://localhost:$PORT/api/auth/login" |
+		tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')
+	curl -sf -o /dev/null --cacert "$CA" -H "Origin: $origin" -H "Host: $host" -H "Cookie: $session" \
+		-H 'content-type: application/json' -d '{"name":"A room"}' "https://localhost:$PORT/api/networks" ||
+		{ echo "a signed-in person at $origin (Host $host) could not make a network"; exit 1; }
+done
+echo "   signed in and made a network, directly and behind another proxy"
 
 echo "== control: a marker on the plain loopback port"
 curl -s -o /dev/null -H "X-Capture-Control: $CONTROL" "http://127.0.0.1:$LOCAL_PORT/healthz"

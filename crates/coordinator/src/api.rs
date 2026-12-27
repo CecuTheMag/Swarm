@@ -1,5 +1,6 @@
 //! REST API for submitting and inspecting jobs.
 
+use crate::seal::Kept;
 use crate::{
     auth::{self, PUBLIC_NETWORK},
     db, journal, networks,
@@ -305,7 +306,7 @@ pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, App
     let Some((job_id, template, version, sha256, units_total, kept_every)) = job else {
         return Err(AppError::NotFound);
     };
-    let unit: Option<(Uuid, serde_json::Value, serde_json::Value)> = sqlx::query_as(concat!(
+    let unit: Option<(Uuid, Kept, Kept)> = sqlx::query_as(concat!(
         "SELECT id, params, output FROM units ",
         "WHERE job_id = $1 AND status = 'done' AND output IS NOT NULL AND seq >= $2 ",
         "ORDER BY seq LIMIT 1"
@@ -315,7 +316,7 @@ pub async fn audit_sample(State(state): State<AppState>) -> Result<Response, App
     .bind(fastrand::i32(0..=(units_total.max(1) - 1) / kept_every) * kept_every)
     .fetch_optional(&state.db)
     .await?;
-    let Some((unit_id, params, output)) = unit else {
+    let Some((unit_id, Kept(params), Kept(output))) = unit else {
         return Err(AppError::NotFound);
     };
     Ok((

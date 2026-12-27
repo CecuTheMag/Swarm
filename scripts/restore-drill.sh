@@ -54,12 +54,16 @@ echo "== the dump"
 server=""
 if [ -f "$FROM" ]; then
 	DUMP=$(cd "$(dirname "$FROM")" && pwd)/$(basename "$FROM")
+	[ ! -f "${DUMP%.dump.age}.key.age" ] || cp "${DUMP%.dump.age}.key.age" "$WORK/data.key.age"
 else
 	server=$FROM
 	DUMP="$WORK/latest.dump.age"
 	# shellcheck disable=SC2029 # the path is the server's
 	name=$(ssh "$server" 'basename "$(readlink -f ~/swarm-backups/latest.dump.age)"')
 	ssh "$server" 'cat ~/swarm-backups/latest.dump.age' >"$DUMP"
+	# The key its private data is sealed with (spec 0054); older dumps have none.
+	# shellcheck disable=SC2029
+	ssh "$server" "cat ~/swarm-backups/'${name%.dump.age}.key.age' 2>/dev/null || true" >"$WORK/data.key.age"
 	echo "   $name"
 fi
 [ "$(head -c 21 "$DUMP")" = "age-encryption.org/v1" ] || fail "$FROM is not encrypted with age"
@@ -80,6 +84,12 @@ docker exec "$NAME" sh -c 'set -o pipefail
 	| pg_restore --exit-on-error --no-owner --username=swarm --dbname=swarm' \
 	|| fail "the dump did not restore: a wrong key, a damaged file, or the error above"
 took "restored"
+umask 077
+: >"$WORK/data.key"
+if [ -s "$WORK/data.key.age" ]; then
+	docker exec -i "$NAME" age --decrypt --identity /key <"$WORK/data.key.age" >"$WORK/data.key" \
+		|| fail "the data key beside the dump could not be decrypted"
+fi
 
 echo "== starting the coordinator on it"
 port=$(docker port "$NAME" 5432/tcp | head -1 | sed 's/.*://')
@@ -88,7 +98,8 @@ http=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 # development and could add an account.
 (cd "$WORK" && exec env -i PATH="$PATH" HOME="$WORK" RUST_LOG=warn \
 	DATABASE_URL="postgres://swarm:swarm@127.0.0.1:$port/swarm" COORDINATOR_ADDR="127.0.0.1:$http" \
-	"$TARGET/release/coordinator") >"$WORK/coordinator.log" 2>&1 &
+	sh -c 'SWARM_DATA_KEY=$(cat "$HOME/data.key") exec "$0"' "$TARGET/release/coordinator") \
+	>"$WORK/coordinator.log" 2>&1 &
 coordinator=$!
 for _ in $(seq 300); do
 	curl -sf -o /dev/null "http://127.0.0.1:$http/healthz" && break
@@ -103,6 +114,8 @@ echo "== what it knows"
 sql() { docker exec -i "$NAME" psql -U swarm -d swarm -At -F ' ' "$@"; }
 curl -sf -o /dev/null "http://127.0.0.1:$http/api/stats" || fail "/api/stats does not answer"
 [ "$(sql -c 'SELECT count(*) FROM accounts')" -gt 0 ] || fail "no account was restored"
+# It would not have started without the key that opens the sealed data.
+[ ! -s "$WORK/data.key" ] || echo "   the key beside the dump opens its private data"
 # The public network's id is fixed (migration 0005); its jobs are served without an account.
 job=$(sql -c "SELECT id FROM jobs WHERE status = 'done'
 	AND network_id = '00000000-0000-0000-0000-000000000001' ORDER BY finished_at DESC LIMIT 1")

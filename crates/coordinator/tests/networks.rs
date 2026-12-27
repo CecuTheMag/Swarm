@@ -2,6 +2,7 @@
 //! invitations, roles, isolation between networks, lending, the owner's controls as a
 //! connected device sees them, and the live streams.
 
+use coordinator::seal::Kept;
 use coordinator::{
     AppState, Config, State, accounts,
     auth::{self, PUBLIC_NETWORK},
@@ -1798,23 +1799,24 @@ async fn conversations_stay_on_their_device_and_spread_over_devices(db: PgPool) 
         }
     };
     // The device that answered a conversation's turn of `n` messages.
-    let answered = |system: &'static str, n: i32| {
+    let answered = |system: &'static str, n: usize| {
         let db = db.clone();
         async move {
-            let device: Uuid = sqlx::query_scalar(
-                "SELECT w.device_id FROM jobs j
+            let turns: Vec<(Uuid, Kept)> = sqlx::query_as(
+                "SELECT w.device_id, u.params FROM jobs j
                  JOIN units u ON u.job_id = j.id
                  JOIN leases l ON l.unit_id = u.id AND l.completed_at IS NOT NULL
                  JOIN workers w ON w.id = l.worker_id
-                 WHERE j.template = 'chat' AND u.params->'messages'->0->>'content' = $1
-                   AND jsonb_array_length(u.params->'messages') = $2",
+                 WHERE j.template = 'chat'",
             )
-            .bind(system)
-            .bind(n)
-            .fetch_one(&db)
+            .fetch_all(&db)
             .await
             .unwrap();
-            device
+            let turn = turns.iter().find(|(_, Kept(params))| {
+                let messages = params["messages"].as_array().unwrap();
+                messages[0]["content"] == system && messages.len() == n
+            });
+            turn.expect("the turn was answered").0
         }
     };
     let turn = |system: &str, n: usize| -> Value {
@@ -3475,16 +3477,30 @@ async fn pictures_are_drawn_compared_closely_and_served(db: PgPool) {
         assert!(difference(&served, &reference) <= 0.03, "picture {i}");
     }
     // Two honest pictures of a unit were not the same bytes, and agreed.
-    let differing: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM units u WHERE u.job_id = $1 AND (
-            SELECT count(DISTINCT l.output) FROM leases l
-            WHERE l.unit_id = u.id AND l.verdict = 'agreed') >= 2",
+    let agreed: Vec<(Uuid, Kept)> = sqlx::query_as(
+        "SELECT u.id, l.output FROM units u JOIN leases l ON l.unit_id = u.id
+         WHERE u.job_id = $1 AND l.verdict = 'agreed'",
     )
     .bind(job.id)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let differing: std::collections::HashSet<Uuid> = agreed
+        .iter()
+        .filter(|(unit, output)| agreed.iter().any(|(u, o)| u == unit && o.0 != output.0))
+        .map(|(unit, _)| *unit)
+        .collect();
+    assert_eq!(differing.len(), 6, "agreement was not by closeness");
+    // Stored sealed (spec 0054): no picture can be opened from the database's files.
+    let open: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM leases WHERE output::text LIKE '%iVBOR%')
+              + (SELECT count(*) FROM units WHERE output::text LIKE '%iVBOR%')
+              + (SELECT count(*) FROM blobs WHERE position('\\x89504e47'::bytea IN bytes) > 0)",
+    )
     .fetch_one(&db)
     .await
     .unwrap();
-    assert_eq!(differing, 6, "agreement was not by closeness");
+    assert_eq!(open, 0);
     // Which pictures are decided: all six.
     let ready: Value = http
         .get(url(&format!(

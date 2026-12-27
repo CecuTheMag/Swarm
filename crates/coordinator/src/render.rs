@@ -9,12 +9,13 @@
 //! filling from the database and PNG encoding happen outside it, and the encoded image is
 //! shared by every viewer until the next unit changes it.
 
+use crate::seal::{Kept, KeptBytes};
 use crate::templates::pt::unit_rgb;
 use axum::body::Bytes;
 use futures_util::{TryStreamExt, stream::BoxStream};
 use protocol::templates::pt::{ID, JobParams, UnitParams};
 use serde_json::Value;
-use sqlx::{PgConnection, PgExecutor, PgPool, types::Json};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use tokio::sync::Mutex;
@@ -122,12 +123,12 @@ impl Renders {
     /// The job's current image, or `None` if there is no such path-tracer job.
     pub async fn png(&self, db: &PgPool, job_id: Uuid) -> sqlx::Result<Option<Bytes>> {
         // Stored when the parts it was drawn from were deleted (spec 0039).
-        let stored: Option<Vec<u8>> =
+        let stored: Option<KeptBytes> =
             sqlx::query_scalar("SELECT png FROM job_images WHERE job_id = $1")
                 .bind(job_id)
                 .fetch_optional(db)
                 .await?;
-        if let Some(png) = stored {
+        if let Some(KeptBytes(png)) = stored {
             return Ok(Some(png.into()));
         }
         // Copy the pixels under the lock, encode outside it. The image may be dropped
@@ -186,7 +187,7 @@ impl Renders {
         }
         // One at a time: a large render's units are hundreds of megabytes.
         let mut units = done_units(db, job_id);
-        while let Some((unit_id, Json(params), Json(output))) = units.try_next().await? {
+        while let Some((unit_id, Kept(params), Kept(output))) = units.try_next().await? {
             match self.jobs.lock().await.get_mut(&job_id) {
                 Some(acc) => acc.add(unit_id, &params, &output),
                 None => break,
@@ -196,7 +197,7 @@ impl Renders {
     }
 }
 
-type DoneUnit = (Uuid, Json<Value>, Json<Value>);
+type DoneUnit = (Uuid, Kept, Kept);
 
 fn done_units<'e>(
     db: impl PgExecutor<'e> + 'e,
@@ -218,7 +219,7 @@ pub async fn whole_image(
     };
     let mut acc = Accumulator::new(&params);
     let mut units = done_units(db, job_id);
-    while let Some((unit_id, Json(params), Json(output))) = units.try_next().await? {
+    while let Some((unit_id, Kept(params), Kept(output))) = units.try_next().await? {
         acc.add(unit_id, &params, &output);
         // Pixels are arithmetic: let other tasks run between units.
         tokio::task::yield_now().await;
@@ -232,13 +233,13 @@ pub async fn whole_image(
 }
 
 async fn job_params(db: impl PgExecutor<'_>, job_id: Uuid) -> sqlx::Result<Option<JobParams>> {
-    let job: Option<(String, Json<Value>)> =
+    let job: Option<(String, Kept)> =
         sqlx::query_as("SELECT template, params FROM jobs WHERE id = $1")
             .bind(job_id)
             .fetch_optional(db)
             .await?;
     Ok(match job {
-        Some((template, Json(params))) if template == ID => serde_json::from_value(params).ok(),
+        Some((template, Kept(params))) if template == ID => serde_json::from_value(params).ok(),
         _ => None,
     })
 }

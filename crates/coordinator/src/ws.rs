@@ -6,6 +6,7 @@ use crate::{
     auth::{self, PUBLIC_NETWORK},
     db::{self, Completion, DeviceRecord, Registration},
     networks::{self, NetworkRules},
+    seal,
     state::{AppState, Disruption, SessionCommand},
 };
 use axum::{
@@ -771,10 +772,12 @@ async fn worker_loop(
             } => {
                 if active.remove(&lease_id).is_some() {
                     let released = if unfit {
-                        tracing::warn!(%worker_id, %lease_id, %reason, "worker is unfit for a job");
+                        let reason = seal::for_log(&reason);
+                        tracing::warn!(%worker_id, %lease_id, reason, "worker is unfit for a job");
                         db::retrying(|| db::release_unfit(&state.db, worker_id, lease_id)).await?
                     } else {
-                        tracing::warn!(%worker_id, %lease_id, %reason, "worker failed a unit");
+                        let reason = seal::for_log(&reason);
+                        tracing::warn!(%worker_id, %lease_id, reason, "worker failed a unit");
                         db::retrying(|| db::release_lease(&state.db, worker_id, lease_id, cfg))
                             .await?
                     };
@@ -915,7 +918,8 @@ async fn handle_completion(
         }
         Completion::Unresolved { job } => {
             if let Some(job) = job {
-                tracing::warn!(job_id = %job.id, error = job.error.as_deref().unwrap_or(""), "job failed");
+                let error = seal::for_log(job.error.as_deref().unwrap_or(""));
+                tracing::warn!(job_id = %job.id, error, "job failed");
                 stop_job_copies(state, job.id).await;
                 state.publish(job.network_id, DashboardEvent::JobUpdated { job });
             }
@@ -931,7 +935,8 @@ async fn handle_completion(
         Completion::InvalidOutput {
             reason, released, ..
         } => {
-            tracing::warn!(%worker_id, %lease_id, %reason, "rejected invalid output");
+            let reason = seal::for_log(&reason);
+            tracing::warn!(%worker_id, %lease_id, reason, "rejected invalid output");
             after_release(state, released).await;
             true
         }

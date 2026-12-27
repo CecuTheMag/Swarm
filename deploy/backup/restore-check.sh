@@ -22,6 +22,13 @@ chmod 600 "$IDENTITY"
 cat > "$IDENTITY"
 [ -s "$IDENTITY" ] || { echo "send the age key on standard input (just backup-check)" >&2; exit 1; }
 
+# The key the private data in it is sealed with (spec 0054) lies beside it.
+if [ -n "${SWARM_DATA_KEY:-}" ]; then
+  [ "$(age --decrypt --identity "$IDENTITY" "$(readlink -f "$DUMP" | sed 's/\.dump\.age$/.key.age/')")" = "$SWARM_DATA_KEY" ] \
+    || { echo "the data key beside $DUMP is not this server's" >&2; exit 1; }
+  echo "data key: saved beside the dump"
+fi
+
 dropdb --if-exists "$SCRATCH"
 createdb "$SCRATCH"
 age --decrypt --identity "$IDENTITY" "$DUMP" | pg_restore --no-owner --dbname="$SCRATCH"

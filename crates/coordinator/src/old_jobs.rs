@@ -11,7 +11,7 @@ use protocol::{
     DashboardEvent, JobStatus, JobSummary,
     api::{Role, UpdateJob},
 };
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 /// A finished job that `network` sent. A job another network runs on the public one is
@@ -171,44 +171,33 @@ async fn delete_once(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Result<(), AppEr
             "the job is part of a team's work that has not finished".into(),
         )));
     }
-    let mut blobs = Vec::new();
-    for field in locked
+    // Not a recording's pieces: those go by themselves (spec 0036).
+    let with_files: Vec<&str> = locked
         .iter()
-        .filter_map(|(t, _)| templates::get(t)?.template.blob_field())
-    {
-        blobs.extend(blobs_of(&mut tx, ids, field).await?);
-    }
+        .filter(|(t, _)| templates::get(t).is_some_and(|t| t.template.blob_field().is_some()))
+        .map(|(t, _)| t.as_str())
+        .collect();
+    let files: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT unnest(files) FROM jobs WHERE id = ANY($1) AND template = ANY($2)",
+    )
+    .bind(ids)
+    .bind(with_files)
+    .fetch_all(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM jobs WHERE id = ANY($1)")
         .bind(ids)
         .execute(&mut *tx)
         .await?;
-    for (field, sha256) in blobs {
-        // A job's units all name the same blob: looking at the first one is enough.
+    for sha256 in files {
         sqlx::query(
             "DELETE FROM blobs b WHERE b.sha256 = $1
                AND NOT EXISTS (SELECT 1 FROM recordings r WHERE r.sha256 = $1)
-               AND NOT EXISTS (SELECT 1 FROM units u WHERE u.seq = 0 AND u.params->>$2 = $1)",
+               AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.files @> ARRAY[$1])",
         )
         .bind(sha256)
-        .bind(field)
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
     Ok(Ok(()))
-}
-
-async fn blobs_of(
-    tx: &mut Transaction<'_, Postgres>,
-    jobs: &[Uuid],
-    field: &'static str,
-) -> sqlx::Result<Vec<(&'static str, String)>> {
-    let hashes: Vec<Option<String>> = sqlx::query_scalar(
-        "SELECT DISTINCT params->>$2 FROM units WHERE job_id = ANY($1) AND seq = 0",
-    )
-    .bind(jobs)
-    .bind(field)
-    .fetch_all(&mut **tx)
-    .await?;
-    Ok(hashes.into_iter().flatten().map(|h| (field, h)).collect())
 }

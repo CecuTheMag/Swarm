@@ -45,12 +45,6 @@ async fn main() -> anyhow::Result<()> {
     let db = coordinator::connect(&database_url)
         .await
         .context("connecting to the database")?;
-    // Team runs in progress when this coordinator last stopped are not resumed (spec 0035).
-    match coordinator::team::fail_interrupted(&db).await {
-        Ok(0) => {}
-        Ok(n) => tracing::warn!(runs = n, "team runs interrupted by the restart were failed"),
-        Err(e) => tracing::error!(error = %e, "could not fail interrupted team runs"),
-    }
 
     // `coordinator admin-create EMAIL`: a platform admin with a new random password,
     // printed once (spec 0010). Run on the server, so the password never leaves it.
@@ -88,6 +82,12 @@ async fn main() -> anyhow::Result<()> {
         println!("{email} signs in with the password alone; switch the second step on again");
         return Ok(());
     }
+    // Team runs in progress when this coordinator last stopped are not resumed (spec 0035).
+    match coordinator::team::fail_interrupted(&db).await {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(runs = n, "team runs interrupted by the restart were failed"),
+        Err(e) => tracing::error!(error = %e, "could not fail interrupted team runs"),
+    }
     let stale = coordinator::db::mark_all_disconnected(&db).await?;
     if stale > 0 {
         tracing::info!(
@@ -103,6 +103,16 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(%email, "bootstrap admin ready");
     }
     let mut config = Config::from_env();
+    config.data_keys = std::env::var("SWARM_DATA_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
+        .map(|k| coordinator::seal::Keys::parse(&k))
+        .transpose()
+        .map_err(|e| anyhow::anyhow!("SWARM_DATA_KEY: {e}"))?;
+    coordinator::seal::check(&db, config.data_keys.as_ref()).await?;
+    if config.data_keys.is_none() {
+        tracing::warn!("no SWARM_DATA_KEY: private data is stored open in the database");
+    }
     config.secure_cookies = tls.is_some();
     if tls.is_some() {
         // Cheaters of the chaos panel connect over TLS like any device; they trust the
@@ -133,7 +143,11 @@ async fn main() -> anyhow::Result<()> {
         ),
         (Some(_), _) => {}
     }
+    let data_keys = config.data_keys.clone();
     let state = State::new(db, config);
+    if let Some(keys) = data_keys {
+        coordinator::spawn_sealer(state.clone(), keys);
+    }
     coordinator::spawn_reaper(state.clone());
     coordinator::spawn_compactor(state.clone());
     coordinator::spawn_recordings_cleaner(state.clone());

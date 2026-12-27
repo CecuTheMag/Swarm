@@ -4,7 +4,8 @@
 # (BACKUP_AGE_RECIPIENT) as it is written, so no plain copy ever touches the disk
 # (spec 0023); the private key stays with the owner, off the server. Each is written to a
 # temporary name first so a dump cut off half-way never looks finished; dumps older than
-# BACKUP_KEEP_DAYS go.
+# BACKUP_KEEP_DAYS go. Beside each lies the key its private data is sealed with
+# (SWARM_DATA_KEY, spec 0054), encrypted the same way: without it the dump is of no use.
 set -eu
 set -o pipefail
 KEEP="${BACKUP_KEEP_DAYS:-14}"
@@ -31,17 +32,22 @@ ready() {
 dump() {
   ready || { echo "backup: PostgreSQL did not accept connections for ten minutes" >&2; return 0; }
   name="/backups/swarm-$(date -u +%Y-%m-%dT%H%M).dump.age"
+  key="${name%.dump.age}.key.age"
+  if [ -n "${SWARM_DATA_KEY:-}" ]; then
+    printf '%s\n' "$SWARM_DATA_KEY" | age --encrypt --recipient "$RECIPIENT" --output "$key"
+  fi
   if pg_dump --format=custom --compress=6 \
     | age --encrypt --recipient "$RECIPIENT" --output "$name.part"; then
     mv "$name.part" "$name"
     ln -sf "$(basename "$name")" /backups/latest.dump.age
+    if [ -n "${SWARM_DATA_KEY:-}" ]; then ln -sf "$(basename "$key")" /backups/latest.key.age; fi
     echo "backup: $name ($(du -h "$name" | cut -f1))"
   else
-    rm -f "$name.part"
+    rm -f "$name.part" "$key"
     echo "backup: pg_dump or age failed" >&2
   fi
   # Unencrypted dumps from before spec 0023 age out the same way.
-  find /backups -name 'swarm-*.dump*' -mtime +"$KEEP" -delete
+  find /backups \( -name 'swarm-*.dump*' -o -name 'swarm-*.key.age' \) -mtime +"$KEEP" -delete
 }
 
 # A dump cut off by a restart (a deploy, the server going down) is of no use.

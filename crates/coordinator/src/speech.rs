@@ -63,7 +63,7 @@ pub async fn upload(
     let new =
         sqlx::query("INSERT INTO blobs (sha256, bytes) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(&sha256)
-            .bind(&sound[..])
+            .bind(crate::seal::bytes(&sound))
             .execute(&mut *tx)
             .await?
             .rows_affected()
@@ -142,7 +142,7 @@ pub async fn delete_unneeded(db: &PgPool, unused_for: Duration) -> sqlx::Result<
            AND NOT EXISTS (
                SELECT 1 FROM jobs j WHERE j.template = 'asr'
                  AND j.status IN ('queued', 'running')
-                 AND j.params->'chunks' @> jsonb_build_array(jsonb_build_object('sha256', b.sha256)))
+                 AND j.files @> ARRAY[b.sha256])
            AND NOT EXISTS (
                SELECT 1 FROM recordings o WHERE o.sha256 = b.sha256
                  AND o.uploaded_at > now() - make_interval(secs => $1)
@@ -150,7 +150,7 @@ pub async fn delete_unneeded(db: &PgPool, unused_for: Duration) -> sqlx::Result<
                  AND NOT EXISTS (
                      SELECT 1 FROM jobs j WHERE j.template = 'asr' AND j.network_id = o.network_id
                        AND j.created_at >= o.uploaded_at
-                       AND j.params->'chunks' @> jsonb_build_array(jsonb_build_object('sha256', o.sha256))))",
+                       AND j.files @> ARRAY[o.sha256]))",
     )
     .bind(unused_for.as_secs_f64())
     .execute(db)

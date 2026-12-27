@@ -24,7 +24,16 @@ stays on the server as `swarm_before_…`; delete it once all is well, since it 
    lines of the old `~/swarm.env` into the new one, if they are known. Otherwise the deploy
    makes a new password.
 4. `just deploy user@new`: an empty Рояк is running.
-5. Copy the dump there, and put it in place:
+5. Give it the key the old data is sealed with, which lies beside the dump, encrypted to
+   the age key too; then copy the dump there and put it in place:
+
+   ```bash
+   just data-key user@new ~/swarm-server-backups/swarm-DATE.key.age
+   ```
+
+   ```bash
+   just deploy user@new
+   ```
 
    ```bash
    scp ~/swarm-server-backups/swarm-DATE.dump.age user@new:swarm-backups/
@@ -39,6 +48,10 @@ stays on the server as `swarm_before_…`; delete it once all is well, since it 
    (`scripts/fetch-python-wasi.sh`, `scripts/fetch-llama-server.sh`).
 7. The Caddy in front needs the new server's private CA: `just tls-ca user@new`.
 8. Point the domain at the new address.
+
+Without the right key the coordinator does not start, and says that `SWARM_DATA_KEY` lacks
+it: private data is sealed in the database (spec 0054). `just backup-fetch` brings the key
+together with the dump.
 
 Accounts, networks, devices, jobs and results come back as they were at the dump. People
 sign in with the same passwords.

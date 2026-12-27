@@ -62,6 +62,8 @@ deploy server=env_var_or_default("SWARM_SERVER", ""):
       | COPYFILE_DISABLE=1 tar --null --no-xattrs -T - -cf - \
       | ssh {{server}} 'rm -rf ~/swarm && mkdir -p ~/swarm && tar -xmf - -C ~/swarm'
     ssh {{server}} 'test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)'
+    # What private data is sealed with in the database (spec 0054): made there, never printed.
+    ssh {{server}} 'grep -q "^SWARM_DATA_KEY=" ~/swarm.env || (umask 077 && echo "SWARM_DATA_KEY=$(openssl rand -base64 32)" >> ~/swarm.env)'
     @ssh {{server}} 'grep -q "^SWARM_BACKUP_RECIPIENT=" ~/swarm.env' || { echo "run 'just backup-key {{server}}' first: backups are encrypted to your key"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans'
 
@@ -185,6 +187,7 @@ public server=env_var_or_default("SWARM_SERVER", ""):
 # machine's (~/.config/swarm/stack-backup.key).
 stack:
     test -f ~/swarm.env || (umask 077 && echo "SWARM_SUBMIT_TOKEN=$(openssl rand -hex 12)" > ~/swarm.env)
+    grep -q '^SWARM_DATA_KEY=' ~/swarm.env || echo "SWARM_DATA_KEY=$(openssl rand -base64 32)" >> ~/swarm.env
     grep -q '^SWARM_BACKUP_RECIPIENT=' ~/swarm.env \
       || echo "SWARM_BACKUP_RECIPIENT=$(sh scripts/backup-key.sh ~/.config/swarm/stack-backup.key)" >> ~/swarm.env
     docker compose -p swarm-stack --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans
@@ -228,6 +231,11 @@ restore server dump="latest.dump.age" key="~/.config/swarm/backup.key":
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml stop coordinator'
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore.sh /backups/{{dump}}' < {{key}}; \
       status=$?; ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml start coordinator'; exit $status
+
+# Gives a new server the key that restored data is sealed with (spec 0054): the FILE.key.age
+# that lies beside the dump. docs/restore.md says when.
+data-key server file:
+    scripts/data-key.sh {{server}} {{file}}
 
 # The releases come from the "Agent packages" workflow, which builds all three systems.
 # swarm-agent's installers for this machine, into dist/ (packaging/, spec 0022).

@@ -72,6 +72,8 @@ export default defineConfig({
 				// It signs in with a password alone; what that would forbid it is tested in
 				// crates/coordinator/tests/accounts.rs and e2e/second-step.e2e.ts.
 				SWARM_ADMIN_SECOND_STEP: 'off',
+				// Private data sealed, as on a server (spec 0054). The databases outlive a run: one key.
+				SWARM_DATA_KEY: Buffer.from('0123456789abcdef'.repeat(2)).toString('base64'),
 				// The catalog's tiny test model (spec 0017), fetched by the command above.
 				SWARM_TEST_MODELS: '1'
 			},
