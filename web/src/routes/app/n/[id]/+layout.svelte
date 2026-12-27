@@ -50,6 +50,7 @@
 			{ href: resolve('/app/n/[id]/schools', { id }), label: 'Училища', show: true },
 			{ href: resolve('/app/n/[id]/programs', { id }), label: 'Програми', show: true },
 			{ href: resolve('/app/n/[id]/rules', { id }), label: 'Правила', show: true },
+			{ href: resolve('/app/n/[id]/changes', { id }), label: 'Промени', show: can(role, 'admin') },
 			{ href: resolve('/app/n/[id]/api', { id }), label: 'API', show: can(role, 'admin') },
 			{
 				href: resolve('/app/n/[id]/resilience', { id }),

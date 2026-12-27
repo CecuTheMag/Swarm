@@ -196,6 +196,12 @@
 		{/each}
 	</section>
 
+	<section class="card">
+		<h2>Кой какво промени</h2>
+		<p class="muted">Покани, връзки за парола, включени функции и всичко друго, правено оттук.</p>
+		<a class="button secondary" href={resolve('/app/admin/changes')}>Виж промените</a>
+	</section>
+
 	<section class="card" data-testid="feature-flags">
 		<h2>Функции</h2>
 		<p class="muted">

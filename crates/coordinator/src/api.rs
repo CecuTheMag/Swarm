@@ -2,7 +2,7 @@
 
 use crate::{
     auth::{self, PUBLIC_NETWORK},
-    db, networks,
+    db, journal, networks,
     state::AppState,
     templates,
 };
@@ -12,6 +12,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use protocol::api::JournalAction;
 use protocol::{
     ApiError, AuditSample, CreateJob, DashboardEvent, JobSummary, PlatformStats, api::Role,
 };
@@ -115,9 +116,15 @@ pub async fn cancel_job(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<JobSummary>, AppError> {
-    auth::network_access(&state, &method, &headers, PUBLIC_NETWORK, Role::Admin).await?;
+    let access =
+        auth::network_access(&state, &method, &headers, PUBLIC_NETWORK, Role::Admin).await?;
     networks::job_in(&state, PUBLIC_NETWORK, id).await?;
-    Ok(Json(cancel(&state, id).await?))
+    let job = cancel(&state, id).await?;
+    journal::by(&access, JournalAction::JobStopped)
+        .detail(&job.template)
+        .write(&state.db)
+        .await?;
+    Ok(Json(job))
 }
 
 /// Cancels a job whose access was checked.

@@ -53,6 +53,7 @@ fn access(network_id: Uuid) -> Access {
         network_id,
         role: Role::Admin,
         account: None,
+        key: None,
     }
 }
 

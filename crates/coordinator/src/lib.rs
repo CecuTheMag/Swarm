@@ -11,6 +11,7 @@ pub mod edits;
 pub mod flags;
 pub mod heal;
 pub mod hours;
+pub mod journal;
 pub mod lab;
 pub mod mcp;
 pub mod models;
@@ -96,6 +97,8 @@ pub fn router(state: AppState) -> Router {
             post(own_account::sign_out_others),
         )
         .route("/api/me/delete", post(own_account::delete))
+        .route("/api/networks/{id}/journal", get(journal::network))
+        .route("/api/admin/journal", get(journal::platform))
         .route("/api/me/sessions", get(own_account::sessions))
         .route(
             "/api/me/sessions/{id}",

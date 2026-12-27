@@ -1043,7 +1043,10 @@
 		"Изключи втората стъпка на {0}": "Turn off the second step of {0}",
 		"Да, изключи я": "Yes, turn it off",
 		"Изключи втората стъпка": "Turn off the second step",
-		"Да, изключи втората стъпка на {0}": "Yes, turn off the second step of {0}"
+		"Да, изключи втората стъпка на {0}": "Yes, turn off the second step of {0}",
+		"Кой какво промени": "Who changed what",
+		"Покани, връзки за парола, включени функции и всичко друго, правено оттук.": "Invitations, password links, features switched on and everything else done from here.",
+		"Виж промените": "See the changes"
 	},
 	"routes/app/me/+page.svelte": {
 		"Името е запазено.": "The name is saved.",
@@ -1089,7 +1092,8 @@
 		"Раздели на мрежата": "Sections of the network",
 		"По-малко": "Less",
 		"За напреднали": "Advanced",
-		"Още": "More"
+		"Още": "More",
+		"Промени": "Changes"
 	},
 	"routes/app/n/[id]/+page.svelte": {
 		"Направи разписание": "Make a timetable",
@@ -2376,5 +2380,68 @@
 	"lib/console/second-step.ts": {
 		"Рояк:{0}": "Royak:{0}",
 		"Рояк": "Royak"
+	},
+	"lib/console/Changes.svelte": {
+		"Още няма промени.": "No changes yet.",
+		"Покажи по-стари": "Show older ones"
+	},
+	"lib/console/changes.ts": {
+		"името": "the name",
+		"кой може да се включи": "who may join",
+		"колко мощност се ползва": "how much power is used",
+		"работното време": "the working hours",
+		"паузата": "the pause",
+		"помощта за общата мрежа": "helping the public network",
+		"колко се пазят старите задачи": "how long old jobs are kept",
+		"връзката за включване": "the link for joining",
+		"собственик": "owner",
+		"администратор": "administrator",
+		"наблюдател": "viewer",
+		"Програма с ключ „{0}“": "A program with the key “{0}”",
+		"Изтрит профил": "A deleted account",
+		"изтрит профил": "a deleted account",
+		"създаде мрежата": "created the network",
+		"изтри мрежата „{0}“": "deleted the network “{0}”",
+		"промени правилата: {0}": "changed the rules: {0}",
+		"направи покана за {0}": "made an invitation (role: {0})",
+		"направи покана за нов профил": "made an invitation for a new account",
+		"прие покана и вече е {0}": "accepted an invitation (role: {0})",
+		"смени ролята на {0}: {1}": "changed the role of {0}: {1}",
+		"премахна {0} от мрежата": "removed {0} from the network",
+		"напусна мрежата": "left the network",
+		"създаде API ключ „{0}“": "created the API key “{0}”",
+		"спря API ключа „{0}“": "revoked the API key “{0}”",
+		"прие компютъра „{0}“": "approved the computer “{0}”",
+		"прие компютър без име": "approved a computer without a name",
+		"премахна компютъра „{0}“": "removed the computer “{0}”",
+		"премахна компютър без име": "removed a computer without a name",
+		"спря задача „{0}“": "stopped a job: “{0}”",
+		"прие без втора проверка резултатите на задача „{0}“": "accepted without a second check the results of a job: “{0}”",
+		"изтри задача „{0}“": "deleted a job: “{0}”",
+		"добави училището „{0}“": "added the school “{0}”",
+		"промени училището „{0}“": "changed the school “{0}”",
+		"изтри училището „{0}“": "deleted the school “{0}”",
+		"качи програмата „{0}“": "uploaded the program “{0}”",
+		"предложи програмата „{0}“ за общата мрежа": "offered the program “{0}” to the public network",
+		"одобри програмата „{0}“": "approved the program “{0}”",
+		"отказа програмата „{0}“": "refused the program “{0}”",
+		"направи връзка за нова парола на {0}": "made a link for a new password for {0}",
+		"изключи втората стъпка при влизане на {0}": "switched off the second step at sign-in for {0}",
+		"отхвърли молба за достъп": "dismissed a request for access",
+		"включи функцията „{0}“": "switched on the feature “{0}”",
+		"изключи функцията „{0}“": "switched off the feature “{0}”"
+	},
+	"routes/app/admin/changes/+page.svelte": {
+		"Промени · Администрация · Рояк": "Changes · Administration · Royak",
+		"Администрация": "Administration",
+		"Кой какво промени": "Who changed what",
+		"Всичко, правено от администраторите на платформата. Пази се една година.": "Everything done by the platform's administrators. Kept for a year.",
+		"Тази страница е за администратора на платформата.": "This page is for the platform's administrator."
+	},
+	"routes/app/n/[id]/changes/+page.svelte": {
+		"Промени · {0} · Рояк": "Changes · {0} · Royak",
+		"Кой какво промени": "Who changed what",
+		"Вижда се от администраторите и собствениците на мрежата. Пази се една година и не може да се променя.": "Seen by the network's administrators and owners. Kept for a year; it cannot be altered.",
+		"Вижда се само от администраторите и собствениците на мрежата.": "Only the network's administrators and owners see this."
 	}
 }

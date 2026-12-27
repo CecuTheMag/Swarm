@@ -6,7 +6,7 @@ use crate::{
     auth::{self, Access, PUBLIC_NETWORK},
     catalog,
     db::{self, DeviceRecord},
-    hours,
+    hours, journal,
     state::AppState,
     templates,
 };
@@ -16,6 +16,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode},
 };
 use jiff::Timestamp;
+use protocol::api::JournalAction as Did;
 use protocol::{
     CreateJob, DashboardEvent, DeviceControl, JobSummary,
     api::{
@@ -255,6 +256,9 @@ pub async fn create(
         .await?;
     tx.commit().await?;
     tracing::info!(network_id = %id, account_id = %account.id, "network created");
+    journal::by_account(account.id, Some(id), Did::NetworkMade)
+        .write(&state.db)
+        .await?;
     let rules = rules_of(&state, id).await?;
     Ok((
         StatusCode::CREATED,
@@ -302,6 +306,7 @@ pub async fn update(
 ) -> Result<Json<NetworkView>, AppError> {
     let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     let mut rules = rules_of(&state, id).await?;
+    let before = rules.clone();
     if let Some(name) = &body.name {
         rules.name = clean_name(name)?;
     }
@@ -364,6 +369,28 @@ pub async fn update(
     .bind(rules.keep_units_days.map(|d| d as i32))
     .execute(&state.db)
     .await?;
+    let changed: Vec<&str> = [
+        ("name", rules.name != before.name),
+        ("join_mode", rules.join_mode != before.join_mode),
+        ("max_power", rules.max_power != before.max_power),
+        ("hours", rules.hours != before.hours),
+        ("paused", rules.paused != before.paused),
+        ("lend_idle", rules.lend_idle != before.lend_idle),
+        (
+            "keep_units_days",
+            rules.keep_units_days != before.keep_units_days,
+        ),
+        ("join_code", rules.join_code != before.join_code),
+    ]
+    .into_iter()
+    .filter_map(|(rule, changed)| changed.then_some(rule))
+    .collect();
+    if !changed.is_empty() {
+        journal::by(&access, Did::RulesChanged)
+            .detail(changed.join(","))
+            .write(&state.db)
+            .await?;
+    }
     state.refresh_network(id);
     Ok(Json(view(&state, rules, access.role).await?))
 }
@@ -384,7 +411,7 @@ pub async fn delete(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
     if id == PUBLIC_NETWORK {
         return Err(AppError::BadRequest(
             "the public network cannot be deleted".into(),
@@ -400,10 +427,18 @@ pub async fn delete(
     for job in public_jobs {
         crate::api::cancel(&state, job).await?;
     }
-    sqlx::query("DELETE FROM networks WHERE id = $1")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    let name: Option<String> =
+        sqlx::query_scalar("DELETE FROM networks WHERE id = $1 RETURNING name")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    // Its own journal went with it; this line is the platform's.
+    if let (Some(name), Some(account)) = (name, &access.account) {
+        journal::by_account(account.id, None, Did::NetworkDeleted)
+            .thing(name)
+            .write(&state.db)
+            .await?;
+    }
     // Connected devices find their device gone and leave.
     state.refresh_network(id);
     Ok(StatusCode::NO_CONTENT)
@@ -501,18 +536,21 @@ pub async fn update_device(
     Path((id, device_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateDevice>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     let name = match &body.name {
         Some(n) if n.trim().is_empty() => Some(None),
         Some(n) => Some(Some(clean_name(n)?)),
         None => None,
     };
-    let updated = sqlx::query(
-        "UPDATE devices SET
-             name = CASE WHEN $3 THEN $4 ELSE name END,
-             paused = COALESCE($5, paused),
-             status = CASE WHEN $6 AND status = 'pending' THEN 'active' ELSE status END
-         WHERE id = $2 AND network_id = $1 AND status <> 'removed'",
+    let updated: Option<(Option<String>, bool)> = sqlx::query_as(
+        "WITH old AS (SELECT id, status FROM devices WHERE id = $2 FOR UPDATE)
+         UPDATE devices d SET
+             name = CASE WHEN $3 THEN $4 ELSE d.name END,
+             paused = COALESCE($5, d.paused),
+             status = CASE WHEN $6 AND d.status = 'pending' THEN 'active' ELSE d.status END
+         FROM old
+         WHERE d.id = old.id AND d.network_id = $1 AND d.status <> 'removed'
+         RETURNING d.name, old.status = 'pending' AND d.status = 'active'",
     )
     .bind(id)
     .bind(device_id)
@@ -520,10 +558,14 @@ pub async fn update_device(
     .bind(name.flatten())
     .bind(body.paused)
     .bind(body.approve == Some(true))
-    .execute(&state.db)
+    .fetch_optional(&state.db)
     .await?;
-    if updated.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+    let (name, approved) = updated.ok_or(AppError::NotFound)?;
+    if approved {
+        journal::by(&access, Did::DeviceApproved)
+            .thing(name.unwrap_or_default())
+            .write(&state.db)
+            .await?;
     }
     state.refresh_device(device_id);
     Ok(StatusCode::NO_CONTENT)
@@ -546,17 +588,20 @@ pub async fn remove_device(
     headers: HeaderMap,
     Path((id, device_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
-    let removed = sqlx::query(
-        "UPDATE devices SET status = 'removed' WHERE id = $2 AND network_id = $1 AND status <> 'removed'",
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let removed: Option<Option<String>> = sqlx::query_scalar(
+        "UPDATE devices SET status = 'removed'
+         WHERE id = $2 AND network_id = $1 AND status <> 'removed' RETURNING name",
     )
     .bind(id)
     .bind(device_id)
-    .execute(&state.db)
+    .fetch_optional(&state.db)
     .await?;
-    if removed.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    let name = removed.ok_or(AppError::NotFound)?;
+    journal::by(&access, Did::DeviceRemoved)
+        .thing(name.unwrap_or_default())
+        .write(&state.db)
+        .await?;
     state.refresh_device(device_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -627,7 +672,7 @@ pub async fn update_member(
     Path((id, account_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateMember>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
     let current: Option<String> = sqlx::query_scalar(
         "SELECT role FROM memberships WHERE network_id = $1 AND account_id = $2",
     )
@@ -645,6 +690,13 @@ pub async fn update_member(
         .bind(body.role.as_str())
         .execute(&state.db)
         .await?;
+    if current != body.role.as_str() {
+        journal::by(&access, Did::RoleChanged)
+            .person(account_id)
+            .detail(body.role.as_str())
+            .write(&state.db)
+            .await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -684,6 +736,14 @@ pub async fn remove_member(
         .bind(account_id)
         .execute(&state.db)
         .await?;
+    if role.is_some() {
+        let line = if me == Some(account_id) {
+            journal::by(&access, Did::MemberLeft)
+        } else {
+            journal::by(&access, Did::MemberRemoved).person(account_id)
+        };
+        line.write(&state.db).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -714,6 +774,10 @@ pub async fn invite(
     let created_by = access.account.as_ref().map(|a| a.id);
     let created =
         create_invite(&state, body.email.as_deref(), Some((id, role)), created_by).await?;
+    journal::by(&access, Did::Invited)
+        .detail(role.as_str())
+        .write(&state.db)
+        .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -812,6 +876,10 @@ pub async fn create_api_key(
     .bind(access.account.as_ref().map(|a| a.id))
     .execute(&state.db)
     .await?;
+    journal::by(&access, Did::KeyMade)
+        .thing(label)
+        .write(&state.db)
+        .await?;
     Ok((StatusCode::CREATED, Json(CreatedApiKey { id: key_id, key })))
 }
 
@@ -830,17 +898,19 @@ pub async fn revoke_api_key(
     headers: HeaderMap,
     Path((id, key_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
-    let done = sqlx::query(
-        "UPDATE api_keys SET revoked_at = now() WHERE id = $2 AND network_id = $1 AND revoked_at IS NULL",
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let label: Option<String> = sqlx::query_scalar(
+        "UPDATE api_keys SET revoked_at = now()
+         WHERE id = $2 AND network_id = $1 AND revoked_at IS NULL RETURNING label",
     )
     .bind(id)
     .bind(key_id)
-    .execute(&state.db)
+    .fetch_optional(&state.db)
     .await?;
-    if done.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    journal::by(&access, Did::KeyRevoked)
+        .thing(label.ok_or(AppError::NotFound)?)
+        .write(&state.db)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1032,9 +1102,14 @@ pub async fn cancel_job(
     headers: HeaderMap,
     Path((id, job_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<JobSummary>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     job_in(&state, id, job_id).await?;
-    Ok(Json(crate::api::cancel(&state, job_id).await?))
+    let job = crate::api::cancel(&state, job_id).await?;
+    journal::by(&access, Did::JobStopped)
+        .detail(&job.template)
+        .write(&state.db)
+        .await?;
+    Ok(Json(job))
 }
 
 /// The owner accepts the results that wait for a second device (spec 0018): for a job
@@ -1054,14 +1129,19 @@ pub async fn accept_unchecked(
     headers: HeaderMap,
     Path((id, job_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<JobSummary>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     job_in(&state, id, job_id).await?;
     let decided = db::accept_unchecked(&state.db, job_id, &state.config).await?;
     tracing::info!(%job_id, units = decided.len(), "owner accepted results without a second check");
     for (worker_id, completion) in decided {
         crate::ws::announce_decided(&state, worker_id, completion).await;
     }
-    Ok(Json(job_in(&state, id, job_id).await?))
+    let job = job_in(&state, id, job_id).await?;
+    journal::by(&access, Did::JobAccepted)
+        .detail(&job.template)
+        .write(&state.db)
+        .await?;
+    Ok(Json(job))
 }
 
 #[utoipa::path(

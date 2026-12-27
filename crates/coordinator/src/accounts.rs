@@ -4,7 +4,7 @@
 use crate::{
     api::AppError,
     auth::{self, MIN_PASSWORD_LEN, PUBLIC_NETWORK},
-    db, networks, second_step,
+    db, journal, networks, second_step,
     state::AppState,
 };
 use axum::{
@@ -14,7 +14,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use protocol::api::{
-    AcceptInvite, AccountView, CreateInvite, CreatedInvite, InviteInfo, Login, Me, Role,
+    AcceptInvite, AccountView, CreateInvite, CreatedInvite, InviteInfo, JournalAction, Login, Me,
+    Role,
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -356,6 +357,12 @@ pub async fn accept_invite(
         .await?;
     }
     tx.commit().await?;
+    if let (Some(network), Some(role)) = (invite.network_id, invite.role) {
+        journal::by_account(account_id, Some(network), JournalAction::MemberJoined)
+            .detail(role)
+            .write(&state.db)
+            .await?;
+    }
     tracing::info!(%account_id, new_account, "invitation accepted");
     let mut response = Json(serde_json::json!({ "network_id": invite.network_id })).into_response();
     if new_account {
@@ -401,6 +408,9 @@ pub async fn admin_invite(
     let admin = require_admin(&state, &method, &headers).await?;
     let created =
         networks::create_invite(&state, body.email.as_deref(), None, Some(admin.id)).await?;
+    journal::by_account(admin.id, None, JournalAction::Invited)
+        .write(&state.db)
+        .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 

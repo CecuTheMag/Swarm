@@ -2,13 +2,13 @@
 //! time. The server refuses what is off (`409`), so a switched-off feature stays off
 //! whatever a client sends; the console reads `GET /api/flags` to hide it as well.
 
-use crate::{accounts::require_admin, api::AppError, db::unix_ms, state::AppState};
+use crate::{accounts::require_admin, api::AppError, db::unix_ms, journal, state::AppState};
 use axum::{
     Json,
     extract::{Path, State},
     http::{HeaderMap, Method},
 };
-use protocol::api::{FeatureFlag, UpdateFeatureFlag};
+use protocol::api::{FeatureFlag, JournalAction, UpdateFeatureFlag};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
@@ -144,6 +144,11 @@ pub async fn update(
         return Err(AppError::NotFound);
     }
     tracing::info!(account_id = %admin.id, flag = %key, enabled = body.enabled, "feature flag switched");
+    journal::by_account(admin.id, None, JournalAction::FeatureSwitched)
+        .thing(&key)
+        .detail(if body.enabled { "on" } else { "off" })
+        .write(&state.db)
+        .await?;
     let row: FlagRow = sqlx::query_as(select!("WHERE f.key = $1"))
         .bind(&key)
         .fetch_one(&state.db)

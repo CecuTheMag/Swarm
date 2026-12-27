@@ -1,11 +1,12 @@
 //! Old jobs (spec 0038): a network puts finished jobs away, or deletes them for good.
 
-use crate::{api::AppError, auth, networks::job_in, state::AppState, templates};
+use crate::{api::AppError, auth, journal, networks::job_in, state::AppState, templates};
 use axum::{
     Json,
     extract::{Path, State},
     http::{HeaderMap, Method, StatusCode},
 };
+use protocol::api::JournalAction;
 use protocol::{
     DashboardEvent, JobStatus, JobSummary,
     api::{Role, UpdateJob},
@@ -108,7 +109,7 @@ pub async fn delete(
     headers: HeaderMap,
     Path((id, job_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Owner).await?;
     let job = finished_job_of(&state, id, job_id).await?;
     let mut gone = vec![job];
     // Code written by a model has a second job that ran its tests (spec 0025); nobody
@@ -124,6 +125,7 @@ pub async fn delete(
             Err(e) => return Err(e),
         }
     }
+    let template = gone[0].template.clone();
     let ids: Vec<Uuid> = gone.iter().map(|j| j.id).collect();
     delete_jobs(&state.db, &ids).await?;
     for job in &gone {
@@ -131,6 +133,10 @@ pub async fn delete(
         state.renders.forget(job.id).await;
         announce_removed(&state, job);
     }
+    journal::by(&access, JournalAction::JobDeleted)
+        .detail(template)
+        .write(&state.db)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

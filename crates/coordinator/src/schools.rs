@@ -5,6 +5,7 @@ use crate::{
     api::AppError,
     auth::{self, Access},
     db::unix_ms,
+    journal,
     state::AppState,
 };
 use axum::{
@@ -12,6 +13,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, Method, StatusCode},
 };
+use protocol::api::JournalAction;
 use protocol::{SaveSchool, SchoolRecord, SchoolSummary, api::Role, templates::tt::School};
 use sqlx::{FromRow, PgPool, types::Json as Jsonb};
 use time::OffsetDateTime;
@@ -175,6 +177,10 @@ pub async fn create(
     .await?;
     tx.commit().await?;
     tracing::info!(%school_id, network_id = %id, "school created");
+    journal::by(&access, JournalAction::SchoolMade)
+        .thing(&body.school.name)
+        .write(&state.db)
+        .await?;
     let row = get_in(&state.db, id, school_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -255,6 +261,10 @@ pub async fn save(
                 .unwrap_or_default()
         )));
     }
+    journal::by(&access, JournalAction::SchoolChanged)
+        .thing(&body.school.name)
+        .write(&state.db)
+        .await?;
     Ok(Json(row.record()))
 }
 
@@ -275,16 +285,18 @@ pub async fn delete(
     headers: HeaderMap,
     Path((id, school_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
-    let deleted = sqlx::query("DELETE FROM schools WHERE network_id = $1 AND id = $2")
-        .bind(id)
-        .bind(school_id)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
-    if deleted == 0 {
-        return Err(AppError::NotFound);
-    }
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let name: String =
+        sqlx::query_scalar("DELETE FROM schools WHERE network_id = $1 AND id = $2 RETURNING name")
+            .bind(id)
+            .bind(school_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(AppError::NotFound)?;
+    journal::by(&access, JournalAction::SchoolDeleted)
+        .thing(name)
+        .write(&state.db)
+        .await?;
     tracing::info!(%school_id, network_id = %id, "school deleted");
     Ok(StatusCode::NO_CONTENT)
 }

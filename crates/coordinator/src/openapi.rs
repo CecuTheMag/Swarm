@@ -3,8 +3,8 @@
 //! API reference (`/docs/api`) renders it with Swagger UI.
 
 use crate::{
-    accounts, api, catalog, chaos, edits, flags, lab, mcp, models, networks, old_jobs, openai,
-    own_account, ready, retention, schools, second_step, speech, team, ws,
+    accounts, api, catalog, chaos, edits, flags, journal, lab, mcp, models, networks, old_jobs,
+    openai, own_account, ready, retention, schools, second_step, speech, team, ws,
 };
 use axum::{
     http::header,
@@ -55,6 +55,8 @@ use utoipa::{
         own_account::delete,
         own_account::sessions,
         own_account::end_session,
+        journal::network,
+        journal::platform,
         second_step::get,
         second_step::start,
         second_step::switch_on,

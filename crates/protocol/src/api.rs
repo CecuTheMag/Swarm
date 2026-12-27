@@ -617,6 +617,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_journals_actions_are_read_as_they_are_written() {
+        // The first and the last, and one of two words.
+        for did in [
+            JournalAction::NetworkMade,
+            JournalAction::SecondStepRemoved,
+            JournalAction::FeatureSwitched,
+        ] {
+            assert_eq!(JournalAction::parse(did.as_str()), Some(did));
+            assert_eq!(serde_json::to_value(did).unwrap(), json!(did.as_str()));
+        }
+        assert_eq!(JournalAction::parse("made up"), None);
+    }
+
+    #[test]
     fn update_network_tells_missing_from_null() {
         let keep: UpdateNetwork = serde_json::from_value(json!({})).unwrap();
         assert_eq!(keep.hours, None);
@@ -870,4 +884,100 @@ pub struct TeamRun {
     pub created_at: i64,
     #[ts(type = "number | null")]
     pub finished_at: Option<i64>,
+}
+
+/// What an administrator did (spec 0053).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub enum JournalAction {
+    NetworkMade,
+    NetworkDeleted,
+    RulesChanged,
+    Invited,
+    MemberJoined,
+    RoleChanged,
+    MemberRemoved,
+    MemberLeft,
+    KeyMade,
+    KeyRevoked,
+    DeviceApproved,
+    DeviceRemoved,
+    JobStopped,
+    JobAccepted,
+    JobDeleted,
+    SchoolMade,
+    SchoolChanged,
+    SchoolDeleted,
+    ProgramAdded,
+    ProgramOffered,
+    ProgramDecided,
+    PasswordLinkMade,
+    SecondStepRemoved,
+    RequestDismissed,
+    FeatureSwitched,
+}
+
+impl JournalAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NetworkMade => "network_made",
+            Self::NetworkDeleted => "network_deleted",
+            Self::RulesChanged => "rules_changed",
+            Self::Invited => "invited",
+            Self::MemberJoined => "member_joined",
+            Self::RoleChanged => "role_changed",
+            Self::MemberRemoved => "member_removed",
+            Self::MemberLeft => "member_left",
+            Self::KeyMade => "key_made",
+            Self::KeyRevoked => "key_revoked",
+            Self::DeviceApproved => "device_approved",
+            Self::DeviceRemoved => "device_removed",
+            Self::JobStopped => "job_stopped",
+            Self::JobAccepted => "job_accepted",
+            Self::JobDeleted => "job_deleted",
+            Self::SchoolMade => "school_made",
+            Self::SchoolChanged => "school_changed",
+            Self::SchoolDeleted => "school_deleted",
+            Self::ProgramAdded => "program_added",
+            Self::ProgramOffered => "program_offered",
+            Self::ProgramDecided => "program_decided",
+            Self::PasswordLinkMade => "password_link_made",
+            Self::SecondStepRemoved => "second_step_removed",
+            Self::RequestDismissed => "request_dismissed",
+            Self::FeatureSwitched => "feature_switched",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::from(text)).ok()
+    }
+
+    /// Done many times in a row while working on one thing.
+    pub fn repeats(self) -> bool {
+        matches!(self, Self::RulesChanged | Self::SchoolChanged)
+    }
+}
+
+/// One line of a journal (spec 0053).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[ts(export)]
+pub struct JournalEntry {
+    #[ts(type = "number")]
+    pub id: i64,
+    #[ts(type = "number")]
+    pub at: i64,
+    /// Whoever did it; neither a person nor a key once the account is deleted.
+    pub who: Option<String>,
+    /// The API key that did it, by its name.
+    pub key: Option<String>,
+    pub action: JournalAction,
+    /// The person it was done to.
+    pub person: Option<String>,
+    /// The thing it was done to: a school, a key, a computer.
+    pub thing: Option<String>,
+    /// What about it: the rules changed (comma-separated), a role, a kind of job.
+    pub detail: Option<String>,
 }

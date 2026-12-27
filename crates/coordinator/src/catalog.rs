@@ -5,6 +5,7 @@ use crate::{
     api::AppError,
     auth::{self, Access, PUBLIC_NETWORK},
     db::{self, unix_ms},
+    journal,
     state::AppState,
 };
 use axum::{
@@ -14,6 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use protocol::api::JournalAction;
 use protocol::{
     CreateJob, JobOutputs, ProgramSummary, Review, ReviewDecision, UploadProgram,
     api::Role,
@@ -339,10 +341,14 @@ pub async fn create(
     Path(id): Path<Uuid>,
     Json(body): Json<UploadProgram>,
 ) -> Result<(StatusCode, Json<ProgramSummary>), AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     let (program, created) = upload(&state.db, id, &body).await?;
     if created {
         tracing::info!(program_id = %program.id, network_id = %id, sha256 = %program.sha256, "program uploaded");
+        journal::by(&access, JournalAction::ProgramAdded)
+            .thing(&program.name)
+            .write(&state.db)
+            .await?;
     }
     let status = if created {
         StatusCode::CREATED
@@ -369,12 +375,16 @@ pub async fn ask_review(
     headers: HeaderMap,
     Path((id, program_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<ProgramSummary>, AppError> {
-    auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
+    let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
     program_in(&state, id, program_id).await?;
     let program = request_review(&state.db, program_id)
         .await?
         .ok_or(AppError::NotFound)?;
     tracing::info!(%program_id, "review requested");
+    journal::by(&access, JournalAction::ProgramOffered)
+        .thing(&program.name)
+        .write(&state.db)
+        .await?;
     Ok(Json(program))
 }
 
@@ -414,11 +424,16 @@ pub async fn decision(
     Path(program_id): Path<Uuid>,
     Json(body): Json<ReviewDecision>,
 ) -> Result<Json<ProgramSummary>, AppError> {
-    require_admin(&state, &method, &headers).await?;
+    let admin = require_admin(&state, &method, &headers).await?;
     let program = decide(&state.db, program_id, body.approve, body.note.as_deref())
         .await?
         .ok_or(AppError::NotFound)?;
     tracing::info!(%program_id, review = ?program.review, "program reviewed");
+    journal::by_account(admin.id, None, JournalAction::ProgramDecided)
+        .thing(&program.name)
+        .detail(if body.approve { "approved" } else { "refused" })
+        .write(&state.db)
+        .await?;
     Ok(Json(program))
 }
 

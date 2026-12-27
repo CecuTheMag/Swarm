@@ -5,7 +5,7 @@
 use crate::{
     accounts::{check_password, me, normalize_email, require_admin, start_session},
     api::AppError,
-    auth, db, flags, networks,
+    auth, db, flags, journal, networks,
     state::AppState,
 };
 use axum::{
@@ -15,8 +15,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use protocol::api::{
-    AccessKind, AccessRequestView, AskAccess, ChangePassword, DeleteMe, Me, OneTimeLink,
-    PasswordLinkInfo, SessionView, SetPassword, UpdateMe,
+    AccessKind, AccessRequestView, AskAccess, ChangePassword, DeleteMe, JournalAction, Me,
+    OneTimeLink, PasswordLinkInfo, SessionView, SetPassword, UpdateMe,
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -241,6 +241,13 @@ pub async fn answer(
         .bind(id)
         .execute(&state.db)
         .await?;
+    let line = match account {
+        Some(account) => {
+            journal::by_account(admin.id, None, JournalAction::PasswordLinkMade).person(account)
+        }
+        None => journal::by_account(admin.id, None, JournalAction::Invited),
+    };
+    line.write(&state.db).await?;
     tracing::info!(admin = %admin.id, kind = ?link.kind, "request for access answered");
     Ok((StatusCode::CREATED, Json(link)))
 }
@@ -261,7 +268,7 @@ pub async fn dismiss(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
-    require_admin(&state, &method, &headers).await?;
+    let admin = require_admin(&state, &method, &headers).await?;
     let gone = sqlx::query("DELETE FROM access_requests WHERE id = $1")
         .bind(id)
         .execute(&state.db)
@@ -269,6 +276,9 @@ pub async fn dismiss(
     if gone.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    journal::by_account(admin.id, None, JournalAction::RequestDismissed)
+        .write(&state.db)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -291,6 +301,10 @@ pub async fn admin_password_link(
     let admin = require_admin(&state, &method, &headers).await?;
     let link = password_link(&state, id).await?;
     tracing::info!(admin = %admin.id, account_id = %id, "password link made");
+    journal::by_account(admin.id, None, JournalAction::PasswordLinkMade)
+        .person(id)
+        .write(&state.db)
+        .await?;
     Ok((StatusCode::CREATED, Json(link)))
 }
 

@@ -3,7 +3,7 @@
 //! recovery codes.
 
 use crate::{
-    accounts::require_admin, api::AppError, auth, own_account::confirmed, state::AppState,
+    accounts::require_admin, api::AppError, auth, journal, own_account::confirmed, state::AppState,
 };
 use aws_lc_rs::hmac;
 use axum::{
@@ -11,7 +11,9 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, Method, StatusCode},
 };
-use protocol::api::{Code, Password, PasswordAndCode, RecoveryCodes, SecondStep, SecondStepKey};
+use protocol::api::{
+    Code, JournalAction, Password, PasswordAndCode, RecoveryCodes, SecondStep, SecondStepKey,
+};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -394,6 +396,10 @@ pub async fn admin_off(
         return Err(AppError::NotFound);
     }
     tracing::info!(account_id = %id, by = %admin.id, "second step switched off by an admin");
+    journal::by_account(admin.id, None, JournalAction::SecondStepRemoved)
+        .person(id)
+        .write(&state.db)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

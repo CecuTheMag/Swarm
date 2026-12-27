@@ -261,6 +261,8 @@ pub struct Access {
     pub role: Role,
     /// None for API keys and the submit token.
     pub account: Option<Account>,
+    /// The name of the API key, when one asks (spec 0053).
+    pub key: Option<String>,
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -295,12 +297,11 @@ pub async fn network_access(
             network_id,
             role: Role::Admin,
             account: None,
+            key: None,
         });
     }
     if let Some(key) = bearer(headers) {
-        let key_network = key_network(state, key)
-            .await?
-            .ok_or(AppError::Unauthorized)?;
+        let (key_network, name) = named_key(state, key).await?.ok_or(AppError::Unauthorized)?;
         if key_network != network_id {
             return Err(AppError::NotFound);
         }
@@ -311,6 +312,7 @@ pub async fn network_access(
             network_id,
             role: Role::Admin,
             account: None,
+            key: Some(name),
         });
     }
     let account = require_account(state, method, headers).await?;
@@ -331,28 +333,34 @@ pub async fn network_access(
         network_id,
         role,
         account: Some(account),
+        key: None,
     })
 }
 
 /// The network an API key (or the submit token) belongs to.
 pub async fn key_network(state: &AppState, key: &str) -> Result<Option<Uuid>, AppError> {
+    Ok(named_key(state, key).await?.map(|(network, _)| network))
+}
+
+/// The network of an API key, and the name it was given.
+async fn named_key(state: &AppState, key: &str) -> Result<Option<(Uuid, String)>, AppError> {
     if let Some(token) = &state.config.submit_token {
         // Both sides hashed, so the comparison takes the same time whatever the guess.
         if Sha256::digest(key.as_bytes()) == Sha256::digest(token.as_bytes()) {
-            return Ok(Some(PUBLIC_NETWORK));
+            return Ok(Some((PUBLIC_NETWORK, "SWARM_SUBMIT_TOKEN".into())));
         }
     }
     if !key.starts_with(API_KEY_PREFIX) {
         return Ok(None);
     }
-    let network: Option<Uuid> = sqlx::query_scalar(
+    let found: Option<(Uuid, String)> = sqlx::query_as(
         "UPDATE api_keys SET last_used_at = now()
-         WHERE token_hash = $1 AND revoked_at IS NULL RETURNING network_id",
+         WHERE token_hash = $1 AND revoked_at IS NULL RETURNING network_id, label",
     )
     .bind(token_hash(key))
     .fetch_optional(&state.db)
     .await?;
-    Ok(network)
+    Ok(found)
 }
 
 /// Failed sign-ins per email (and wrong codes per account): after `MAX` within `WINDOW`,
