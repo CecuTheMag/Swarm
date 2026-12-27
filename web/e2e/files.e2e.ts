@@ -12,6 +12,8 @@ const saved = async (page: Page, button: string): Promise<Download> => {
 	]);
 	return file;
 };
+// WebKit on Linux writes a space in a suggested name as `_`; Safari keeps it.
+const named = (file: Download) => file.suggestedFilename().replaceAll('_', ' ');
 const sheets = async (file: Download) => readXlsx(new Uint8Array(readFileSync(await file.path())));
 
 test('a plan comes in from Excel and goes out to it', async ({ page }) => {
@@ -20,7 +22,7 @@ test('a plan comes in from Excel and goes out to it', async ({ page }) => {
 
 	// The empty table we give is one we take back.
 	const template = await saved(page, 'plan-template');
-	expect(template.suggestedFilename()).toBe('Учебен план.xlsx');
+	expect(named(template)).toBe('Учебен план.xlsx');
 	await page.getByTestId('school-file').setInputFiles({
 		name: 'СУ Ботев.xlsx',
 		mimeType: 'application/octet-stream',
@@ -28,7 +30,7 @@ test('a plan comes in from Excel and goes out to it', async ({ page }) => {
 	});
 	await expect(page).toHaveURL(/\/schools\/[0-9a-f-]+$/);
 	const plan = await saved(page, 'export-excel');
-	expect(plan.suggestedFilename()).toBe('СУ Ботев.xlsx');
+	expect(named(plan)).toBe('СУ Ботев.xlsx');
 	expect((await sheets(plan))[0].rows.map((r) => r.fields)).toEqual(
 		(await sheets(template))[0].rows.map((r) => r.fields)
 	);
