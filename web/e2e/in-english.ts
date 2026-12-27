@@ -25,7 +25,11 @@ const inBulgarian = (page: Page) =>
 			.map((n) => n.name);
 		const say = (what: string, text: string | null, at: Element | null) => {
 			// Marked as Bulgarian: the switch back, and names that are nobody's to translate.
-			const ours = names.reduce((t, name) => t.replaceAll(name, ''), text ?? '');
+			// The list of changes quotes names that people gave: any other test's network too.
+			const quoted = at?.closest('[data-testid="changes"]') ? /“[^”]*”/g : /$^/;
+			const ours = names
+				.reduce((t, name) => t.replaceAll(name, ''), text ?? '')
+				.replace(quoted, '');
 			if (
 				/[а-я]/i.test(ours) &&
 				!/^Примерна гимназия/.test(ours.trim()) &&
