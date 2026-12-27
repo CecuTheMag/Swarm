@@ -25,6 +25,8 @@ no way to find the place. That can take longer than the transcript saved.
   both texts, and decides.
 - **Everything uses the corrected text:** Word, subtitles, plain text, and „Обобщи с ИИ“, which
   carries it to the page for texts (spec 0043), where it is seen before anything starts.
+- **How much it took.** The page counts the words corrected of all that were heard, so that a
+  trial with teachers ends in a number. A part nobody touched may be right or not yet read.
 - Corrections are deleted with their job. They say who made them by pointing at the account, so
   a deleted account leaves no name.
 

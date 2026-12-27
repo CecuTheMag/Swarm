@@ -16,6 +16,7 @@
 	import { saveFile } from '#lib/files/save.ts';
 	import { carryTexts } from '#lib/console/texts.ts';
 	import Said from '#lib/console/Said.svelte';
+	import { corrected } from '#lib/console/transcript.ts';
 	import { flags } from '#lib/flags.svelte.ts';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import TellMe from '#lib/console/TellMe.svelte';
@@ -73,6 +74,7 @@
 		}))
 	);
 	const heard = $derived(said.filter((s) => s.text !== null).length);
+	const fixed = $derived(corrected(texts, edits));
 	const length = $derived.by(() => {
 		const last = params?.chunks.at(-1);
 		return last ? clock(last.start_ms + last.ms) : '';
@@ -162,6 +164,15 @@
 				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
 			/>
 			<TellMe job={job.id} name={`Препис · ${params.name ?? 'запис'}`} />
+		{/if}
+		{#if fixed.changed > 0}
+			<p class="muted small" data-testid="corrected">
+				Поправени думи: {fixed.changed} от {fixed.words} ({(
+					(100 * fixed.changed) /
+					Math.max(fixed.words, 1)
+				).toLocaleString('bg-BG', { maximumFractionDigits: 1 })} %), в {fixed.parts} от {said.length}
+				части.
+			</p>
 		{/if}
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>

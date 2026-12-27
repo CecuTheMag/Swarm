@@ -47,6 +47,38 @@ export function mistakeIn(before: string, after: string): { wrong: string; right
 	return { wrong: wrong.join(' '), right: right.join(' ') };
 }
 
+const wordsOf = (text: string) =>
+	(text.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu) ?? []).map((w) => w.toLowerCase());
+
+/** How many words were put in, taken out or changed to make `after` of `before`. */
+export function wordsChanged(before: string, after: string): number {
+	const [a, b] = [wordsOf(before), wordsOf(after)];
+	let row = b.map((_, j) => j + 1);
+	a.forEach((word, i) => {
+		let corner = i;
+		let left = i + 1;
+		row = row.map((up, j) => {
+			left = Math.min(up + 1, left + 1, corner + (word === b[j] ? 0 : 1));
+			corner = up;
+			return left;
+		});
+	});
+	return row.at(-1) ?? a.length;
+}
+
+/**
+ * What people corrected of a transcript (spec 0060): how many words of all that were heard.
+ * Capitals and punctuation do not count. A part nobody touched may be right or not yet read.
+ */
+export function corrected(heard: (string | null)[], edits: { piece: number; text: string }[]) {
+	const changed = edits.map((e) => wordsChanged(heard[e.piece] ?? '', e.text));
+	return {
+		words: heard.reduce((n, t) => n + wordsOf(t ?? '').length, 0),
+		changed: changed.reduce((n, c) => n + c, 0),
+		parts: changed.filter((c) => c > 0).length
+	};
+}
+
 /** The sound of the last recording sent or opened in this tab, never kept elsewhere. */
 let last: { chunks: string; samples: Float32Array } | null = null;
 const nameOf = (chunks: AsrChunk[]) => chunks.map((c) => c.sha256).join();

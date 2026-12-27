@@ -1660,7 +1660,8 @@
 		"Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може.": "It needs a computer with a graphics card and a Royak page open in Chrome or Edge. A phone will not do.",
 		"Препис · {0}": "Transcript · {0}",
 		"запис": "recording",
-		"Обобщи с ИИ": "Summarize with AI"
+		"Обобщи с ИИ": "Summarize with AI",
+		"Поправени думи: {0} от {1} ({2} %), в {3} от {4} части.": "Words corrected: {0} of {1} ({2}%), in {3} of {4} parts."
 	},
 	"routes/app/n/[id]/live/+page.svelte": {
 		"На живо · {0}": "Live · {0}",
@@ -2096,9 +2097,7 @@
 		"Печат по паралелки или по учители, или файл за Excel (и CSV и JSON за други програми).": "Print by class or by teacher, or take a file for Excel (and CSV and JSON for other programs).",
 		"Урок, интервю или събрание до 3 часа става текст с отбелязано време. Работи само в мрежа на училище или екип, не в общата мрежа.": "A lesson, interview or meeting of up to 3 hours becomes text with times. It works only in the network of a school or team, not on the public network.",
 		"Включете поне един компютър с видеокарта: отворете на него „Включи се“ в Chrome или Edge с връзката на вашата мрежа. Първия път той изтегля модела (около 620 MB) и после го пази. Телефоните не участват в тази задача.": "Connect at least one computer with a graphics card: on it, open “Join” in Chrome or Edge with your network's link. The first time, it downloads the model (about 620 MB) and then keeps it. Phones do not take part in this job.",
-		"В „Начало“ на вашата мрежа натиснете „Превърни запис в текст“. Изберете файл (MP3, M4A, WAV, MP4 и други) или „Запиши сега“, после езика.": "In “Home” of your network press “Turn a recording into text”. Choose a file (MP3, M4A, WAV, MP4 and others) or “Record now”, then the language.",
 		"Страницата казва колко ще отнеме и дали има достатъчно компютри. Всяка част се проверява от втори компютър. Ако имате само един, отбележете, че ще работите без втора проверка.": "The page says how long it will take and whether there are enough computers. Every part is checked by a second computer. If you have only one, say that you will work without a second check.",
-		"Текстът се появява, докато се смята. Накрая го изтеглете като текст или като субтитри за видео.": "The text appears while it is being computed. At the end, download it as text or as subtitles for a video.",
 		"Записът стига само до компютрите на вашата мрежа и се изтрива от сървъра до минута след края на задачата. Остава само текстът. На български моделът греши около една на девет думи, затова прегледайте текста, преди да го използвате. Преди да запишете ученици, вземете съгласие.": "The recording reaches only your network's computers and is deleted from the server within a minute after the job ends. Only the text remains. In Bulgarian the model gets about one word in nine wrong, so read the text through before you use it. Before you record students, get consent.",
 		"Най-честите са в „Начало“. За останалите отворете „Задачи“ → „Всички видове задачи“ и изберете вид:": "The most common ones are in “Home”. For the rest, open “Jobs” → “All kinds of jobs” and choose a kind:",
 		"Разписание": "Timetable",
@@ -2154,7 +2153,10 @@
 		"QR кодът и връзката за включване, устройствата на линия и бутон „Цял екран“ за проектора.": "The QR code and the join link, the devices online, and a “Full screen” button for the projector.",
 		"Цял компютърен кабинет с Windows": "A whole computer room with Windows",
 		"За кабинет има отделен инсталатор: пуска се веднъж на компютър от администратор, не пита нищо и работи, без някой да е влязъл в Windows. В „Начало“ на вашата мрежа отворете „Цял кабинет с Windows“. Там са файлът, командата за много компютри наведнъж, лист за администратора и списък, който показва кой компютър вече работи и кой има нужда от вас.": "For a computer room there is a separate installer: an administrator runs it once on each computer, it asks nothing, and it works with nobody signed in to Windows. Under “Home” in your network open “A whole room with Windows”. There you will find the file, the command for many computers at once, a sheet for the administrator, and a list that shows which computers already work and which need you.",
-		"„Сравни с досегашното разписание“ показва дали новото е по-добро от това, по което работите: попълвате таблица със сегашното и виждате двете едно до друго.": "“Compare with your current timetable” shows whether the new one is better than the one you use: you fill a table with the current one and see the two side by side."
+		"„Сравни с досегашното разписание“ показва дали новото е по-добро от това, по което работите: попълвате таблица със сегашното и виждате двете едно до друго.": "“Compare with your current timetable” shows whether the new one is better than the one you use: you fill a table with the current one and see the two side by side.",
+		"В „Начало“ на вашата мрежа натиснете „Превърни запис в текст“. Изберете файл (MP3, M4A, WAV, MP4 и други) или „Запиши сега“, после езика. Имената и термините, които се чуват, напишете в полето за тях: така се бъркат по-рядко.": "In “Home” of your network press “Turn a recording into text”. Choose a file (MP3, M4A, WAV, MP4 and others) or “Record now”, then the language. Write the names and terms that are said in the field for them: they are then wrong less often.",
+		"Текстът се появява, докато се смята. Натиснете част, за да я чуете и поправите. Сбъркано име се поправя наведнъж навсякъде.": "The text appears as it is computed. Click a part to hear and correct it. A name that is wrong is corrected everywhere at once.",
+		"Изтеглете го за Word, като субтитри за видео или само като текст.": "Download it for Word, as subtitles for a video, or as plain text."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",

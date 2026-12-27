@@ -90,6 +90,8 @@ test('a recording becomes a transcript with times', async ({ page, browser }, te
 	await page.getByTestId('everywhere').click();
 	await expect(correct.nth(1)).toHaveText('Законът на Менделеев е важен.');
 
+	await expect(page.getByTestId('corrected')).toContainText('в 2 от 2 части');
+
 	// After a reload the text is there and the sound is not: only the same file gives it.
 	await page.reload();
 	await expect(correct.nth(0)).toHaveText('Днес говорим за Менделеев.');

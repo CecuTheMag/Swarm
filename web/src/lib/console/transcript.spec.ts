@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+	corrected,
 	countOf,
 	mistakeIn,
 	putRight,
 	rememberedSound,
 	rememberSound,
-	sameRecording
+	sameRecording,
+	wordsChanged
 } from './transcript.ts';
 
 describe('a mistake', () => {
@@ -52,5 +54,28 @@ describe('the sound of a recording', () => {
 		rememberSound(chunks, sound);
 		expect(rememberedSound(chunks)).toBe(sound);
 		expect(rememberedSound([{ ...chunks[0], sha256: 'b' }])).toBeNull();
+	});
+});
+
+describe('what was corrected', () => {
+	it('counts words put in, taken out and changed, not capitals or commas', () => {
+		expect(wordsChanged('една дума тук', 'една дума тук')).toBe(0);
+		expect(wordsChanged('една дума тук', 'Една, дума тук.')).toBe(0);
+		expect(wordsChanged('една дума тук', 'една друга тук')).toBe(1);
+		expect(wordsChanged('в Лаплата снощи', 'в Ла Плата снощи')).toBe(2);
+		expect(wordsChanged('а б в г', 'б в г')).toBe(1);
+		expect(wordsChanged('', 'две думи')).toBe(2);
+		expect(wordsChanged('две думи', '')).toBe(2);
+		expect(wordsChanged('', '')).toBe(0);
+	});
+	it('is told of all that was heard', () => {
+		const heard = ['една дума тук', null, 'още две'];
+		expect(corrected(heard, [])).toEqual({ words: 5, changed: 0, parts: 0 });
+		expect(
+			corrected(heard, [
+				{ piece: 0, text: 'Една дума там.' },
+				{ piece: 2, text: 'Още две.' }
+			])
+		).toEqual({ words: 5, changed: 1, parts: 1 });
 	});
 });
