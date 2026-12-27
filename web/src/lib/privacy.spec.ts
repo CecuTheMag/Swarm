@@ -19,6 +19,7 @@ test('every period on the page is the one the server keeps to', () => {
 		idleDays: number(rust('auth'), /IDLE_DAYS: i32 = (\d+);/),
 		knownDays: number(rust('auth'), /KNOWN_DAYS: i64 = (\d+);/),
 		inviteDays: number(rust('networks'), /INVITE_DAYS: i32 = (\d+);/),
+		lapsedInviteDays: number(rust('privacy'), /LAPSED_INVITE_DAYS: i32 = (\d+);/),
 		passwordLinkHours: number(own, /PASSWORD_LINK_HOURS: i32 = (\d+);/),
 		requestDays: number(own, /REQUEST_DAYS: i32 = (\d+);/),
 		journalDays: number(rust('journal'), /KEEP_DAYS: i32 = (\d+);/),

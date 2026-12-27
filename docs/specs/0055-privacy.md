@@ -28,15 +28,13 @@ person can delete their account but not see what is kept about them.
    e-mails only its administrators and the platform's. Our proxy's log of failures no longer
    holds the visitor's address, headers or the page.
 5. **Kept no longer than said.** What has a period goes hourly, not when someone next happens to
-   ask: requests for access after 30 days, ended sessions, used-up links for a password, the
+   ask: requests for access after 30 days, invitations nobody used 30 days after they ran out, ended sessions, used-up links for a password, the
    journals' lines after a year.
 
 ## Left out
 
 - A file with everything of a network: its schools, transcripts and results are each downloaded
   where they are shown.
-- Invitations that ran out are not removed by themselves: that needs the owner's word, as it
-  deletes from the live database.
 
 ## Acceptance criteria
 

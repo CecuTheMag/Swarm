@@ -231,7 +231,27 @@ async fn what_is_past_its_period_goes_and_nothing_else(db: PgPool) {
          SELECT '\\x00', id, now() - interval '1 minute' FROM accounts LIMIT 1",
     )
     .await;
-    assert_eq!(privacy::forget_expired(&db).await.unwrap(), 4);
+    // Of the invitations only one that nobody used and that ran out over 30 days ago.
+    run(
+        "INSERT INTO invites (token_hash, email, expires_at, used_at) VALUES
+         ('\\x01', 'never@swarm.test', now() - interval '31 days', NULL),
+         ('\\x02', 'late@swarm.test', now() - interval '29 days', NULL),
+         ('\\x03', 'waiting@swarm.test', now() + interval '1 day', NULL),
+         ('\\x04', 'used@swarm.test', now() - interval '99 days', now() - interval '99 days')",
+    )
+    .await;
+    assert_eq!(privacy::forget_expired(&db).await.unwrap(), 5);
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT email FROM invites WHERE token_hash IN ('\\x01', '\\x02', '\\x03', '\\x04')
+         ORDER BY email",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        ["late@swarm.test", "used@swarm.test", "waiting@swarm.test"]
+    );
     assert_eq!(privacy::forget_expired(&db).await.unwrap(), 0);
     assert_eq!(
         ana.export().await.status(),

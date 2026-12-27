@@ -155,6 +155,10 @@ pub async fn export(
         .into_response())
 }
 
+/// How long an invitation nobody used stays after it ran out, so that whoever sent it can
+/// see that it was not taken.
+pub const LAPSED_INVITE_DAYS: i32 = 30;
+
 /// Deletes what is past the period the privacy page gives; returns how many rows went. The
 /// same rules as where each is written or read, but without waiting for someone to do so.
 pub async fn forget_expired(db: &PgPool) -> sqlx::Result<u64> {
@@ -184,6 +188,12 @@ pub async fn forget_expired(db: &PgPool) -> sqlx::Result<u64> {
         (
             "DELETE FROM password_links WHERE expires_at < now() - make_interval(days => $1)",
             0,
+        ),
+        // A used one says how an account came to be, and goes with it.
+        (
+            "DELETE FROM invites
+             WHERE used_at IS NULL AND expires_at < now() - make_interval(days => $1)",
+            LAPSED_INVITE_DAYS,
         ),
     ] {
         gone += sqlx::query(sql)

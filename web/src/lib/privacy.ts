@@ -8,6 +8,7 @@ export const KEEP = {
 	idleDays: 14,
 	knownDays: 180,
 	inviteDays: 14,
+	lapsedInviteDays: 30,
 	passwordLinkHours: 48,
 	requestDays: 30,
 	journalDays: 365,

@@ -2537,15 +2537,15 @@
 		"Какво можете да поискате": "What you can ask for",
 		"Да видите, поправите, получите или изтриете данните си. Повечето става с бутон в": "To see, correct, receive or delete your data. Most of it is a button in",
 		". За разписание, запис или текст с вашето име попитайте администратора на мрежата, обикновено училището: то решава какво се качва. Ако не сте доволни от отговора, можете да се обърнете към Комисията за защита на личните данни.": ". About a timetable, recording or text with your name, ask the network's administrator, usually the school: it decides what is uploaded. If you are not satisfied with the answer, you can turn to the Commission for Personal Data Protection.",
-		"Имейлът, на който е пратена покана за мрежа. Поканата важи {0} дни.": "The email an invitation to a network was sent to. The invitation is valid for {0} days.",
-		"Докато изтриете профила или мрежата бъде изтрита": "Until you delete the account or the network is deleted",
 		"Връзка за нова парола": "A link for a new password",
 		"{0} часа": "{0} hours",
 		"Ако нещо на устройството се повреди и то само го поправи, пазим какво е станало {0} дни.": "If something on the device breaks and it repairs itself, we keep what happened for {0} days.",
 		"До изход, най-много {0} дни, или докато {1} дни не го ползвате": "Until you sign out, {0} days at most, or until you have not used it for {1} days",
 		"Знак, че сте влизали от този браузър, без името му. С него никой не може да ви заключи отвън, като налучква паролата ви от друго място.": "A mark that you have signed in from this browser, without its name. With it nobody can lock you out by guessing your password from somewhere else.",
 		"{0} дни след последното влизане или до смяна на паролата": "{0} days after you last signed in, or until the password changes",
-		"Една бисквитка, докато сте влезли, една, че сте влизали оттук, и една за езика на сайта.": "One cookie while you are signed in, one that says you have signed in from here, and one for the site’s language."
+		"Една бисквитка, докато сте влезли, една, че сте влизали оттук, и една за езика на сайта.": "One cookie while you are signed in, one that says you have signed in from here, and one for the site’s language.",
+		"Имейлът, на който е пратена покана. Поканата важи {0} дни.": "The email an invitation was sent to. The invitation is valid for {0} days.",
+		"Неприета: до {0} дни, след като изтече. Приета: докато изтриете профила или мрежата бъде изтрита": "Not accepted: up to {0} days after it runs out. Accepted: until you delete the account or the network is deleted"
 	},
 	"lib/console/Said.svelte": {
 		"Сменено на още 1 място.": "Changed in 1 more place.",
