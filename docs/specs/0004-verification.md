@@ -43,6 +43,11 @@ a finished job. Nothing distinguishes it from real work. The answer is compared 
 known output and counts for reputation only. Honeypots catch what redundancy cannot:
 colluding clients that return the same wrong answer.
 
+A trusted client gets one only in place of a unit it would have been given, never while there is
+no work; a newcomer gets them then too, until it is trusted. (Added 28 December 2026: idle devices
+ask again every 2 s, so a thousand of them computed known answers without end, each unit 8 to 15
+times, and filled the database with them; found by the soak test's dry run.)
+
 Verified means that two different clients in good standing gave the same answer. A unit
 from a job of single results, or one a trusted client did alone, is not a known answer:
 nobody checked it. (Added 27 December 2026: on a slow computer the panel's cheater got its

@@ -1233,6 +1233,45 @@ async fn honeypots_are_drawn_from_the_whole_job(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_trusted_client_is_checked_in_place_of_work_and_never_while_idle(db: PgPool) {
+    let cfg = verifying();
+    let known = pi_job_with(&db, &cfg, 8, 1000, 8).await;
+    for w in [worker(&db).await, worker(&db).await] {
+        while let Some(c) = db::claim_unit(&db, w, PUBLIC_NETWORK, false, &cfg)
+            .await
+            .unwrap()
+        {
+            complete(&db, w, &c, &honest(&c), &cfg).await;
+        }
+    }
+    let always = Config {
+        honeypot_rate: 1.0,
+        ..verifying()
+    };
+    let veteran = worker(&db).await;
+    set_standing(&db, veteran, 40, 0).await;
+
+    // No work: nothing, not a check of what is long known.
+    let idle = db::claim_unit(&db, veteran, PUBLIC_NETWORK, false, &always)
+        .await
+        .unwrap();
+    assert!(idle.is_none());
+
+    // Work: a check in its place, and the unit still waits for the next device.
+    let fresh = pi_job_with(&db, &cfg, 1, 1000, 9).await;
+    let check = db::claim_unit(&db, veteran, PUBLIC_NETWORK, false, &always)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(check.job_id, known);
+    let next = db::claim_unit(&db, worker(&db).await, PUBLIC_NETWORK, false, &cfg)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.job_id, fresh);
+}
+
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn trusted_clients_work_alone_except_for_spot_checks(db: PgPool) {
     let cfg = verifying();
     pi_job_with(&db, &cfg, 2, 1000, 6).await;

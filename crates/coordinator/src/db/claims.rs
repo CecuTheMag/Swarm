@@ -75,12 +75,9 @@ pub async fn claim_unit(
     }
     let trusted = cfg.is_trusted(client.correct, client.incorrect);
 
-    let honeypot_rate = if trusted {
-        cfg.honeypot_rate
-    } else {
-        cfg.new_client_honeypot_rate
-    };
-    if fastrand::f64() < honeypot_rate
+    // A newcomer proves itself while there is no work too: that ends once it is trusted.
+    if !trusted
+        && fastrand::f64() < cfg.new_client_honeypot_rate
         && let Some(claim) = claim_honeypot(&mut tx, worker_id, client.id, network_id, cfg).await?
     {
         tx.commit().await?;
@@ -98,6 +95,17 @@ pub async fn claim_unit(
             client.community,
         )
         .await?;
+    }
+    // A trusted client is checked in place of real work only. Asked every few seconds, an idle
+    // one would otherwise compute known answers for as long as it is connected.
+    if trusted
+        && unit.is_some()
+        && fastrand::f64() < cfg.honeypot_rate
+        && let Some(claim) = claim_honeypot(&mut tx, worker_id, client.id, network_id, cfg).await?
+    {
+        // The unit stays as it was, for the next device that asks.
+        tx.commit().await?;
+        return Ok(Some(claim));
     }
     if unit.is_none() {
         unit =
