@@ -51,6 +51,10 @@ struct Args {
     /// Disconnect every worker after this many seconds.
     #[arg(long)]
     duration: Option<f64>,
+    /// Come back when the connection is lost, as browsers and agents do: after 1 s, then up to
+    /// 15 s, at random moments so that all do not come at once
+    #[arg(long)]
+    reconnect: bool,
     /// Spread worker connections evenly over this many seconds.
     #[arg(long, default_value_t = 0.0)]
     ramp: f64,
@@ -253,6 +257,7 @@ async fn main() -> anyhow::Result<()> {
         .map(|i| {
             let mut opts = opts.clone();
             let keyed = args.keyed;
+            let reconnect = args.reconnect;
             let delay = Duration::from_secs_f64(args.ramp * f64::from(i) / f64::from(args.workers));
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
@@ -265,7 +270,21 @@ async fn main() -> anyhow::Result<()> {
                     opts.heal = Some(desk.clone());
                     tokio::spawn(simulate_fault(desk, check, fault_ask));
                 }
-                run(opts).await
+                let mut wait = 1.0;
+                loop {
+                    let since = Instant::now();
+                    let error = match run(opts.clone()).await {
+                        Err(e) if reconnect => e,
+                        ended => return ended,
+                    };
+                    if since.elapsed() > Duration::from_secs(60) {
+                        wait = 1.0;
+                    }
+                    tracing::debug!("connection lost, coming back: {error:#}");
+                    tokio::time::sleep(Duration::from_secs_f64(wait * (0.5 + fastrand::f64())))
+                        .await;
+                    wait = f64::min(wait * 2.0, 15.0);
+                }
             })
         })
         .collect();

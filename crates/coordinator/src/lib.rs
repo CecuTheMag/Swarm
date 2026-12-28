@@ -371,12 +371,14 @@ pub fn spawn_device_counts(state: AppState) -> tokio::task::JoinHandle<()> {
             let counts = state.take_device_units();
             if let Err(e) = db::add_device_units(&state.db, &counts).await {
                 tracing::error!(error = %e, "failed to record device units");
+                state.return_device_units(counts);
             }
         }
     })
 }
 
-/// Returns expired leases to the queue every `reap_interval` (spec 0002). Several
+/// Returns expired leases to the queue every `reap_interval` (spec 0002), and records the
+/// departures the database missed (spec 0069). Several
 /// coordinators may run it at once.
 pub fn spawn_reaper(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -393,6 +395,7 @@ pub fn spawn_reaper(state: AppState) -> tokio::task::JoinHandle<()> {
                 }
                 Err(e) => tracing::error!(error = %e, "reaping expired leases failed"),
             }
+            ws::record_departures(&state).await;
         }
     })
 }

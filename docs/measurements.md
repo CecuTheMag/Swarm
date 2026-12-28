@@ -1531,3 +1531,17 @@ compressed. The laptop stands for a phone; no phone was measured.
 
 On a slow connection (1.6 Mbit/s, 150 ms), measured before the change, the pages showed their
 content after 0.8 to 2.8 s.
+
+## Four failures in the middle of a job (spec 0069, 2026-12-28)
+
+`scripts/fault-drill.py` on a MacBook M1 Max: 1,000 simulated devices, a π job of 10,000 parts,
+two results a part, its own PostgreSQL. Undisturbed the job took 36 s.
+
+| Failure, at a quarter of the job | The answer | The job took | Work went on after it was mended |
+|---|---|---|---|
+| Coordinator killed, 5 s away | the same | 33 s | 1.5 s |
+| Database killed, back by itself in 5 s | the same | 35 s | 1.6 s |
+| Every device's network silent for 45 s | the same | 73 s | 3.6 s |
+| Database's disk full for 15 s | the same | 52 s | 1.6 s |
+
+No part was lost, no honest device banned, and all 1,000 devices were back before each job ended.

@@ -222,6 +222,12 @@ backup-check server=env_var_or_default("SWARM_SERVER", "") key="~/.config/swarm/
     @test -n "{{server}}" || { echo "usage: just backup-check user@host (or set SWARM_SERVER)"; exit 1; }
     ssh {{server}} 'cd ~/swarm && docker compose --env-file ~/swarm.env -f deploy/compose.server.yaml exec -T backup sh /scripts/restore-check.sh' < {{key}}
 
+# Kills the coordinator and the database, cuts the network and fills the disk, each in the middle
+# of a job of 1,000 simulated devices on this machine (spec 0069). About four minutes.
+fault-drill *args:
+    cargo build --release -p coordinator -p sim-worker
+    python3 scripts/fault-drill.py {{args}}
+
 # Brings the server's latest backup back to life on this machine and says how long it took
 # (spec 0040). The server is only read; everything decrypted is deleted at the end.
 restore-drill from=env_var_or_default("SWARM_SERVER", ""):

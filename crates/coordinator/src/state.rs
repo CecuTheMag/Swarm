@@ -233,6 +233,8 @@ pub struct State {
     progress: Mutex<HashMap<Uuid, Progress>>,
     /// Units decided per device since they were last written to the database.
     device_units: Mutex<HashMap<Uuid, i32>>,
+    /// Connections that ended while the database could not be told ([`crate::ws::record_departures`]).
+    unrecorded_departures: Mutex<Vec<Uuid>>,
     /// Decided units per network over the last [`RATE_WINDOW`], for join summaries.
     rates: Mutex<HashMap<Uuid, VecDeque<(Instant, u32)>>>,
     /// What a network's devices see of it, computed at most once a second.
@@ -332,6 +334,7 @@ impl State {
             renders: Renders::default(),
             progress: Mutex::new(HashMap::new()),
             device_units: Mutex::new(HashMap::new()),
+            unrecorded_departures: Mutex::new(Vec::new()),
             rates: Mutex::new(HashMap::new()),
             summaries: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
@@ -698,6 +701,22 @@ impl State {
         std::mem::take(&mut *self.device_units.lock().unwrap())
             .into_iter()
             .collect()
+    }
+
+    /// Gives back counts the database did not take, for the next time.
+    pub fn return_device_units(&self, counts: Vec<(Uuid, i32)>) {
+        let mut units = self.device_units.lock().unwrap();
+        for (device, count) in counts {
+            *units.entry(device).or_default() += count;
+        }
+    }
+
+    pub fn departed_unrecorded(&self, worker_id: Uuid) {
+        self.unrecorded_departures.lock().unwrap().push(worker_id);
+    }
+
+    pub fn take_unrecorded_departures(&self) -> Vec<Uuid> {
+        std::mem::take(&mut *self.unrecorded_departures.lock().unwrap())
     }
 
     /// Announces jobs that failed because a released unit was released too often.

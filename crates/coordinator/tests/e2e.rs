@@ -2112,3 +2112,53 @@ async fn a_slow_agent_stops_a_unit_called_off(db: PgPool) {
     assert_eq!(slow.cancelled, 1);
     assert_eq!(slow.completed, 0);
 }
+
+/// A device leaves while the database cannot be told (spec 0069): as soon as it can, the
+/// device counts as gone and its unit is free, without a restart.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn a_departure_the_database_missed_is_recorded_later(db: PgPool) {
+    let config = Config {
+        reap_interval: Duration::from_millis(200),
+        ..unverified()
+    };
+    let addr = serve(db.clone(), config).await;
+    create_pi_job(&addr, 4, 1024, 1).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION away() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'no space left on device'; END $$;
+         CREATE TRIGGER away_workers BEFORE UPDATE OF disconnected_at ON workers
+             FOR EACH ROW EXECUTE FUNCTION away();",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    // It leaves after its first unit.
+    sim_worker::run(sim_worker::Options {
+        max_units: Some(1),
+        exit_when_idle: false,
+        ..sim(&addr)
+    })
+    .await
+    .unwrap();
+    let connected = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workers WHERE disconnected_at IS NULL")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    // Several turns of the reaper fail as well, and forget nothing.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(connected().await, 1);
+
+    sqlx::raw_sql("DROP TRIGGER away_workers ON workers")
+        .execute(&db)
+        .await
+        .unwrap();
+    for _ in 0..50 {
+        if connected().await == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the device still counts as connected");
+}

@@ -504,9 +504,32 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
     }
     if let Err(e) = db::mark_worker_disconnected(&state.db, worker_id).await {
         tracing::error!(%worker_id, error = %e, "failed to mark worker disconnected");
+        state.departed_unrecorded(worker_id);
     }
     state.worker_left(worker_id, units_returned);
     tracing::info!(%worker_id, "worker left");
+}
+
+/// Records the departures the database could not take when they happened (it was away, or its
+/// disk was full): until then those devices count as connected, and a unit could wait for one.
+pub async fn record_departures(state: &AppState) {
+    let mut left = state.take_unrecorded_departures().into_iter();
+    while let Some(worker_id) = left.next() {
+        let recorded = async {
+            let cfg = &state.config;
+            let released =
+                db::retrying(|| db::release_worker_leases(&state.db, worker_id, cfg)).await?;
+            after_release(state, released).await;
+            db::mark_worker_disconnected(&state.db, worker_id).await
+        };
+        if let Err(e) = recorded.await {
+            tracing::warn!(error = %e, "departures still not recorded");
+            // The database is still away: all of them again at the next turn.
+            state.departed_unrecorded(worker_id);
+            left.for_each(|id| state.departed_unrecorded(id));
+            return;
+        }
+    }
 }
 
 /// Sent to devices whose join link names no network (any more).

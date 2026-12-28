@@ -1,0 +1,35 @@
+name: Failure drill
+
+# Spec 0069: the coordinator killed, the database killed, the network cut and the disk full in
+# the middle of a job, which must end with the right answer. Weekly, and when the drill changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/fault-drill.py"
+      - "crates/coordinator/src/db/**"
+      - ".github/workflows/faults.yml"
+  schedule:
+    - cron: "11 4 * * 2"
+  workflow_dispatch:
+
+concurrency:
+  group: faults-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - name: Base image
+        run: scripts/ci-images.sh postgres:18-alpine
+      - run: cargo build --release -p coordinator -p sim-worker
+      - name: Break things
+        run: python3 scripts/fault-drill.py --devices 200
+      - name: What the programs said
+        if: failure()
+        run: tail -n 200 /tmp/fault-drill-*/log.txt
