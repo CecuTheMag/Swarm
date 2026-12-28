@@ -4,9 +4,9 @@
 	import { account } from '#lib/account.svelte.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import '@fontsource-variable/geologica/full.css';
+	import '@fontsource-variable/geologica/shrp.css';
 	import '@fontsource-variable/jetbrains-mono';
-	import '@fontsource-variable/literata/opsz-italic.css';
+	import '@fontsource-variable/literata/wght-italic.css';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import Logo from '#lib/ui/Logo.svelte';

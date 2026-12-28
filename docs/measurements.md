@@ -1506,3 +1506,28 @@ compressed; 231 proteins of animals, 30,833 letters, 9.5 kB compressed.
   and dolphins; human haemoglobin beta's first four are the human, the chimpanzee, the bonobo and the gorilla.
 
 Not measured: the time on a phone, and in a classroom.
+
+## Pages on a mid-range phone (spec 0068, 2026-12-28)
+
+Chromium on a MacBook M1 Max with its processor slowed four times, 9 Mbit/s and 85 ms, first
+visit, the finished site behind `pnpm preview` with a local coordinator. *Usable* is when the
+largest content is shown and the page is no longer busy; *weight* is scripts, styles and fonts,
+compressed. The laptop stands for a phone; no phone was measured.
+
+| Page | Usable | Weight before | Weight now |
+|---|---|---|---|
+| Home | 1.1 s | 436 KB | 307 KB |
+| Worker | 0.9 s | 238 KB | 208 KB |
+| Guide | 0.5 s | 248 KB | 211 KB |
+| Dashboard | 1.2 s | 220 KB | 189 KB |
+| Sign-in | 1.3 s | 223 KB | 193 KB |
+| Check it yourself | 0.8 s | 234 KB | 196 KB |
+| Console | 1.0 s | 219 KB | 188 KB |
+| A network | 1.3 s | 239 KB | 209 KB |
+| Its texts | 1.3 s | 241 KB | 210 KB |
+| Its jobs | 1.4 s | 293 KB | 225 KB |
+| Its schools | 1.3 s | 240 KB | 210 KB |
+| Its devices | 1.3 s | 228 KB | 197 KB |
+
+On a slow connection (1.6 Mbit/s, 150 ms), measured before the change, the pages showed their
+content after 0.8 to 2.8 s.

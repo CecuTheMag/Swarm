@@ -61,9 +61,10 @@ test('a client creates a network, adds a device by its link and operates it', as
 	// A job of this network runs on its device.
 	await page.goto(`${networkUrl}/jobs`);
 	await page.getByRole('button', { name: 'Числото π' }).click();
-	await page.getByText('Подробни настройки').click();
-	await page.getByLabel('Части', { exact: true }).fill('4');
-	await page.getByLabel('Проби на част').fill('65536');
+	const pi = page.getByTestId('fields-pi');
+	await pi.getByText('Подробни настройки').click();
+	await pi.getByLabel('Части', { exact: true }).fill('4');
+	await pi.getByLabel('Проби на част').fill('65536');
 	await page.getByTestId('start-job').click();
 	await expect(page.getByTestId('job').first()).toHaveAttribute('data-status', 'done', {
 		timeout: 45_000

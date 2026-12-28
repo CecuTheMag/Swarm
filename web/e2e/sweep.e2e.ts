@@ -26,7 +26,7 @@ test('a neural network sweep trains on a device and is ranked', async ({
 	await page.getByTestId('kind-nn').click();
 	await page.getByRole('button', { name: 'Бързо сравнение' }).click();
 	await expect(page.getByTestId('sweep-size')).toContainText('6 настройки');
-	await page.getByText('Подробни настройки').click();
+	await page.getByTestId('fields-nn').getByText('Подробни настройки').click();
 	await page.getByLabel('Неврони в слой').fill('8, 16');
 	await page.getByLabel('Скорост на учене').fill('0.05 0.3');
 	await page.getByLabel('Партида').fill('16');

@@ -24,12 +24,13 @@ test('a job that needs two devices says so when one is online; one result finish
 	await page.goto(`${networkUrl}/jobs`);
 	// A small π job. Two results must agree before a unit counts.
 	await page.getByRole('button', { name: 'Числото π' }).click();
-	await page.locator('details summary').click();
+	const pi = page.getByTestId('fields-pi');
+	await pi.locator('summary').click();
 	// Small units: the default (64 × 16 million samples) takes a minute and more on the
 	// software GPU of a CI runner, and the test is about the checks, not the speed.
-	await page.getByLabel('Части', { exact: true }).fill('4');
-	await page.getByLabel('Проби на част').fill('65536');
-	await page.getByTestId('job-check').selectOption('2');
+	await pi.getByLabel('Части', { exact: true }).fill('4');
+	await pi.getByLabel('Проби на част').fill('65536');
+	await pi.getByTestId('job-check').selectOption('2');
 	await page.getByTestId('start-job').click();
 	const stalled = page.getByTestId('job').first();
 	await expect(stalled.getByTestId('needs-more')).toContainText('2 устройства, а на линия има 1', {
@@ -38,7 +39,7 @@ test('a job that needs two devices says so when one is online; one result finish
 	await expect(stalled).not.toHaveAttribute('data-status', 'done');
 
 	// The same job, with one result per unit, finishes on this one device.
-	await page.getByTestId('job-check').selectOption('1');
+	await pi.getByTestId('job-check').selectOption('1');
 	await page.getByTestId('start-job').click();
 	const finished = page.getByTestId('job').first();
 	await expect(finished).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
