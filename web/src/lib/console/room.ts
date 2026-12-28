@@ -23,7 +23,8 @@ export function installCommand(code: string, host: string): string {
 
 export const removeCommand = (code: string) => `msiexec /x "${installerName(code)}" /qn`;
 
-export type RoomState = 'waiting' | 'gone' | 'paused' | 'fresh' | 'old' | 'resting' | 'fine';
+export type RoomState =
+	'waiting' | 'blocked' | 'gone' | 'paused' | 'fresh' | 'old' | 'resting' | 'fine';
 
 const agentVersion = (d: DeviceView) =>
 	/^swarm-agent-(\d+)\.(\d+)\.(\d+)$/
@@ -44,6 +45,7 @@ export const roomComputers = (devices: DeviceView[]) =>
 
 export function roomState(d: DeviceView, latest: string | null): RoomState {
 	if (d.status === 'pending') return 'waiting';
+	if (d.blocked) return 'blocked';
 	if (!d.online && !d.resting) return 'gone';
 	if (d.paused) return 'paused';
 	const version = agentVersion(d);
@@ -57,6 +59,11 @@ export function roomText(state: RoomState): { label: string; help: string | null
 	switch (state) {
 		case 'waiting':
 			return { label: 'чака одобрение', help: 'Одобрете го и започва веднага.' };
+		case 'blocked':
+			return {
+				label: 'блокиран',
+				help: 'Давал е грешни отговори и вече не получава части. Работата му се смята наново от други.'
+			};
 		case 'gone':
 			return {
 				label: 'няма връзка',

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { shownName } from '#lib/ui/language.ts';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText } from '#lib/api.ts';
 	import { account } from '#lib/account.svelte.ts';
@@ -12,6 +13,16 @@
 	let name = $state('');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+
+	// Whoever has one network of their own lands in it; the links to the list say `?all`.
+	const only = $derived(
+		!page.url.searchParams.has('all') && networks.list.length === 1 && !networks.list[0].public
+			? networks.list[0].id
+			: null
+	);
+	$effect(() => {
+		if (only) void goto(resolve('/app/n/[id]', { id: only }), { replaceState: true });
+	});
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
@@ -36,7 +47,7 @@
 </svelte:head>
 
 <header class="page-head">
-	<span class="eyebrow">Конзола</span>
+	<span class="eyebrow">Моите мрежи</span>
 	<h1>Здравейте, {account.me?.name}</h1>
 	<p>
 		Всяка мрежа е ваша група от устройства: кабинет, лаборатория, екип. Устройствата в нея

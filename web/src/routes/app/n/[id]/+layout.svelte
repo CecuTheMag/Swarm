@@ -79,7 +79,8 @@
 		<a class="button secondary" href={resolve('/app')}>Към мрежите</a>
 	</div>
 {:else if current.view}
-	<a class="back" href={resolve('/app')}><Icon name="chevron" size={18} /> Мрежи</a>
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+	<a class="back" href={`${resolve('/app')}?all`}><Icon name="chevron" size={18} /> Мрежи</a>
 	<header class="net-head">
 		<div>
 			<span class="eyebrow">{current.view.public ? 'Общата мрежа' : 'Мрежа'}</span>

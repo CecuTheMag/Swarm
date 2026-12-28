@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modelName } from '#lib/model-name.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -101,11 +102,9 @@
 		<div class="title">
 			<span class="icon"><Icon name="chip" size={22} /></span>
 			<div>
-				<h2>Текст с ИИ · {model?.name ?? params.model}</h2>
+				<h2>Текст с ИИ</h2>
 				<p class="muted">
-					{answered} от {prompts.length} отговора{params.system
-						? ` · указания: „${params.system}“`
-						: ''}
+					{answered} от {prompts.length} отговора
 				</p>
 			</div>
 			<span
@@ -141,6 +140,11 @@
 			/>
 			<TellMe job={job.id} name="Текстове с ИИ" />
 		{/if}
+		<details class="muted small" data-testid="answers-more">
+			<summary>За напреднали</summary>
+			<p>Модел: {modelName(params.model)}</p>
+			{#if params.system}<p>Указания към модела: „{params.system}“</p>{/if}
+		</details>
 		{#if jobError(job)}<p class="notice bad">{jobError(job)}</p>{/if}
 	</section>
 

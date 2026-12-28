@@ -33,7 +33,7 @@ import {
 	swVectorsText,
 	ttVectorsText
 } from '#lib/templates.ts';
-import { createAiRunner, type AiRunner } from '#lib/ai/runner.ts';
+import { createAiRunner, type AiRunner, type ModelLoading } from '#lib/ai/runner.ts';
 import { UnfitError } from '#lib/ai/check.ts';
 import { decodeUlaw } from '#lib/speech.ts';
 import type { ComputeRequest, ComputeResponse } from './compute-messages.ts';
@@ -66,6 +66,15 @@ const current = new Set<AbortController>();
 const programs = new ProgramRunner();
 
 const post = (msg: ComputeResponse) => self.postMessage(msg);
+
+/** At most four times a second while a model downloads. */
+let told = 0;
+function tellLoading(state: ModelLoading | null) {
+	const now = performance.now();
+	if (state !== null && state !== 'preparing' && now - told < 250) return;
+	told = now;
+	post({ kind: 'loading', state });
+}
 
 type Run = (params: JsonValue, signal: AbortSignal) => Promise<JsonValue>;
 type Hashes = Record<'pi' | 'pt' | 'nn' | 'tt' | 'sw' | 'ai' | 'asr', string>;
@@ -139,7 +148,8 @@ function register(
 					return decodeUlaw(new Uint8Array(await res.arrayBuffer()));
 				}
 			},
-			pool ? 'wasm' : 'webgpu'
+			pool ? 'wasm' : 'webgpu',
+			tellLoading
 		));
 	const runAi: Run = async (params, signal) => ({
 		...(await models().run(params as AiUnitParams, signal))

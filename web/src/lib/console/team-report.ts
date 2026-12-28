@@ -1,4 +1,5 @@
 // A finished team run as a Word document (spec 0066), for whoever was not there.
+import { modelName } from '#lib/model-name.ts';
 import { OUTCOME_TEXT } from '#lib/console/pytest.ts';
 import { elapsedMs, spanText } from '#lib/console/took.ts';
 import type { Paragraph } from '#lib/files/docx.ts';
@@ -11,7 +12,7 @@ export function teamReport(run: TeamRun, effort: Effort | null, network: string)
 	const out: Paragraph[] = [
 		{ text: 'Модул, написан от екип компютри', style: 'Title' },
 		{
-			text: `Мрежа „${network}“ · ${new Date(run.created_at).toLocaleString('bg-BG')} · модел ${run.model}`,
+			text: `Мрежа „${network}“ · ${new Date(run.created_at).toLocaleString('bg-BG')} · модел ${modelName(run.model)}`,
 			style: 'Note'
 		},
 		{ text: 'Цел', style: 'Heading' },

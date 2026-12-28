@@ -569,6 +569,8 @@ pub struct DeviceView {
     /// Not connected because somebody uses the computer; it said so within the last
     /// minutes (spec 0051).
     pub resting: bool,
+    /// Turned away for wrong results (spec 0004); what it computed is computed again.
+    pub blocked: bool,
 }
 
 /// `GET /api/lab-installer` (spec 0051).

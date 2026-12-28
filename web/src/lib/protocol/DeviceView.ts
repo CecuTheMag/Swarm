@@ -16,4 +16,8 @@ client_version: string | null,
  * Not connected because somebody uses the computer; it said so within the last
  * minutes (spec 0051).
  */
-resting: boolean, };
+resting: boolean, 
+/**
+ * Turned away for wrong results (spec 0004); what it computed is computed again.
+ */
+blocked: boolean, };

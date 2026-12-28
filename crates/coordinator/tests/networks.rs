@@ -559,6 +559,16 @@ async fn a_rooms_computers_are_listed_by_their_names(db: PgPool) {
     let seen: Vec<DeviceView> = owner.get(&path).await.json().await.unwrap();
     assert_eq!(seen[0].name.as_deref(), Some("До вратата"));
     assert_eq!(seen[0].client_version.as_deref(), Some("swarm-agent-0.1.2"));
+    assert!(!seen[0].blocked);
+
+    // Blocked for wrong results: the list says so.
+    sqlx::query("UPDATE clients SET banned_at = now() WHERE id = $1")
+        .bind(client)
+        .execute(&db)
+        .await
+        .unwrap();
+    let seen: Vec<DeviceView> = owner.get(&path).await.json().await.unwrap();
+    assert!(seen[0].blocked);
 
     let _ws = connect(Uuid::new_v4(), None, "swarm-agent-0.1.2").await;
     let named: i64 =

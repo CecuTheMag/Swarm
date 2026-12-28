@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modelName } from '#lib/model-name.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, failureText, isMissing } from '#lib/api.ts';
@@ -97,7 +98,7 @@
 		<div class="title">
 			<span class="icon"><Icon name="image" size={22} /></span>
 			<div>
-				<h2>Картини с ИИ · {params.model}</h2>
+				<h2>Картини с ИИ · {modelName(params.model)}</h2>
 				<p class="muted">
 					{job.units_done} от {job.units_total} готови · всяка проверена от {job.quorum}
 					{job.quorum === 1 ? 'компютър' : 'компютъра'}

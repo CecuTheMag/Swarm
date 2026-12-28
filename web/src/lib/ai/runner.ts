@@ -40,10 +40,14 @@ export interface AiRunner {
 /** What `onFile` reports: where each model file came from, for the measurements. */
 export type FileSource = (path: string, from: 'cache' | 'network', bytes: number) => void;
 
+/** What a device does before its first answer: downloads the model, then prepares it. */
+export type ModelLoading = { loaded: number; total: number } | 'preparing';
+
 export function createAiRunner(
 	catalog: AiCatalog,
 	speech: { catalog: AsrCatalog; check: () => Promise<Float32Array> },
 	device: 'webgpu' | 'wasm',
+	onLoading?: (state: ModelLoading | null) => void,
 	onFile?: FileSource
 ): AiRunner {
 	let transformers: Promise<Transformers> | undefined;
@@ -108,7 +112,8 @@ export function createAiRunner(
 				fetch: (...args) => fetch(...args),
 				caches: 'caches' in self ? self.caches : undefined,
 				origin: self.location.origin,
-				onFile
+				onFile,
+				onDownload: (loaded, total) => onLoading?.(loaded < total ? { loaded, total } : 'preparing')
 			});
 			return t;
 		}));
@@ -117,7 +122,8 @@ export function createAiRunner(
 	function once<T>(kept: Map<string, Promise<T>>, id: string, load: () => Promise<T>) {
 		let loaded = kept.get(id);
 		if (!loaded) {
-			loaded = load();
+			onLoading?.('preparing');
+			loaded = load().finally(() => onLoading?.(null));
 			// A failed load (a refused file, a lost GPU) is tried again with the next unit; a
 			// device that computes the model wrongly keeps refusing it.
 			loaded.catch((e) => {

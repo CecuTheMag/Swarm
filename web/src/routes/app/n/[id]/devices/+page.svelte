@@ -203,7 +203,12 @@
 								{/if}
 							</td>
 							<td>
-								{#if d.paused}
+								{#if d.blocked}
+									<span class="badge bad" data-testid="blocked">блокирано</span>
+									<small class="muted why">
+										Давало е грешни отговори. Частите му се смятат наново от други.
+									</small>
+								{:else if d.paused}
 									<span class="badge">на пауза</span>
 								{:else if d.online}
 									<span class="badge ok"><span class="dot"></span> на линия</span>
@@ -218,13 +223,15 @@
 									<button class="ghost sm" onclick={() => rename(d)} aria-label="Преименувай">
 										Име
 									</button>
-									<button
-										class="secondary sm"
-										onclick={() => update(d.id, { paused: !d.paused })}
-										data-testid="toggle-device"
-									>
-										{d.paused ? 'Пусни' : 'Пауза'}
-									</button>
+									{#if !d.blocked}
+										<button
+											class="secondary sm"
+											onclick={() => update(d.id, { paused: !d.paused })}
+											data-testid="toggle-device"
+										>
+											{d.paused ? 'Пусни' : 'Пауза'}
+										</button>
+									{/if}
 									<ConfirmButton
 										label="Премахни"
 										confirm="Да се премахне ли?"
@@ -242,6 +249,11 @@
 </section>
 
 <style>
+	.why {
+		display: block;
+		max-width: 22rem;
+		margin-top: 4px;
+	}
 	section + section {
 		margin-top: var(--s-4);
 	}

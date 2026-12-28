@@ -1,5 +1,6 @@
 <script lang="ts">
 	import FilePick from '#lib/ui/FilePick.svelte';
+	import { modelName } from '#lib/model-name.ts';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
 	import { EXAMPLE_TEXT as codeExample, parseCodeTasks } from '#lib/console/code.ts';
 	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
@@ -43,7 +44,7 @@
 		Модел
 		<select bind:value={codeModel} data-testid="code-model">
 			{#each codeModels as m (m.id)}
-				<option value={m.id}>{m.name} · {gb(m)} GB · {m.license}</option>
+				<option value={m.id}>{modelName(m.name)} · {gb(m)} GB · {m.license}</option>
 			{/each}
 		</select>
 	</label>

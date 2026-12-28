@@ -7,4 +7,4 @@
 	onMount(() => goto(resolve('/app'), { replaceState: true }));
 </script>
 
-<main><p class="muted">Към конзолата…</p></main>
+<main><p class="muted">Към мрежите…</p></main>

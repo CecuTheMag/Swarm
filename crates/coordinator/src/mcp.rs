@@ -82,7 +82,7 @@ fn tools() -> Value {
     }, {
         "name": "build_module",
         "title": "Build a module with the swarm",
-        "description": "Has the network's computers build a Python module together: a model plans it in parts, the parts are written at the same time on different computers, each checked by two others, then merged and tested as a whole (one repair if the whole fails). Give the goal in words and, if you have them, the tests the module must pass. Takes minutes. Returns the module, whether it passes, and which computer wrote and checked each part.",
+        "description": "Has the network's computers build a Python module together: a model plans it in parts, the parts are written at the same time on different computers, each checked with tests, then merged and tested as a whole (one repair if the whole fails). Give the goal in words and, if you have them, the tests the module must pass. Takes minutes. Returns the module, whether it passes, and which computer wrote and checked each part.",
         "inputSchema": {
             "type": "object",
             "properties": {

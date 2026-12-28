@@ -187,7 +187,20 @@
 		shown = now;
 	});
 	const busy = $derived(shown === 'computing');
-	const status = $derived(statusText[shown]);
+	const mb = (bytes: number) => Math.round(bytes / 1e6);
+	const status = $derived.by(() => {
+		const loading = session.loading;
+		if (!busy || !loading) return statusText[shown];
+		if (loading === 'preparing')
+			return {
+				title: 'Подготвя модела…',
+				detail: 'Първата част от такава задача отнема повече време. Следващите са бързи.'
+			};
+		return {
+			title: 'Изтегля модела…',
+			detail: `${mb(loading.loaded)} от ${mb(loading.total)} MB. Прави се веднъж, после моделът остава на устройството.`
+		};
+	});
 	// A phone's screen stays on while it computes; a paused one may sleep.
 	$effect(() => {
 		void awake.set(active && session.status !== 'paused');

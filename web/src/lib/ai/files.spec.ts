@@ -76,6 +76,32 @@ describe('model files', () => {
 		expect(seen).toEqual(['network', 'cache']);
 	});
 
+	it('says how much of the model has come, and nothing from the cache', async () => {
+		const catalog = await catalogWith('weights');
+		const { caches } = memoryCaches();
+		const parts = () =>
+			new ReadableStream({
+				start(c) {
+					c.enqueue(new TextEncoder().encode('wei'));
+					c.enqueue(new TextEncoder().encode('ghts'));
+					c.close();
+				}
+			});
+		const seen: [number, number][] = [];
+		const f = verifiedFetch(catalog, {
+			fetch: (async () => new Response(parts())) as unknown as typeof fetch,
+			caches,
+			origin: ORIGIN,
+			onDownload: (...now) => seen.push(now)
+		});
+		expect(await (await f(URL_OK)).text()).toBe('weights');
+		await f(URL_OK);
+		expect(seen).toEqual([
+			[3, 7],
+			[7, 7]
+		]);
+	});
+
 	it('refuses a file whose hash differs and keeps no copy of it', async () => {
 		const catalog = await catalogWith('weights');
 		const { caches, entries } = memoryCaches();

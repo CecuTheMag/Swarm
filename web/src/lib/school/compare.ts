@@ -220,4 +220,4 @@ export const comparisonXlsx = (school: string, date: string, theirs: TtCost, our
 	]);
 
 /** What the weights of the rules that may be broken add up to. */
-export const SCORE = 'обща оценка (по-малко е по-добре)';
+export const SCORE = 'точки за неудобства (най-доброто е 0)';

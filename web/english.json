@@ -246,7 +246,7 @@
 		"скорост на учене →": "learning rate →"
 	},
 	"lib/console/TellMe.svelte": {
-		"{0} Оставете страница на конзолата отворена, може и на заден план.": "{0} Keep a page of the console open; it can be in the background.",
+		"{0} Оставете страница на Рояк отворена, може и на заден план.": "{0} Keep a page of Royak open; it can be in the background.",
 		"Ще ви известим.": "We will notify you.",
 		"Браузърът не пуска известия, затова ще го пише тук и в заглавието на раздела.": "The browser blocks notifications, so it will be shown here and in the tab's title.",
 		"Откажи": "Cancel",
@@ -445,7 +445,7 @@
 		"Въведете поне една последователност за търсене.": "Enter at least one sequence to search for.",
 		"Изберете файл с базата (FASTA).": "Choose the file with the database (FASTA).",
 		"Базата е по-голяма от 16 MB.": "The database is larger than 16 MB.",
-		"Търси в база от известни гени или белтъци тези, които най-много приличат на вашите, и показва как се подреждат една спрямо друга (точният алгоритъм на Смит и Уотърман). Всяко устройство сравнява част от базата; две устройства проверяват всяка част, а сървърът пресмята наново най-доброто съвпадение.": "Searches a database of known genes or proteins for those most like yours, and shows how they line up (the exact Smith–Waterman algorithm). Each device compares part of the database; two devices check every part, and the server recomputes the best match.",
+		"Търси в база от известни гени или белтъци тези, които най-много приличат на вашите, и показва как се подреждат една спрямо друга (точният алгоритъм на Смит и Уотърман). Всяко устройство сравнява част от базата; отговорите се проверяват, а сървърът пресмята наново най-доброто съвпадение.": "Searches a database of known genes or proteins for those most like yours, and shows how they line up (the exact Smith–Waterman algorithm). Each device compares part of the database; the answers are checked, and the server recomputes the best match.",
 		"Вид последователности": "Kind of sequences",
 		"Белтъци": "Proteins",
 		"ДНК": "DNA",
@@ -1089,7 +1089,7 @@
 		"Основни раздели": "Main sections",
 		"Начало": "Home",
 		"Включи се": "Join",
-		"Конзола": "Console",
+		"Моите мрежи": "My networks",
 		"Вход": "Sign in"
 	},
 	"lib/ui/ThemeSwitch.svelte": {
@@ -1198,7 +1198,11 @@
 		"Спира, когато превключите на друго": "Stops when you switch to something else",
 		"Само проверени изчисления": "Only verified computations",
 		"Как пазим устройството ви": "How we protect your device",
-		"Какво пазим за вас": "What we keep about you"
+		"Какво пазим за вас": "What we keep about you",
+		"Подготвя модела…": "Preparing the model…",
+		"Първата част от такава задача отнема повече време. Следващите са бързи.": "The first part of such a job takes longer. The next ones are fast.",
+		"Изтегля модела…": "Downloading the model…",
+		"{0} от {1} MB. Прави се веднъж, после моделът остава на устройството.": "{0} of {1} MB. This is done once; then the model stays on the device."
 	},
 	"routes/+error.svelte": {
 		"{0} · Рояк": "{0} · Royak",
@@ -1217,7 +1221,7 @@
 		"Как работи": "How it works",
 		"За организации": "For organisations",
 		"Провери сам": "Check it yourself",
-		"Конзола": "Console",
+		"Моите мрежи": "My networks",
 		"Вход": "Sign in",
 		"Рояк · суперкомпютър от устройствата около нас": "Royak · a supercomputer made of the devices around us",
 		"Към съдържанието": "Skip to content",
@@ -1260,7 +1264,7 @@
 		"Устройството помага": "The device helps",
 		"Получава малки части от голяма задача и ги изчислява с видеокартата, а ако няма такава, с процесора.": "It receives small parts of a large job and computes them with the graphics card or, if there is none, with the processor.",
 		"Резултатът се проверява": "The result is checked",
-		"Всяка част се смята поне два пъти от различни устройства. Сглобява се само проверено.": "Every part is computed at least twice, by different devices. Only what is verified is put together.",
+		"Отговорите на ново устройство се сверяват с тези на друго. Доказалите се устройства се проверяват от време на време, без да знаят кога.": "A new device's answers are compared with another's. Devices that have proven themselves are checked now and then, without knowing when.",
 		"Седмично разписание на училището": "A school's weekly timetable",
 		"Въвеждате учители, паралелки, стаи и отсъствия. Устройствата търсят заедно вариант без застъпвания и с малко дупки, а вие местите часове на ръка и печатате готовото.": "You enter teachers, classes, rooms and absences. The devices search together for a version without clashes and with few gaps, and you move lessons by hand and print the result.",
 		"Запис в текст": "Recording to text",
@@ -1332,7 +1336,7 @@
 		"демонстрация": "demonstration",
 		"Днес ще говорим за": "Today we will talk about",
 		"светлината и цветовете.": "light and colours.",
-		"И още: код, проверен с тестове, ваши собствени програми, реалистични изображения и числото π.": "And more: code checked with tests, your own programs, realistic images and the number π.",
+		"И още: опити за час като епидемия и махало, играта „Познай белтъка“ по биология, код, проверен с тестове, ваши собствени програми, реалистични изображения и числото π.": "And also: experiments for class such as an epidemic and a pendulum, the biology game “Guess the protein”, code checked with tests, your own programs, realistic images and the number π.",
 		"Всички задачи": "All jobs",
 		"03 · Безопасност": "03 · Security",
 		"Вашето устройство остава": "Your device stays",
@@ -1342,7 +1346,7 @@
 		"Никой не може да": "Nobody can",
 		"подправи": "forge",
 		"резултата.": "the result.",
-		"Всеки може да се включи, значи всеки може и да опита да мами. Затова всяка част се изчислява от поне две независими устройства, устройствата понякога получават задачи с вече известен отговор, а онези, които грешат, губят доверие и биват блокирани. Работата им се изчислява наново.": "Anyone can join, so anyone can try to cheat. That is why every part is computed by at least two independent devices, devices sometimes get jobs whose answer is already known, and those that are wrong lose trust and are blocked. Their work is computed again.",
+		"Всеки може да се включи, значи всеки може и да опита да мами. Затова отговорите на новите устройства се сверяват с тези на други. С много верни отговори устройството печели доверие и се проверява по-рядко, без да знае кога. Всички получават и задачи с вече известен отговор. Онези, които грешат, биват блокирани, а работата им се изчислява наново.": "Anyone can join, so anyone can try to cheat. That is why the answers of new devices are compared with those of others. With many right answers a device earns trust and is checked less often, without knowing when. All of them also get jobs whose answer is already known. Those that are wrong are blocked, and their work is computed again.",
 		"Проверете сами, на своето устройство": "Check it yourself, on your own device",
 		"кворум · част №4182": "quorum · part no. 4182",
 		"съвпада": "match",
@@ -1355,9 +1359,9 @@
 		"Вашата собствена": "Your own",
 		"мрежа": "network",
 		"от устройства.": "of devices.",
-		"Училища, лаборатории и изследователски екипи създават своя мрежа, добавят устройства и ги управляват от една конзола.": "Schools, laboratories and research teams create their own network, add devices and manage them from one console.",
-		"Вход в конзолата": "Sign in to the console",
-		"Достъпът е с покана от администратора на платформата.": "Access is by invitation from the platform administrator.",
+		"Училища, лаборатории и изследователски екипи създават своя мрежа, добавят устройства и ги управляват от едно място.": "Schools, laboratories and research teams create their own network, add devices and manage them from one place.",
+		"Вход": "Sign in",
+		"Нямате профил?": "No account?",
 		"06 · Училища": "06 · Schools",
 		"Компютърният кабинет работи и след последния час.": "The computer lab keeps working after the last lesson.",
 		"Училищните компютри стоят без работа по-голямата част от денонощието. С приложението Рояк те смятат, докато никой не ги ползва, и спират, щом някой седне пред тях. На Windows се инсталира без администраторски права, а където и това не може, стига отворена страница.": "School computers stand idle for most of the day. With the Royak app they compute while nobody uses them, and stop as soon as someone sits down. On Windows it installs without administrator rights, and where even that is not possible, an open page is enough.",
@@ -1371,8 +1375,10 @@
 		"Включи се с код": "Join with a code",
 		"Самопроверка": "Self-test",
 		"Провери сам": "Check it yourself",
-		"Конзола": "Console",
-		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни. © {0} Рояк · GPL-3.0": "A volunteer supercomputer in the browser. Open source, nothing to install, no personal data. © {0} Royak · GPL-3.0"
+		"Моите мрежи": "My networks",
+		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни. © {0} Рояк · GPL-3.0": "A volunteer supercomputer in the browser. Open source, nothing to install, no personal data. © {0} Royak · GPL-3.0",
+		"Поискайте достъп": "Ask for access",
+		"и ще получите връзка, с която го създавате сами.": "and you will get a link to create one yourself."
 	},
 	"routes/access/+page.svelte": {
 		"Молбата е изпратена": "Your request has been sent",
@@ -1406,7 +1412,7 @@
 		"администратор": "administrator",
 		"наблюдател": "viewer",
 		"Моите мрежи · Рояк": "My networks · Royak",
-		"Конзола": "Console",
+		"Моите мрежи": "My networks",
 		"Здравейте, {0}": "Hello, {0}",
 		"Всяка мрежа е ваша група от устройства: кабинет, лаборатория, екип. Устройствата в нея изчисляват само вашите задачи.": "Each network is your own group of devices: a classroom, a laboratory, a team. The devices in it compute only your jobs.",
 		"{0} на линия · {1} общо": "{0} online · {1} in total",
@@ -1438,7 +1444,7 @@
 		"Одобри": "Approve",
 		"Откажи": "Reject",
 		"Функции": "Features",
-		"Изключената функция изчезва от конзолата, а сървърът отказва заявките за нея. Промяната важи веднага, без ново внедряване.": "A feature that is switched off disappears from the console, and the server refuses requests for it. The change applies at once, without a new deployment.",
+		"Изключената функция изчезва от страниците, а сървърът отказва заявките за нея. Промяната важи веднага, без ново внедряване.": "A feature that is switched off disappears from the pages, and the server refuses requests for it. The change applies at once, without a new deployment.",
 		"включена": "on",
 		"изключена": "off",
 		"Всички профили ({0})": "All accounts ({0})",
@@ -1616,7 +1622,9 @@
 		"Преименувай": "Rename",
 		"Име": "Name",
 		"Премахни": "Remove",
-		"Да се премахне ли?": "Remove it?"
+		"Да се премахне ли?": "Remove it?",
+		"блокирано": "blocked",
+		"Давало е грешни отговори. Частите му се смятат наново от други.": "It gave wrong answers. Its parts are computed again by others."
 	},
 	"routes/app/n/[id]/health/+page.svelte": {
 		"{0} с": "{0} s",
@@ -1750,9 +1758,6 @@
 		"Задачи": "Jobs",
 		"Задачата не е намерена": "The job was not found",
 		"Може да е изтрита или да е от друга мрежа.": "It may have been deleted, or it belongs to another network.",
-		"Текст с ИИ · {0}": "Text with AI · {0}",
-		"{0} от {1} отговора{2}": "{0} of {1} answers{2}",
-		" · указания: „{0}“": " · instructions: “{0}”",
 		"спряна": "stopped",
 		"Изтегли за Excel": "Download for Excel",
 		"Изтегли като таблица": "Download as a table",
@@ -1764,7 +1769,12 @@
 		"Устройствата зареждат модела. Първото зареждане изтегля {0} MB; следващите четат копието на устройството.": "The devices are loading the model. The first load downloads {0} MB; later ones read the copy on the device.",
 		"чака отговор…": "waiting for an answer…",
 		"Трябва компютър с приложението на Рояк и големия модел. Браузър и телефон не могат.": "It needs a computer with the Royak app and the larger model. A browser or a phone cannot do it.",
-		"Компютърът чете първия текст. Моделът вече е на него и нищо не се изтегля.": "The computer is reading the first text. The model is already on it and nothing is downloaded."
+		"Компютърът чете първия текст. Моделът вече е на него и нищо не се изтегля.": "The computer is reading the first text. The model is already on it and nothing is downloaded.",
+		"Текст с ИИ": "Text with AI",
+		"{0} от {1} отговора": "{0} of {1} answers",
+		"За напреднали": "Advanced",
+		"Модел: {0}": "Model: {0}",
+		"Указания към модела: „{0}“": "Instructions to the model: “{0}”"
 	},
 	"routes/app/n/[id]/jobs/[job]/code/+page.svelte": {
 		"спряна": "stopped",
@@ -1899,8 +1909,8 @@
 		"Търсене {0} от {1}: устройствата на мрежата търсят разписания едновременно; най-доброто се показва, щом всички свършат.": "Search {0} of {1}: the network's devices search for timetables at the same time; the best one is shown once all have finished.",
 		"валидно разписание": "valid timetable",
 		"има нарушени задължителни правила": "mandatory rules are broken",
-		"Оценка": "Score",
-		"(по-малко е по-добре)": "(lower is better)",
+		"Точки за неудобства:": "Points for inconveniences:",
+		"(най-доброто е 0)": "(0 is the best)",
 		", след ръчни промени; намереното има {0}": ", after changes by hand; the one found has {0}",
 		", най-доброто от {0} търсения": ", the best of {0} searches",
 		"незапазени промени": "unsaved changes",
@@ -1917,7 +1927,7 @@
 		"Търси отново около закрепените": "Search again around the pinned ones",
 		"Готово": "Done",
 		"Изберете къде да отиде": "Choose where it should go",
-		"({0}): всяка клетка показва промяната в оценката, а „конфл.“ означава нарушени задължителни правила. Ако клетката е заета, двата часа си разменят местата.": "({0}): each cell shows how the score changes, and “confl.” means broken mandatory rules. If the cell is taken, the two lessons swap places.",
+		"({0}): всяка клетка показва промяната в точките, а „конфл.“ означава нарушени задължителни правила. Ако клетката е заета, двата часа си разменят местата.": "({0}): each cell shows how the points change, and “confl.” means broken mandatory rules. If the cell is taken, the two lessons swap places.",
 		"Откачи (търсенето може да го мести)": "Unpin (the search may move it)",
 		"📌 Закрепи": "📌 Pin",
 		"Изберете час, за да го преместите. 📌 означава закрепен на ръка: следващото търсене го оставя там. 🔒 означава закрепен в данните на училището. Променени: {0}.": "Choose a lesson to move it. 📌 means pinned by hand: the next search leaves it there. 🔒 means pinned in the school's data. Changed: {0}.",
@@ -1954,12 +1964,13 @@
 		"Препис · {0}": "Transcript · {0}",
 		"запис": "recording",
 		"Обобщи с ИИ": "Summarize with AI",
-		"Поправени думи: {0} от {1} ({2} %), в {3} от {4} части.": "Words corrected: {0} of {1} ({2}%), in {3} of {4} parts."
+		"Поправени думи: {0} от {1} ({2} %), в {3} от {4} части.": "Words corrected: {0} of {1} ({2}%), in {3} of {4} parts.",
+		"Компютър, който за първи път превръща реч в текст, първо изтегля модела{0}. Това може да отнеме няколко минути и се прави веднъж. Докъде е стигнал, се вижда на неговия екран.": "A computer that turns speech into text for the first time first downloads the model{0}. This can take a few minutes and is done once. How far it has got is shown on its own screen."
 	},
 	"routes/app/n/[id]/live/+page.svelte": {
 		"На живо · {0}": "Live · {0}",
 		"Рояк": "Royak",
-		"Към конзолата": "To the console",
+		"Към мрежата": "To the network",
 		"Още няма изображение": "No image yet",
 		"Пуснете задача „Изображение“ и тя ще се появи тук.": "Start an “Image” job and it will appear here.",
 		"Към задачите": "To the jobs"
@@ -2336,7 +2347,7 @@
 	"routes/app/n/[id]/teams/+page.svelte": {
 		"Екипи · {0} · Рояк": "Teams · {0} · Royak",
 		"Един агент от много компютри": "One agent made of many computers",
-		"Модел разделя целта на части. Компютрите на мрежата пишат частите едновременно, всяка част се проверява от два други, после частите се сглобяват в един модул и той се тества цял.": "A model splits the goal into parts. The network's computers write the parts at the same time, every part is checked by two others, then the parts are put together into one module, which is tested as a whole.",
+		"Модел разделя целта на части. Компютрите на мрежата пишат частите едновременно, всяка се проверява с тестове, после частите се сглобяват в един модул и той се тества цял.": "A model splits the goal into parts. The network's computers write the parts at the same time, every part is checked with tests, then the parts are put together into one module, which is tested as a whole.",
 		"Модел": "Model",
 		"Какво трябва да прави модулът": "What the module should do",
 		"Функция score(s), която събира цифрите в низ; празен низ дава 0.": "A function score(s) that adds up the digits in a string; an empty string gives 0.",
@@ -2390,13 +2401,13 @@
 		"Трябват компютри с приложението на Рояк: един с модел за код и поне два, които пускат тестовете.": "Computers with the Royak app are needed: one with a model for code and at least two that run the tests."
 	},
 	"routes/dashboard/+page.svelte": {
-		"Към конзолата…": "To the console…"
+		"Към мрежите…": "To the networks…"
 	},
 	"routes/docs/api/+page.svelte": {
 		"Програмен интерфейс · Рояк": "Programming interface · Royak",
 		"За разработчици": "For developers",
 		"Програмен интерфейс (REST API)": "Programming interface (REST API)",
-		"Всичко, което прави конзолата, става и през този интерфейс: мрежи, устройства, задачи, програми и училищни разписания. Описанието е по стандарта OpenAPI 3.1 и се генерира от самия код на координатора, затова винаги отговаря на него. Скриптовете влизат с ключ на мрежата (": "Everything the console does can also be done through this interface: networks, devices, jobs, programs and school timetables. The description follows the OpenAPI 3.1 standard and is generated from the coordinator's own code, so it always matches it. Scripts sign in with a network key (",
+		"Всичко, което се прави в сайта, става и през този интерфейс: мрежи, устройства, задачи, програми и училищни разписания. Описанието е по стандарта OpenAPI 3.1 и се генерира от самия код на координатора, затова винаги отговаря на него. Скриптовете влизат с ключ на мрежата (": "Everything is done on the site can also be done through this interface: networks, devices, jobs, programs and school timetables. The description follows the OpenAPI 3.1 standard and is generated from the coordinator's own code, so it always matches it. Scripts sign in with a network key (",
 		"), а „Try it out“ използва вашия вход в сайта.": "), and “Try it out” uses your own sign-in on the site.",
 		"Машинно четимо описание:": "Machine-readable description:",
 		"Описанието не се зареди. Опитайте отново по-късно.": "The description did not load. Try again later.",
@@ -2434,7 +2445,7 @@
 		"Мрежата е група устройства, която работи само по вашите задачи. Нямате профил?": "A network is a group of devices that works only on your jobs. No account?",
 		"Поискайте достъп": "Ask for access",
 		"и ще получите връзка, с която го създавате сами; собственик на мрежа също може да ви покани. След вход отворете": "and you will get a link with which you create one yourself; the owner of a network can also invite you. After signing in, open",
-		"„Конзола“": "“Console”",
+		"„Моите мрежи“": "“My networks”",
 		"и създайте мрежа, например „Кабинет 12“.": "and create a network, for example “Room 12”.",
 		"Раздели на мрежата": "Sections of the network",
 		"Всички устройства с вида им (видеокарта или процесор) и изчислените части. Можете да ги преименувате, да ги поставите на пауза или да ги премахнете. Ако мрежата изисква одобрение, новите устройства чакат в „Чакат одобрение“.": "All devices with their kind (graphics card or processor) and the parts they have computed. You can rename, pause or remove them. If the network requires approval, new devices wait under “Waiting for approval”.",
@@ -2468,7 +2479,7 @@
 		"Печат по паралелки или по учители, или файл за Excel (и CSV и JSON за други програми).": "Print by class or by teacher, or take a file for Excel (and CSV and JSON for other programs).",
 		"Урок, интервю или събрание до 3 часа става текст с отбелязано време. Работи само в мрежа на училище или екип, не в общата мрежа.": "A lesson, interview or meeting of up to 3 hours becomes text with times. It works only in the network of a school or team, not on the public network.",
 		"Включете поне един компютър с видеокарта: отворете на него „Включи се“ в Chrome или Edge с връзката на вашата мрежа. Първия път той изтегля модела (около 620 MB) и после го пази. Телефоните не участват в тази задача.": "Connect at least one computer with a graphics card: on it, open “Join” in Chrome or Edge with your network's link. The first time, it downloads the model (about 620 MB) and then keeps it. Phones do not take part in this job.",
-		"Страницата казва колко ще отнеме и дали има достатъчно компютри. Всяка част се проверява от втори компютър. Ако имате само един, отбележете, че ще работите без втора проверка.": "The page says how long it will take and whether there are enough computers. Every part is checked by a second computer. If you have only one, say that you will work without a second check.",
+		"Страницата казва колко ще отнеме и дали има достатъчно компютри. Частите се проверяват от втори компютър. Ако имате само един, отбележете, че ще работите без втора проверка.": "The page says how long it will take and whether there are enough computers. The parts are checked by a second computer. If you have only one, say that you will work without a second check.",
 		"Записът стига само до компютрите на вашата мрежа и се изтрива от сървъра до минута след края на задачата. Остава само текстът. На български моделът греши около една на девет думи, затова прегледайте текста, преди да го използвате. Преди да запишете ученици, вземете съгласие.": "The recording reaches only your network's computers and is deleted from the server within a minute after the job ends. Only the text remains. In Bulgarian the model gets about one word in nine wrong, so read the text through before you use it. Before you record students, get consent.",
 		"Най-честите са в „Начало“. За останалите отворете „Задачи“ → „Всички видове задачи“ и изберете вид:": "The most common ones are in “Home”. For the rest, open “Jobs” → “All kinds of jobs” and choose a kind:",
 		"Разписание": "Timetable",
@@ -2490,7 +2501,7 @@
 		"Изображение и числото π": "Image and the number π",
 		"За показване пред публика: реалистична картина, която се появява плочка по плочка, и метод Монте Карло с точен, проверим резултат.": "To show to an audience: a realistic picture that appears tile by tile, and the Monte Carlo method with an exact result that can be checked.",
 		"Проверка на резултатите": "Checking the results",
-		"По подразбиране всяка част се изчислява от две устройства и се приема, само ако резултатите съвпадат. Ако на линия има едно устройство, задачата ще каже, че частите чакат второ. Тогава или включете още едно устройство, или изберете проверка с един резултат, или (като администратор на мрежата) натиснете „Приеми без втора проверка“.": "By default every part is computed by two devices and accepted only if the results match. If one device is online, the job will say that the parts are waiting for a second. Then either connect one more device, or choose a check with one result, or (as an administrator of the network) press “Accept without a second check”.",
+		"По подразбиране една част се изчислява от две устройства и се приема, само ако резултатите съвпадат. Устройство, доказало се с поне 20 верни отговора и почти без грешни, смята повечето части само: около една на десет се проверява от второ, без то да знае коя. Ако на линия има едно устройство, задачата ще каже, че частите чакат второ. Тогава или включете още едно устройство, или изберете проверка с един резултат, или (като администратор на мрежата) натиснете „Приеми без втора проверка“.": "By default a part is computed by two devices and accepted only if the results match. A device that has proven itself with at least 20 right answers and almost no wrong ones computes most parts alone: about one in ten is checked by a second device, without it knowing which. If one device is online, the job will say that the parts are waiting for a second. Then either connect one more device, or choose a check with one result, or (as an administrator of the network) press “Accept without a second check”.",
 		"Собственик": "Owner",
 		"Всичко, включително роли на другите и изтриване на мрежата.": "Everything, including other people's roles and deleting the network.",
 		"Администратор": "Administrator",
@@ -2501,8 +2512,8 @@
 		"В": "Under",
 		"„Профили“": "“Accounts”",
 		"администраторът отговаря на молбите за достъп или нова парола с връзка за еднократна употреба, която сам изпраща на човека. Там той и кани хора, вижда всички профили и преглежда програмите, които мрежите искат да пуснат в общата мрежа. Програма се одобрява или отказва с бележка защо.": "the administrator answers requests for access or a new password with a one-time link, which they send to the person themselves. There they also invite people, see all accounts and review the programs that networks want to run on the public network. A program is approved or rejected with a note saying why.",
-		"В „Функции“ той изключва и включва отделни възможности без ново внедряване: задачите с ИИ, теста на устойчивостта и програмите в общата мрежа. Изключената функция изчезва от конзолата, а сървърът отказва заявките за нея.": "Under “Features” they switch individual abilities off and on without a new deployment: the jobs with AI, the resilience test and programs on the public network. A feature that is switched off disappears from the console, and the server refuses requests for it.",
-		"Всичко, което прави конзолата, става и през": "Everything the console does can also be done through",
+		"В „Функции“ той изключва и включва отделни възможности без ново внедряване: задачите с ИИ, теста на устойчивостта и програмите в общата мрежа. Изключената функция изчезва от страниците, а сървърът отказва заявките за нея.": "Under “Features” they switch individual abilities off and on without a new deployment: the jobs with AI, the resilience test and programs on the public network. A feature that is switched off disappears from the pages, and the server refuses requests for it.",
+		"Всичко, което се прави в сайта, става и през": "Everything is done on the site can also be done through",
 		"програмния интерфейс (REST API)": "the programming interface (REST API)",
 		": описание по OpenAPI 3.1 с възможност да изпробвате всяка заявка.": ": an OpenAPI 3.1 description where you can try out every request.",
 		"Безопасно ли е за устройството ми?": "Is it safe for my device?",
@@ -2512,7 +2523,7 @@
 		"Събирате ли лични данни?": "Do you collect personal data?",
 		"Не. Доброволецът няма профил; устройството се разпознава само по случаен номер в браузъра.": "No. A volunteer has no account; the device is recognised only by a random number in the browser.",
 		"Какво ако някой върне грешен резултат нарочно?": "What if someone returns a wrong result on purpose?",
-		"Всяка част се смята от поне две устройства, а между тях има контролни части с известен отговор. Устройство, което лъже, се блокира, а частите, които е решило, се изчисляват отново.": "Every part is computed by at least two devices, and among them there are control parts with a known answer. A device that lies is blocked, and the parts it solved are computed again.",
+		"Отговорите на новите устройства се сверяват с тези на други, доказалите се се проверяват от време на време, а между частите има контролни с известен отговор. Устройство, което лъже, се блокира, а частите, които е решило, се изчисляват отново.": "The answers of new devices are compared with those of others, devices that have proven themselves are checked now and then, and among the parts there are control ones with a known answer. A device that lies is blocked, and the parts it solved are computed again.",
 		"Защо моят компютър смята на процесора?": "Why does my computer compute on the processor?",
 		"Видеокартата му не се поддържа от WebGPU в този браузър. Устройството пак помага, само по-бавно.": "WebGPU in this browser does not support its graphics card. The device still helps, only more slowly.",
 		"Как се добавя компютър или телефон": "How to add a computer or a phone",
@@ -2715,7 +2726,9 @@
 		"Започва, когато има задача и никой не го ползва.": "It starts when there is a job and nobody uses it.",
 		"изчаква": "waiting",
 		"Някой го ползва или го е спрял за малко. Продължава сам.": "Somebody uses it, or has paused it for now. It goes on by itself.",
-		"свързан, изчислява": "connected, computing"
+		"свързан, изчислява": "connected, computing",
+		"блокиран": "blocked",
+		"Давал е грешни отговори и вече не получава части. Работата му се смята наново от други.": "It gave wrong answers and no longer gets parts. Its work is computed again by others."
 	},
 	"routes/app/n/[id]/room/+page.svelte": {
 		"Компютърен кабинет · {0} · Рояк": "Computer room · {0} · Royak",
@@ -3013,7 +3026,7 @@
 		"Сравнение": "Comparison",
 		"Досегашното": "Current",
 		"Новото": "New",
-		"обща оценка (по-малко е по-добре)": "overall score (lower is better)"
+		"точки за неудобства (най-доброто е 0)": "points for inconveniences (0 is the best)"
 	},
 	"lib/console/Took.svelte": {
 		"Какво отне досега": "What it has taken so far",

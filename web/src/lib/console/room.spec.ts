@@ -23,6 +23,7 @@ const computer = (over: Partial<DeviceView> = {}): DeviceView => ({
 	last_seen_at: 0,
 	client_version: 'swarm-agent-0.1.2',
 	resting: false,
+	blocked: false,
 	...over
 });
 
@@ -33,11 +34,12 @@ describe('a computer room', () => {
 		expect(state({ status: 'pending', units_done: 0 })).toBe('waiting');
 		expect(state({ online: false })).toBe('gone');
 		expect(state({ online: false, resting: true })).toBe('resting');
+		expect(state({ online: false, blocked: true })).toBe('blocked');
 		expect(state({ paused: true })).toBe('paused');
 		expect(state({ units_done: 0 })).toBe('fresh');
 		expect(state({ client_version: 'swarm-agent-0.1.1' })).toBe('old');
 		// Everything but a computer that works says what to do.
-		for (const s of ['waiting', 'gone', 'paused', 'old', 'fresh', 'resting'] as const)
+		for (const s of ['waiting', 'blocked', 'gone', 'paused', 'old', 'fresh', 'resting'] as const)
 			expect(roomText(s).help).toBeTruthy();
 		expect(roomText('fine').help).toBeNull();
 	});

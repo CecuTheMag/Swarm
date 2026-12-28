@@ -81,7 +81,7 @@
 			onclick={() => haptic()}
 		>
 			<Icon name="grid" size={24} />
-			<span>Конзола</span>
+			<span>Моите мрежи</span>
 		</a>
 	{:else}
 		<a

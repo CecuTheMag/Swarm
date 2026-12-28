@@ -4,6 +4,7 @@ import { cpuThreads } from '#lib/cpu/pool.ts';
 import { announced } from '#lib/device-name.ts';
 import { DEFAULT_POWER, restMs, type PauseReason } from './pacing.ts';
 import { base64url, deviceKey, proofMessage, type DeviceKey } from './device-key.ts';
+import type { ModelLoading } from '#lib/ai/runner.ts';
 import type { Backend } from '#lib/protocol/Backend.ts';
 import type { CoordinatorMessage } from '#lib/protocol/CoordinatorMessage.ts';
 import type { DeviceControl } from '#lib/protocol/DeviceControl.ts';
@@ -112,6 +113,8 @@ export class WorkerSession {
 	 * so it takes none of that model's units.
 	 */
 	unfitForAi = $state(false);
+	/** What the device waits for before its first unit of a model, or null. */
+	loading = $state<ModelLoading | null>(null);
 	/** Share of the time spent computing, in percent. */
 	power = $state<number>(DEFAULT_POWER);
 	/** Why the device is paused, or null. */
@@ -199,7 +202,10 @@ export class WorkerSession {
 		this.running = true;
 		this.error = null;
 		this.status = 'starting';
-		this.compute ??= new ComputeClient((reason) => this.fail(`GPU device lost: ${reason}`));
+		this.compute ??= new ComputeClient(
+			(reason) => this.fail(`GPU device lost: ${reason}`),
+			(state) => (this.loading = state)
+		);
 		try {
 			this.device ??= announced(await this.compute.init(this.backend), navigator);
 			if (!this.keyLoaded) {

@@ -66,7 +66,8 @@
 						</a>
 					{/each}
 				</nav>
-				<a class="button secondary sm new" href={resolve('/app')}>
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+				<a class="button secondary sm new" href={`${resolve('/app')}?all`}>
 					<Icon name="bolt" size={16} /> Нова мрежа
 				</a>
 				<div class="me">

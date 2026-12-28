@@ -34,7 +34,7 @@
 </svelte:head>
 
 <a class="back" href={resolve('/app/n/[id]', { id })}>
-	<Icon name="arrow" size={14} /> Към конзолата
+	<Icon name="arrow" size={14} /> Към мрежата
 </a>
 
 {#if view && jobId}

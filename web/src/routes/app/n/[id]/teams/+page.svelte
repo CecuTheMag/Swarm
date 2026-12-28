@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modelName } from '#lib/model-name.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -79,8 +80,8 @@
 	<div>
 		<h2>Един агент от много компютри</h2>
 		<p class="muted">
-			Модел разделя целта на части. Компютрите на мрежата пишат частите едновременно, всяка част се
-			проверява от два други, после частите се сглобяват в един модул и той се тества цял.
+			Модел разделя целта на части. Компютрите на мрежата пишат частите едновременно, всяка се
+			проверява с тестове, после частите се сглобяват в един модул и той се тества цял.
 		</p>
 	</div>
 </section>
@@ -141,7 +142,7 @@
 			<label>
 				Модел
 				<select bind:value={model} data-testid="team-model">
-					{#each models as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+					{#each models as m (m.id)}<option value={m.id}>{modelName(m.name)}</option>{/each}
 				</select>
 			</label>
 		{/if}

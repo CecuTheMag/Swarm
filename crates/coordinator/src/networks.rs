@@ -481,6 +481,7 @@ struct DeviceRow {
     last_seen_at: OffsetDateTime,
     client_version: Option<String>,
     resting: bool,
+    blocked: bool,
 }
 
 /// `GET /api/networks/{id}/devices`: waiting ones first, then by last seen.
@@ -503,7 +504,9 @@ pub async fn devices(
     let rows: Vec<DeviceRow> = sqlx::query_as(
         "SELECT id, name, status, paused, backend, vendor, architecture, units_done,
                 first_seen_at, last_seen_at, client_version,
-                COALESCE(resting_at > now() - make_interval(secs => $2), false) AS resting
+                COALESCE(resting_at > now() - make_interval(secs => $2), false) AS resting,
+                EXISTS (SELECT 1 FROM clients c
+                        WHERE c.id = devices.client_id AND c.banned_at IS NOT NULL) AS blocked
          FROM devices WHERE network_id = $1 AND status <> 'removed'
          ORDER BY status = 'pending' DESC, last_seen_at DESC LIMIT 2000",
     )
@@ -534,6 +537,7 @@ pub async fn devices(
                 last_seen_at: db::unix_ms(r.last_seen_at),
                 client_version: r.client_version,
                 resting: r.resting && !online.contains(&r.id),
+                blocked: r.blocked,
             })
             .collect(),
     ))

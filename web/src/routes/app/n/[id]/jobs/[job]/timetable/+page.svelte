@@ -402,9 +402,9 @@
 						{cost.hard === 0 ? 'валидно разписание' : 'има нарушени задължителни правила'}
 					</span>
 					<span class="muted">
-						Оценка <strong data-testid="timetable-cost">{cost.total}</strong> (по-малко е по-добре){#if edit || dirty},
-							след ръчни промени; намереното има {result.cost.total}{:else}, най-доброто от {result
-								.costs.length} търсения{/if}.
+						Точки за неудобства: <strong data-testid="timetable-cost">{cost.total}</strong>
+						(най-доброто е 0){#if edit || dirty}, след ръчни промени; намереното има {result.cost
+								.total}{:else}, най-доброто от {result.costs.length} търсения{/if}.
 					</span>
 				{/if}
 				{#if edit || dirty}
@@ -500,9 +500,9 @@
 				<p class="muted small" data-testid="edit-help">
 					{#if pickedHour}
 						Изберете къде да отиде <strong>{pickedHour.class} {pickedHour.subject}</strong>
-						({atSlot(pickedHour.day, pickedHour.period)}): всяка клетка показва промяната в
-						оценката, а „конфл.“ означава нарушени задължителни правила. Ако клетката е заета, двата
-						часа си разменят местата.
+						({atSlot(pickedHour.day, pickedHour.period)}): всяка клетка показва промяната в точките,
+						а „конфл.“ означава нарушени задължителни правила. Ако клетката е заета, двата часа си
+						разменят местата.
 						<button
 							type="button"
 							class="ghost sm"

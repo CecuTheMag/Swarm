@@ -1,3 +1,4 @@
+import type { ModelLoading } from '#lib/ai/runner.ts';
 import type { Backend } from '#lib/protocol/Backend.ts';
 import type { DeviceInfo } from '#lib/protocol/DeviceInfo.ts';
 import type { TemplateRef } from '#lib/protocol/TemplateRef.ts';
@@ -21,11 +22,18 @@ export class ComputeClient {
 	private nextId = 1;
 	private pending = new Map<number, Pending>();
 
-	constructor(onDeviceLost: (reason: string) => void) {
+	constructor(
+		onDeviceLost: (reason: string) => void,
+		onLoading: (state: ModelLoading | null) => void = () => {}
+	) {
 		this.worker.onmessage = (event: MessageEvent<ComputeResponse>) => {
 			const msg = event.data;
 			if (msg.kind === 'device_lost') {
 				onDeviceLost(msg.reason);
+				return;
+			}
+			if (msg.kind === 'loading') {
+				onLoading(msg.state);
 				return;
 			}
 			const p = this.pending.get(msg.id);

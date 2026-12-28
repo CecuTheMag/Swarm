@@ -1,6 +1,7 @@
 <script lang="ts">
 	// What the network's computers found wrong in themselves in the last day and how they
 	// healed it (spec 0034): fixed rules, their own model, another computer's model.
+	import { modelName } from '#lib/model-name.ts';
 	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
@@ -95,7 +96,9 @@
 	{#if summary}
 		<section class="card summary" data-testid="health-summary">
 			<p>{summary.text}</p>
-			{#if summary.model}<p class="muted small">Написано от {summary.model} в мрежата.</p>{/if}
+			{#if summary.model}<p class="muted small">
+					Написано от {modelName(summary.model)} в мрежата.
+				</p>{/if}
 		</section>
 	{/if}
 

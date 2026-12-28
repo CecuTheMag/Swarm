@@ -152,7 +152,8 @@
 <style>
 	.week {
 		table-layout: fixed;
-		min-width: 820px;
+		/* Fits beside the menu on a 1280 px screen. */
+		min-width: 700px;
 	}
 	/* A fixed table takes its widths from the first row. */
 	.week th:first-child {

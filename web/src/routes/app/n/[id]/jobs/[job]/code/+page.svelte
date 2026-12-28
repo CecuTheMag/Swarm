@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modelName } from '#lib/model-name.ts';
 	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -6,10 +7,8 @@
 	import { jobError } from '#lib/console/job-error.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
 	import { ENDED_TEXT, OUTCOME_TEXT } from '#lib/console/pytest.ts';
-	import { codeCatalogText } from '#lib/templates.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
-	import type { CodeCatalog } from '#lib/protocol/CodeCatalog.ts';
 	import type { CodeJobParams } from '#lib/protocol/CodeJobParams.ts';
 	import type { CodeResult } from '#lib/protocol/CodeResult.ts';
 	import type { JobSummary } from '#lib/protocol/JobSummary.ts';
@@ -21,7 +20,6 @@
 	const id = $derived(page.params.id!);
 	const jobId = $derived(page.params.job!);
 	const admin = $derived(network.view ? can(network.view.role, 'admin') : false);
-	const models = (JSON.parse(codeCatalogText) as CodeCatalog).models;
 
 	let job = $state<JobSummary | null>(null);
 	let check = $state<JobSummary | null>(null);
@@ -68,7 +66,6 @@
 	const checked = $derived(
 		check?.status === 'done' && check.result ? (check.result as unknown as PytestResult) : null
 	);
-	const model = $derived(models.find((m) => m.id === params?.model));
 	const phase = $derived.by(() => {
 		if (!job) return '';
 		if (job.error === 'cancelled' || check?.error === 'cancelled') return 'спряна';
@@ -112,7 +109,7 @@
 		<div class="title">
 			<span class="icon"><Icon name="code" size={22} /></span>
 			<div>
-				<h2>Код с ИИ · {model?.name ?? params.model}</h2>
+				<h2>Код с ИИ · {modelName(params.model)}</h2>
 				<p class="muted">
 					{params.tasks.length}
 					{params.tasks.length === 1 ? 'задача' : 'задачи'} · написани {job.units_done} от {job.units_total}

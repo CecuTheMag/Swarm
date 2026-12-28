@@ -22,6 +22,8 @@
 	import TellMe from '#lib/console/TellMe.svelte';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
+	import { asrCatalogText } from '#lib/templates.ts';
+	import type { AsrCatalog } from '#lib/protocol/AsrCatalog.ts';
 	import type { AsrJobParams } from '#lib/protocol/AsrJobParams.ts';
 	import type { JobOutputs } from '#lib/protocol/JobOutputs.ts';
 	import type { TranscriptEdit } from '#lib/protocol/TranscriptEdit.ts';
@@ -67,6 +69,12 @@
 	});
 
 	const params = $derived(job?.params as AsrJobParams | undefined);
+	const size = $derived.by(() => {
+		const model = (JSON.parse(asrCatalogText) as AsrCatalog).models.find(
+			(m) => m.id === params?.model
+		);
+		return model && Math.round(model.files.reduce((sum, file) => sum + file.size, 0) / 1e6);
+	});
 	const said = $derived(
 		(params?.chunks ?? []).map((chunk, i) => ({
 			chunk,
@@ -164,6 +172,14 @@
 				which="Трябва компютър с видеокарта и отворена страница на Рояк в Chrome или Edge. Телефон не може."
 			/>
 			<TellMe job={job.id} name={`Препис · ${params.name ?? 'запис'}`} />
+		{/if}
+		{#if running && heard === 0}
+			<p class="muted small" data-testid="first-model">
+				Компютър, който за първи път превръща реч в текст, първо изтегля модела{size
+					? ` (${size} MB)`
+					: ''}. Това може да отнеме няколко минути и се прави веднъж. Докъде е стигнал, се вижда на
+				неговия екран.
+			</p>
 		{/if}
 		{#if fixed.changed > 0}
 			<p class="muted small" data-testid="corrected">

@@ -29,7 +29,7 @@
 		{ href: resolve('/') + '#organisations', label: 'За организации', path: null },
 		{ href: resolve('/verify'), label: 'Провери сам', path: '/verify' },
 		account.me
-			? { href: resolve('/app'), label: 'Конзола', path: '/app' }
+			? { href: resolve('/app'), label: 'Моите мрежи', path: '/app' }
 			: { href: resolve('/login'), label: 'Вход', path: '/login' }
 	]);
 	const here = (p: string | null) => (p && path.startsWith(p) ? 'page' : undefined);
@@ -195,7 +195,7 @@
 					<div class="col">
 						<h2 class="col-head">Организации</h2>
 						<ul>
-							<li><a href={resolve('/app')}>Конзола</a></li>
+							<li><a href={resolve('/app')}>Моите мрежи</a></li>
 							<li><a href={resolve('/guide')}>Ръководство</a></li>
 							<li><a href={resolve('/docs/api')}>Програмен интерфейс</a></li>
 							<li><a href={resolve('/privacy')}>Поверителност</a></li>

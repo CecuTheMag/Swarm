@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modelName } from '#lib/model-name.ts';
 	import { rail } from '#lib/ui/rail.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -78,7 +79,7 @@
 	let showModule = $state(true);
 	const summary = $derived.by(() => {
 		if (!run) return '';
-		const bits = [run.model];
+		const bits = [modelName(run.model)];
 		if (result) {
 			bits.push(`${result.parts.length} части`, `${result.computers} компютъра`);
 			bits.push(`${result.passed} от ${result.total} теста`);
