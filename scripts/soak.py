@@ -10,7 +10,8 @@ Runs on the coordinator's machine, next to its PostgreSQL container:
 DIR holds the jobs to cycle through, one JSON file each (`{"template": …, "params": …}`),
 in name order; a file NAME.json may come with NAME.expect.json, the parts of the result
 it must have (a JSON object whose keys must be equal in the job's result). `--devices`
-are SSH hosts whose `swarm-agent` memory and hottest CPU and GPU sensor are sampled. `--cheaters` is how many simulated
+are SSH hosts whose `swarm-agent` memory and hottest CPU and GPU sensor are sampled (`local`:
+this machine). `--cheaters` is how many simulated
 cheaters were started: that many clients must end up banned, and no other.
 
 Writes OUT/metrics.csv (one row a minute), OUT/jobs.csv (one row a job) and
@@ -28,13 +29,15 @@ import time
 import urllib.request
 
 LOCK = threading.Lock()
+# The password for starting jobs, where the coordinator asks for one (SWARM_SUBMIT_TOKEN).
+TOKEN = {"authorization": f"Bearer {os.environ['SOAK_TOKEN']}"} if os.environ.get("SOAK_TOKEN") else {}
 
 
 def api(url, path, body=None, timeout=30):
     req = urllib.request.Request(
         url + path,
         data=None if body is None else json.dumps(body).encode(),
-        headers={"content-type": "application/json"},
+        headers={"content-type": "application/json", **TOKEN},
         method="GET" if body is None else "POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -57,18 +60,25 @@ def rss_kib(pid):
     return (int(parts[0]), float(parts[1])) if len(parts) == 2 else (0, 0.0)
 
 
+def shell(host):
+    """How to run a command on a device: by SSH, or right here for `local`."""
+    if host == "local":
+        return ["sh", "-c"]
+    return ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host]
+
+
 def remote_agent_rss(host):
     out = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
+        [*shell(host),
          "ps -o rss= -C swarm-agent 2>/dev/null || ps -axo rss=,comm= | awk '/swarm-agent$/ {print $1}'"],
         capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
     values = [int(x) for x in out.stdout.split() if x.isdigit()]
-    if values:
-        return sum(values)
+    if values or host == "local":
+        return sum(values) or -1
     # Windows: tasklist's CSV, memory as "45,284 K" (the separator depends on the locale).
     out = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
+        [*shell(host),
          'tasklist /fi "imagename eq swarm-agent.exe" /fo csv /nh'],
         capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
@@ -96,7 +106,7 @@ GPU_SENSORS = {"amdgpu", "radeon", "nouveau", "nvidia-smi"}
 
 def remote_temps(host):
     out = subprocess.run(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host, TEMPS],
+        [*shell(host), TEMPS],
         capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
     cpu, gpu = -1.0, -1.0

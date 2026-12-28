@@ -4,6 +4,7 @@
 //   node scripts/soak-browsers.mjs URL [TABS]     e.g. http://127.0.0.1:7711/worker 2
 //
 // Uses web's Playwright (`pnpm --dir web exec playwright install chromium` once).
+// CHROMIUM names another Chromium to use, such as the system's.
 // Each tab computes on its CPU threads (`?backend=wasm`: headless Chromium has no WebGPU)
 // and keeps computing while hidden (`?background`). The battery reading is stubbed, as
 // in the browser tests, so a laptop on battery does not pause them. A tab that stops
@@ -24,7 +25,7 @@ const target = new URL(url);
 target.searchParams.set('backend', 'wasm');
 target.searchParams.set('background', '');
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const context = await browser.newContext();
 await context.addInitScript(() => {
 	// Plugged in and full: the worker never pauses for the battery.

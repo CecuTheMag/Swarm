@@ -46,6 +46,12 @@ maximum life; units decided; jobs queued, running, done and failed, and each fin
 job's time; clients banned (simulated cheaters against everyone else); each agent's
 memory, over SSH.
 
+**The repetition, with 1,000 devices (December 2026).** `scripts/soak-run.sh` sets up one machine
+by itself: the database, the coordinator, 900 simulated devices that stay and 100 that come and go,
+5 cheaters and 3 colluders, two browser tabs and the machine's own agent writing code with the
+model. A second computer's agent joins over TLS 1.3 (`scripts/soak-front.mjs`). The same work and
+the same criteria.
+
 ## Acceptance criteria
 
 1. Twelve hours without restarting any component.
