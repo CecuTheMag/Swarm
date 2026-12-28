@@ -12,6 +12,9 @@
 use std::io::Cursor;
 use std::path::Path;
 
+/// The one every installed agent can check; the library's own default is newer.
+const ALGORITHM: minisign::KeyAlgorithm = minisign::KeyAlgorithm::Ed25519;
+
 fn password() -> Option<String> {
     std::env::var("SWARM_UPDATE_PASSWORD")
         .ok()
@@ -34,10 +37,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err(format!("{} exists: not overwriting a key", secret.display()).into());
             }
             let pair = match password() {
-                Some(p) => minisign::KeyPair::generate_encrypted_keypair(Some(p))?,
+                Some(p) => minisign::KeyPair::generate_encrypted_keypair(ALGORITHM, Some(p))?,
                 None => {
                     eprintln!("SWARM_UPDATE_PASSWORD is empty: an unencrypted key, for tests only");
-                    minisign::KeyPair::generate_unencrypted_keypair()?
+                    minisign::KeyPair::generate_unencrypted_keypair(ALGORITHM)?
                 }
             };
             std::fs::write(&secret, pair.sk.to_box(None)?.to_string())?;

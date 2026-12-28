@@ -419,7 +419,8 @@ mod tests {
             let status = http.get(url).send().await.unwrap().status();
             assert_eq!(status.as_u16(), 307);
         }
-        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         let updater = crate::update::Updater::new(&ws, None, &key.pk.to_base64()).unwrap();
         assert!(updater.check("0.1.0").await.is_err());
         assert_eq!(visits.load(std::sync::atomic::Ordering::Relaxed), 0);
