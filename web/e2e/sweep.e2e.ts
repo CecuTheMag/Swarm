@@ -13,14 +13,6 @@ test('a neural network sweep trains on a device and is ranked', async ({
 	const networkUrl = page.url();
 	const link = await page.getByTestId('join-link').inputValue();
 
-	const context = await browser.newContext();
-	const device = await context.newPage();
-	await device.goto(link);
-	await device.getByRole('button', { name: 'Включи се' }).click();
-	await expect(device.getByTestId('status')).toHaveAttribute('data-status', /waiting|computing/, {
-		timeout: 30_000
-	});
-
 	// A small sweep: two layer sizes × two learning rates, short training.
 	await page.goto(`${networkUrl}/jobs`);
 	await page.getByTestId('kind-nn').click();
@@ -34,6 +26,21 @@ test('a neural network sweep trains on a device and is ranked', async ({
 	await expect(page.getByTestId('sweep-size')).toContainText('4 настройки');
 	await page.getByTestId('start-job').click();
 
+	// The link stays in its place as the job finishes, or a click then would miss it.
+	const row = page.getByTestId('job').first();
+	const place = (await row.getByTestId('sweep-link').boundingBox())!;
+
+	const context = await browser.newContext();
+	const device = await context.newPage();
+	await device.goto(link);
+	await device.getByRole('button', { name: 'Включи се' }).click();
+	await expect(device.getByTestId('status')).toHaveAttribute('data-status', /waiting|computing/, {
+		timeout: 30_000
+	});
+
+	await expect(row).toHaveAttribute('data-status', 'done', { timeout: 100_000 });
+	await expect(row).toContainText('най-добра');
+	expect((await row.getByTestId('sweep-link').boundingBox())!.y).toBeCloseTo(place.y, 0);
 	await page.getByTestId('sweep-link').first().click();
 	const sweep = page.getByTestId('sweep');
 	await expect(sweep).toHaveAttribute('data-status', 'done', { timeout: 100_000 });

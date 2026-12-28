@@ -283,7 +283,9 @@
 		display: grid;
 		grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(0, 1.2fr) auto;
 		gap: var(--s-4);
-		align-items: center;
+		/* On the first line of text: centred, a link moved as its job finished and a line was added
+		   or a status wrapped, and slipped from under a click. */
+		align-items: baseline;
 		padding: 14px 0;
 		border-bottom: 1px solid var(--border);
 		font-size: var(--text-sm);
