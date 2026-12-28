@@ -63,7 +63,12 @@ export default defineConfig(({ command }) => ({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>
-					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+					filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
+				// Older syntax that Svelte 5 still runs as before; it goes with Svelte 6.
+				warningFilter: ({ code }) =>
+					!['action_deprecated', 'class_directive_deprecated', 'const_tag_deprecated'].includes(
+						code
+					)
 			},
 			adapter: adapter({ out: inEnglish ? 'build-en' : 'build' }),
 			...(inEnglish && { appDir: '_en', outDir: '.svelte-kit/en' }),
