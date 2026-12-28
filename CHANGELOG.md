@@ -7,14 +7,44 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ## [Unreleased]
 
-Stage 2 of the competition, planned in the [roadmap](docs/roadmap.md):
+What the server runs now, after stage 1 of the competition. Specs in brackets.
 
-- A native agent for Windows, macOS and Linux ([spec 0022](docs/specs/0022-native-agent.md)).
-- Encrypted traffic on every hop, device keys and encrypted backups
-  ([spec 0023](docs/specs/0023-encrypted-traffic.md)).
-- One large model split across a lab's PCs, after a measurement
-  ([spec 0017](docs/specs/0017-ai-on-the-swarm.md)).
-- Science and engineering engines: sequence alignment, molecular docking, parameter sweeps.
+### Added
+
+- **For a teacher.** Speech to text, corrected part by part beside its sound ([0036](docs/specs/0036-speech-to-text.md),
+  [0060](docs/specs/0060-a-transcript-finished.md)). Timetables with shifts, shared rooms and double lessons, beside the school's own
+  ([0061](docs/specs/0061-beside-the-schools-own.md), [0062](docs/specs/0062-shifts-and-shared-rooms.md)). Experiments with many settings ([0063](docs/specs/0063-many-settings.md)), „Познай белтъка“ ([0064](docs/specs/0064-protein-search.md))
+  and many texts at once by a larger model ([0067](docs/specs/0067-texts-by-a-larger-model.md)).
+- **A computer room.** An installer that knows its network, a page that shows which computer is
+  missing and why, and a sheet for the administrator ([0051](docs/specs/0051-a-lab-in-one-afternoon.md)).
+- **The Рояк app** for a computer: lending it, signing in, starting jobs and a coding agent whose
+  model runs on the network's computers ([0030](docs/specs/0030-desktop-app.md), [0031](docs/specs/0031-app-accounts-and-jobs.md), [0032](docs/specs/0032-app-coding-agent.md), [0033](docs/specs/0033-streaming-answers.md)).
+- **For developers.** An OpenAI-compatible interface and MCP tools ([0027](docs/specs/0027-agent-runtime.md)), team runs
+  ([0035](docs/specs/0035-team-runs.md)), the `swarm` command with Python and JavaScript clients ([0065](docs/specs/0065-swarm-command-and-clients.md)).
+- **Images by a model**, phase 1 ([0028](docs/specs/0028-ai-images.md)).
+- **Accounts and privacy.** Asking for access and new passwords without a mail service
+  ([0044](docs/specs/0044-own-account.md)), a second step at sign-in ([0052](docs/specs/0052-safer-accounts.md)), who changed what ([0053](docs/specs/0053-who-changed-what.md)), private data
+  sealed in the database ([0054](docs/specs/0054-private-data-sealed.md)), and everything kept about a person in one file ([0055](docs/specs/0055-privacy.md)).
+- **The site in English** ([0049](docs/specs/0049-in-english.md)), checked for accessibility ([0048](docs/specs/0048-for-everyone.md)), with short videos
+  ([0050](docs/specs/0050-short-videos.md)), Excel and Word files ([0045](docs/specs/0045-known-files.md)) and a notice when a job ends ([0046](docs/specs/0046-told-when-ready.md)).
+- **Keeping it running.** Self-healing devices ([0034](docs/specs/0034-self-healing.md)), backup copies of slow units
+  ([0029](docs/specs/0029-stragglers.md)), a proven restore ([0040](docs/specs/0040-restore.md)), daily checks of the live site ([0041](docs/specs/0041-live-check.md)), a failure
+  drill ([0069](docs/specs/0069-failure-drill.md)) and a demo without internet ([0070](docs/specs/0070-demo-without-internet.md)).
+
+### Changed
+
+- The site says exactly how results are checked: a device that has proven itself computes most
+  parts alone, and about one in ten is checked by a second one ([0004](docs/specs/0004-verification.md)).
+- The console is called „Моите мрежи“, and whoever has one network lands in it. Models are named
+  without how their files are packed.
+- A device shows how much of a model it has downloaded before its first part.
+
+### Fixed
+
+- A device blocked for wrong answers was listed as switched off; the list now says it is blocked.
+- The timetable's table was cut on the right on a 1280 px screen.
+- The coordinator takes more than a thousand devices where the system allows it 1,024 open files.
+- Proven idle devices no longer compute known answers over and over.
 
 ## [swarm-agent 0.1.1] - 2026-12-11
 

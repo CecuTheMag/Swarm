@@ -1347,6 +1347,13 @@ model first): cut into 19 pieces, uploaded in 0.5 s, done in 106 s. All 38 answe
 pauses and the 8-bit sound cost nothing measurable. The sound was deleted from the server
 within a minute of the end.
 
+**The first job on a new computer** (28 December 2026, King: RTX 4060, Chromium 159, the example
+recording, the server on the same machine, one run each). From the press of the button to the
+finished text: 8.1 s in a browser that has never had the model, of which the 621 MB take about one
+second and preparing the model about four; 6.1 s when the browser already keeps it. The 133 s seen
+the same day were with the site reached over the home network from another computer: nearly all of
+it was the download. The page now says how much of the model has come.
+
 ## Names and terms (spec 0060)
 
 27 December 2026, MacBook Pro M1 Max, Chrome (WebGPU), the console's own runner. The same 40
