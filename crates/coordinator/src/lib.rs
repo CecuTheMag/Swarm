@@ -14,6 +14,8 @@ pub mod heal;
 pub mod hours;
 pub mod journal;
 pub mod lab;
+#[cfg(unix)]
+pub mod limits;
 pub mod mcp;
 pub mod models;
 pub mod networks;

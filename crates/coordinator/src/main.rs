@@ -16,6 +16,12 @@ async fn main() -> anyhow::Result<()> {
         return tls_init(&args[2..]);
     }
 
+    #[cfg(unix)]
+    match coordinator::limits::raise_open_files() {
+        Ok(limit) => tracing::info!(limit, "open files, connections among them"),
+        Err(e) => tracing::warn!(%e, "the limit on open files stays as it was"),
+    }
+
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
     let addr = std::env::var("COORDINATOR_ADDR").unwrap_or_else(|_| "127.0.0.1:7700".into());
     let socket_addr: std::net::SocketAddr = addr

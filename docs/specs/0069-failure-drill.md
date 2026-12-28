@@ -28,6 +28,12 @@ next restart; a part that only it could compute would have waited for it. Such d
 kept and recorded as soon as the database takes them, and so are the devices' counts of done
 parts, which were lost.
 
+A program is started with 1,024 open files allowed, in Docker's containers too, and every device
+is one: with a thousand the coordinator took no more connections and the site stopped answering
+(found by the soak test's dry run, 28 December 2026; the live server had that limit). The
+coordinator now raises it to what the system allows, and the drill starts it with fewer files than
+devices.
+
 ## Verified by
 
 The drill itself, weekly and on every change to it on GitHub with 200 devices (`Failure drill`),

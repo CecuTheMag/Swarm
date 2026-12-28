@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -131,7 +132,11 @@ class Drill:
             "SWARM_SUBMIT_TOKEN": "drill",
         }
         self.coordinator = subprocess.Popen(
-            [f"{ROOT}/target/release/coordinator"], env=env, stdout=self.log, stderr=self.log, cwd=ROOT
+            [f"{ROOT}/target/release/coordinator"], env=env, stdout=self.log, stderr=self.log, cwd=ROOT,
+            # Started as servers start programs, with fewer files allowed than there are devices:
+            # it has to raise that itself.
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (
+                max(64, self.devices // 2), resource.getrlimit(resource.RLIMIT_NOFILE)[1])),
         )
         until("the coordinator starts", 60, lambda: urllib.request.urlopen(f"http://127.0.0.1:{API}/healthz", timeout=5))
 
