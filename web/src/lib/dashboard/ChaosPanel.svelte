@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { authHeaders, loadPassword } from '#lib/password.ts';
 	import { deviceLabel, type Totals } from '#lib/dashboard/state.ts';
 	import type { AddCheaters } from '#lib/protocol/AddCheaters.ts';
 	import { ApiFailure, failureText } from '#lib/api.ts';
@@ -8,31 +6,23 @@
 	import type { WorkerSummary } from '#lib/protocol/WorkerSummary.ts';
 
 	// The organiser's controls for the live demo (spec 0008): add cheaters, switch a
-	// device off, cut one off. Shown only on a device that knows the submit password.
+	// device off, cut one off. Shown only to the network's admins.
 
 	let {
 		workers,
 		caughtIds,
 		totals,
-		base = '/api/chaos',
-		password: needsPassword = true
+		base
 	}: {
 		workers: WorkerSummary[];
 		caughtIds: Set<string>;
 		totals: Totals;
-		/** `/api/chaos` (public network) or `/api/networks/{id}/chaos`. */
-		base?: string;
-		/** The public network's tools take the stored submit password; a network's take
-		 * the session, and are shown only to its admins. */
-		password?: boolean;
+		/** `/api/networks/{id}/chaos`. */
+		base: string;
 	} = $props();
 
-	let password = $state('');
 	let message = $state<{ text: string; bad: boolean } | null>(null);
 	let busy = $state(false);
-	onMount(() => {
-		password = loadPassword();
-	});
 
 	// Devices the room brought first: switching off the server's own workers proves less.
 	const targets = $derived.by(() => {
@@ -47,7 +37,7 @@
 		try {
 			const res = await fetch(`${base}/${path}`, {
 				method: 'POST',
-				headers: { ...authHeaders(password), ...(body && { 'content-type': 'application/json' }) },
+				headers: body && { 'content-type': 'application/json' },
 				body: body && JSON.stringify(body)
 			});
 			if (res.ok) return true;
@@ -55,9 +45,7 @@
 				bad: true,
 				text:
 					res.status === 401
-						? needsPassword
-							? 'Грешна парола: въведете я отново на таблото.'
-							: 'Сесията изтече. Влезте отново.'
+						? 'Сесията изтече. Влезте отново.'
 						: res.status === 404
 							? 'Устройството вече не е свързано.'
 							: failureText(new ApiFailure(res.status, ((await res.json()) as ApiError).error))
@@ -101,43 +89,41 @@
 	}
 </script>
 
-{#if password || !needsPassword}
-	<section class="chaos" data-testid="chaos-panel" aria-label="Хаос">
-		<h2>Хаос</h2>
-		<div class="actions">
-			<button disabled={busy} onclick={() => addCheaters(false)} data-testid="chaos-cheater">
-				Добави измамник
-			</button>
-			<button disabled={busy} onclick={() => addCheaters(true)} data-testid="chaos-colluders">
-				Двама в сговор
-			</button>
-			<button
-				class="secondary"
-				disabled={busy || targets.length === 0}
-				onclick={() => disrupt('kill')}
-				data-testid="chaos-kill"
-			>
-				Изключи устройство
-			</button>
-			<button
-				class="secondary"
-				disabled={busy || targets.length === 0}
-				onclick={() => disrupt('cut')}
-				data-testid="chaos-cut"
-			>
-				Прекъсни връзката
-			</button>
-		</div>
-		{#if message}
-			<p class:bad={message.bad} class="message" role="status" data-testid="chaos-message">
-				{message.text}
-			</p>
-		{/if}
-		<p class="muted totals" data-testid="chaos-totals">
-			Изключили се: {totals.left} · върнати части: {totals.unitsReturned} · блокирани: {totals.banned}
+<section class="chaos" data-testid="chaos-panel" aria-label="Хаос">
+	<h2>Хаос</h2>
+	<div class="actions">
+		<button disabled={busy} onclick={() => addCheaters(false)} data-testid="chaos-cheater">
+			Добави измамник
+		</button>
+		<button disabled={busy} onclick={() => addCheaters(true)} data-testid="chaos-colluders">
+			Двама в сговор
+		</button>
+		<button
+			class="secondary"
+			disabled={busy || targets.length === 0}
+			onclick={() => disrupt('kill')}
+			data-testid="chaos-kill"
+		>
+			Изключи устройство
+		</button>
+		<button
+			class="secondary"
+			disabled={busy || targets.length === 0}
+			onclick={() => disrupt('cut')}
+			data-testid="chaos-cut"
+		>
+			Прекъсни връзката
+		</button>
+	</div>
+	{#if message}
+		<p class:bad={message.bad} class="message" role="status" data-testid="chaos-message">
+			{message.text}
 		</p>
-	</section>
-{/if}
+	{/if}
+	<p class="muted totals" data-testid="chaos-totals">
+		Изключили се: {totals.left} · върнати части: {totals.unitsReturned} · блокирани: {totals.banned}
+	</p>
+</section>
 
 <style>
 	.chaos {

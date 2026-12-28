@@ -685,7 +685,6 @@
 		"Задачата е изтрита": "The job was deleted"
 	},
 	"lib/dashboard/ChaosPanel.svelte": {
-		"Грешна парола: въведете я отново на таблото.": "Wrong password: enter it again on the dashboard.",
 		"Сесията изтече. Влезте отново.": "Your session has ended. Sign in again.",
 		"Устройството вече не е свързано.": "The device is no longer connected.",
 		"Двама измамници в сговор се включват: връщат един и същ грешен резултат.": "Two cheaters working together are joining: they return the same wrong result.",

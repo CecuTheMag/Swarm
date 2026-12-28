@@ -16,5 +16,5 @@
 	jobPath="/api/jobs/{id}"
 	stream="/ws/dashboard"
 	join={resolve('/worker')}
-	chaos={{ base: '/api/chaos', password: true }}
+	chaos={null}
 />

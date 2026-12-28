@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SUBMIT_HEADERS, SUBMIT_PASSWORD, createNetwork, deleteNetwork } from './submit.ts';
+import { createNetwork, deleteNetwork } from './submit.ts';
 import type { JobSummary } from '../src/lib/protocol/JobSummary.ts';
 
 // The chaos panel (spec 0008) on the projector page, against the real coordinator.
@@ -24,39 +24,6 @@ async function switchOff(page: Page, worker: Page) {
 	});
 	await expect(page.getByTestId('render-devices')).toHaveText('1');
 }
-
-test('the organiser switches a device off, with the password', async ({
-	page,
-	context,
-	request
-}) => {
-	test.setTimeout(120_000);
-	const worker = await context.newPage();
-	await worker.goto('/worker');
-	await worker.getByRole('button', { name: 'Включи се' }).click();
-	const res = await request.post('/api/jobs', { headers: SUBMIT_HEADERS, data: render(64, 99) });
-	expect(res.status()).toBe(201);
-	const { id } = (await res.json()) as JobSummary;
-	try {
-		// Without the password the room's view has no controls.
-		await page.goto(`/render/${id}`);
-		await expect(page.getByTestId('render-devices')).toHaveText('1');
-		await expect(page.getByTestId('chaos-panel')).toHaveCount(0);
-
-		await page.evaluate(
-			(pw) => sessionStorage.setItem('swarm-submit-password', pw),
-			SUBMIT_PASSWORD
-		);
-		await page.reload();
-		await expect(page.getByTestId('chaos-panel')).toBeVisible();
-		await switchOff(page, worker);
-	} finally {
-		await request.post(`/api/jobs/${id}/cancel`, { headers: SUBMIT_HEADERS });
-		await worker.getByRole('button', { name: 'Спри' }).click();
-	}
-	// Nothing is left connected for the next test to count.
-	await expect(page.getByTestId('render-devices')).toHaveText('0', { timeout: 20_000 });
-});
 
 test('a cheater added to a network is caught, and the honest device is not', async ({
 	page,

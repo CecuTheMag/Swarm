@@ -2,6 +2,11 @@
 
 Status: implemented
 
+Since spec 0010 the panel is in a network's live view and its resilience page, for the network's
+admins, by their sign-in. The public render page, whose password field left with the old
+dashboard, no longer has it (December 2026); the public network's endpoints below still take the
+submit password.
+
 ## Goal
 
 The defense claims that the grid survives devices that vanish and devices that lie.

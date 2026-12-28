@@ -38,7 +38,7 @@
 			продължава; добавете измамници и вижте как проверката ги хваща. Най-добре докато върви задача,
 			отворена на <a href={resolve('/app/n/[id]/live', { id })}>цял екран</a>.
 		</p>
-		<ChaosPanel {workers} {caughtIds} {totals} base="/api/networks/{id}/chaos" password={false} />
+		<ChaosPanel {workers} {caughtIds} {totals} base="/api/networks/{id}/chaos" />
 	</section>
 	<section class="card">
 		<h2>Устройствата сега</h2>

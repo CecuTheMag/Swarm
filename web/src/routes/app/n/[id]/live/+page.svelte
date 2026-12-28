@@ -44,9 +44,7 @@
 			jobPath="/api/networks/{id}/jobs/{jobId}"
 			stream="/ws/networks/{id}/live"
 			{join}
-			chaos={can(view.role, 'admin')
-				? { base: `/api/networks/${id}/chaos`, password: false }
-				: null}
+			chaos={can(view.role, 'admin') ? { base: `/api/networks/${id}/chaos` } : null}
 		/>
 	{/key}
 {:else if none}

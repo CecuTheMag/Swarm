@@ -38,7 +38,7 @@
 		/** Where devices join: shown as a QR code. */
 		join: string;
 		/** The resilience tools' API, and whether they need the stored password. */
-		chaos: { base: string; password: boolean } | null;
+		chaos: { base: string } | null;
 	} = $props();
 	// Fixed for the view's life.
 	const id = untrack(() => jobId);
@@ -257,7 +257,7 @@
 				</section>
 
 				{#if chaos && flags.on('chaos_panel')}
-					<ChaosPanel {workers} {caughtIds} {totals} base={chaos.base} password={chaos.password} />
+					<ChaosPanel {workers} {caughtIds} {totals} base={chaos.base} />
 				{/if}
 
 				<ol class="feed" aria-live="polite" data-testid="feed">

@@ -7,36 +7,9 @@ const finePointer = () =>
 	typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /**
- * Sets --px/--py on the element to the pointer's position inside it, so a `.spot` card's
- * border and glow follow the pointer. One rAF per frame at most; nothing on touch screens.
- */
-export const spotlight: Action<HTMLElement> = (node) => {
-	if (!finePointer()) return;
-	let frame = 0;
-	let x = 0;
-	let y = 0;
-	const move = (e: PointerEvent) => {
-		const r = node.getBoundingClientRect();
-		x = e.clientX - r.left;
-		y = e.clientY - r.top;
-		if (frame) return;
-		frame = requestAnimationFrame(() => {
-			frame = 0;
-			node.style.setProperty('--px', `${x}px`);
-			node.style.setProperty('--py', `${y}px`);
-		});
-	};
-	node.addEventListener('pointermove', move);
-	return {
-		destroy() {
-			cancelAnimationFrame(frame);
-			node.removeEventListener('pointermove', move);
-		}
-	};
-};
-
-/**
- * Spotlight for every `.spot` card under the node: one listener for a whole page section.
+ * Sets --px/--py on every `.spot` card under the node to the pointer's position inside it, so
+ * its border and glow follow the pointer: one listener for a whole page section, one frame at
+ * most at a time, nothing on touch screens.
  */
 export const spotlights: Action<HTMLElement> = (node) => {
 	if (!finePointer()) return;
