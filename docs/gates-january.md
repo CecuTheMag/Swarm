@@ -5,7 +5,7 @@ as research, with its numbers. State on 27 December 2026.
 
 | Decision | Rule | Known today | Still to measure | If nothing changes |
 |---|---|---|---|---|
-| AI images (spec 0028) | two different graphics cards agree, and wrong pictures are caught, on **new** prompts | **Measured, does not pass:** the two cards agree on 12 of 12 and another seed is caught 12 of 12 times, but one step fewer only 6 of 12 | nothing for the rule as written; a third card would be good | hidden (it is now: the catalog has no real model) |
+| AI images (spec 0028) | two different graphics cards agree, and wrong pictures are caught, on **new** prompts | **Measured, does not pass:** three cards agree on 36 of 36 pairs and another seed is caught 12 of 12 times, but one step fewer only 6 of 12 | nothing for the rule as written | hidden (it is now: the catalog has no real model) |
 | One model across several PCs (spec 0017, stage 2) | all four: 25 % of each PC's RAM free; 2 tokens a second over 16 streams; 95 % of tokens as on one machine; back in 60 s after losing a PC | Fails the third: 77.5 % on one stream. The owner kept the bar on 10 December | speed and recovery in the school lab, as evidence only | not offered; the result goes in the documentation |
 | Lab node (spec 0009) | only if the lab's internet is the limit | unknown | `docs/tests/lab-session.md`, "School network" | not built |
 
@@ -24,11 +24,12 @@ started at 0.245, so the limit is **0.20**.
    choices fixed and without 16-bit arithmetic.
 2. `compare` says how many pairs are on the right side of the limit. It passes only if all are.
 
-MacBook M1 Max and ThinkPad (Radeon), 12 new prompts:
+MacBook M1 Max, ThinkPad (Radeon) and, on 28 December, King (RTX 4060), 12 new prompts; the wrong
+pictures were drawn on the MacBook:
 
 | Two pictures of | By contrast | On the right side of 0.20 |
 |---|---|---|
-| the same unit on two cards | 0.015 to 0.130 | 12 of 12 |
+| the same unit on two cards, all three pairs of cards | 0.004 to 0.134 | 36 of 36 |
 | the same prompt, another seed | 0.371 to 1.119 | 12 of 12 |
 | the same prompt and seed, one step fewer | 0.085 to 0.364 | **6 of 12** |
 
