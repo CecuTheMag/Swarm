@@ -1545,3 +1545,13 @@ two results a part, its own PostgreSQL. Undisturbed the job took 36 s.
 | Database's disk full for 15 s | the same | 52 s | 1.6 s |
 
 No part was lost, no honest device banned, and all 1,000 devices were back before each job ended.
+
+## The demo without internet (spec 0070, 2026-12-28)
+
+`just offline-demo` against `just stack` on a MacBook M1 Max, two rounds in a row: a presenter's
+browser and three devices (headless Chromium), none able to look up another machine's address; a
+960×540 picture of 8 passes. During it a device was switched off from the panel, then the
+coordinator, the database and the proxy were killed one after the other. **Both rounds passed, in
+57 and 59 s.** The work went on 1.4 to 1.9 s after each of the three was killed, the live view was never
+reloaded, and no page asked another machine for anything. The Wi-Fi itself was not switched off: the
+browsers were denied every other address, and the server parts have no way out by design.

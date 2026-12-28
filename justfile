@@ -202,6 +202,18 @@ stack:
       || echo "SWARM_BACKUP_RECIPIENT=$(sh scripts/backup-key.sh ~/.config/swarm/stack-backup.key)" >> ~/swarm.env
     docker compose -p swarm-stack --env-file ~/swarm.env -f deploy/compose.server.yaml up -d --build --remove-orphans
 
+# Rehearses the demo without internet on the stack of `just stack`, twice, with the server's
+# parts crashing on purpose (spec 0070). It signs in as an account of its own on that stack,
+# whose password is new each time and kept nowhere.
+offline-demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export OFFLINE_EMAIL=offline@swarm.test
+    OFFLINE_PASSWORD=$(docker exec swarm-stack-coordinator-1 coordinator admin-create "$OFFLINE_EMAIL" \
+      | sed -n 's/.*with the password: //p')
+    export OFFLINE_PASSWORD
+    for round in 1 2; do echo "Round $round"; node scripts/offline-demo.mjs; done
+
 # Stop the stack of `just stack` (its data stays).
 stack-down:
     docker compose -p swarm-stack --env-file ~/swarm.env -f deploy/compose.server.yaml down
