@@ -15,6 +15,10 @@ what was wrong:
   new connection from that address timed out, while the server was up and well. Nothing on
   the server does that, so something in front of it (the router or the provider) takes
   repeated connections from one address for an attack. A school is one address.
+  29 December 2026: the counters of the home router (a MikroTik behind the provider's own)
+  narrowed it down. In three failed runs almost no new connection reached it while the
+  check hung, and none of its rules dropped any: they are lost before it, at the provider's
+  router or in its network.
 
 ## What
 
