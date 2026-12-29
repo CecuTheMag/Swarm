@@ -3078,5 +3078,14 @@
 		"{0} мин": "{0} min",
 		"{0} ч {1} мин": "{0} h {1} min",
 		"{0} ч": "{0} h"
+	},
+	"lib/worker/trouble.ts": {
+		"Това устройство е блокирано, защото върна твърде много грешни резултати. Кажете на човека, който управлява мрежата.": "This device is blocked because it returned too many wrong results. Tell the person who runs the network.",
+		"Това устройство беше премахнато от мрежата. Ако е станало по погрешка, кажете на човека, който я управлява.": "This device was removed from the network. If that was a mistake, tell the person who runs it.",
+		"Няма такава мрежа: връзката може да е стара. Поискайте нова от човека, който ви я даде.": "There is no such network: the link may be old. Ask for a new one from the person who gave it to you.",
+		"Графичният процесор спря да отговаря. Презаредете страницата и натиснете „Включи се“.": "The graphics processor stopped responding. Reload the page and press “Join”.",
+		"Браузърът не успя да докаже, че това е същото устройство. Презаредете страницата и натиснете „Включи се“.": "The browser could not prove that this is the same device. Reload the page and press “Join”.",
+		"Страницата е от по-стара версия. Презаредете я и натиснете „Включи се“.": "This page is from an older version. Reload it and press “Join”.",
+		"Нещо се обърка. Ако не се оправи до минута, презаредете страницата.": "Something went wrong. If it does not recover within a minute, reload the page."
 	}
 }

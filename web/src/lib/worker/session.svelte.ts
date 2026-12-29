@@ -4,6 +4,7 @@ import { cpuThreads } from '#lib/cpu/pool.ts';
 import { announced } from '#lib/device-name.ts';
 import { DEFAULT_POWER, restMs, type PauseReason } from './pacing.ts';
 import { base64url, deviceKey, proofMessage, type DeviceKey } from './device-key.ts';
+import { sayTrouble } from './trouble.ts';
 import type { ModelLoading } from '#lib/ai/runner.ts';
 import type { Backend } from '#lib/protocol/Backend.ts';
 import type { CoordinatorMessage } from '#lib/protocol/CoordinatorMessage.ts';
@@ -215,7 +216,7 @@ export class WorkerSession {
 		} catch (e) {
 			this.running = false;
 			this.status = 'unsupported';
-			this.error = e instanceof Error ? e.message : String(e);
+			this.error = sayTrouble(e instanceof Error ? e.message : String(e));
 			return;
 		}
 		if (this.running) this.connect();
@@ -481,7 +482,7 @@ export class WorkerSession {
 			case 'error':
 				// The coordinator closes the connection next; onclose reconnects, except
 				// for a device it has blocked, which would only be turned away again.
-				this.error = msg.message;
+				this.error = sayTrouble(msg.message);
 				if (FINAL_ERRORS.some((e) => msg.message.startsWith(e))) this.stop();
 				break;
 		}
@@ -571,7 +572,7 @@ export class WorkerSession {
 	}
 
 	private fail(message: string) {
-		this.error = message;
+		this.error = sayTrouble(message);
 		this.stop();
 	}
 }
