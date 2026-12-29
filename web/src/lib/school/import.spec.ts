@@ -96,8 +96,10 @@ describe('importing a plan', () => {
 		expect(errorsOf('Клас;Учител\n8А;Петрова\n')).toEqual([
 			'Ред 1: липсват колони „Предмет“, „Часове седмично“. Първият ред са заглавията.'
 		]);
-		expect(errorsOf('')).toEqual(['Файлът е празен.']);
-		expect(errorsOf('Клас;Предмет;Учител;Часове\n\n')).toEqual(['Няма редове след заглавията.']);
+		expect(errorsOf('')).toEqual(['Файлът е празен. Изберете друг.']);
+		expect(errorsOf('Клас;Предмет;Учител;Часове\n\n')).toEqual([
+			'Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.'
+		]);
 		expect(errorsOf('Клас;Предмет;Учител;Часове\n8А;"Математика;Петрова;4\n')[0]).toContain(
 			'Ред 2'
 		);
@@ -169,9 +171,15 @@ describe('importing a file', () => {
 		const text = 'Клас;Предмет;Учител;Часове\n8А;Математика;Петрова;4\n';
 		const plan = await file('ПМГ 2026-27.csv', text);
 		expect('school' in plan && plan.school.name).toBe('ПМГ 2026-27');
-		expect(await file('x.json', '{ nope')).toEqual({ errors: ['Файлът не е валиден JSON.'] });
-		expect(await file('x.json', '[1, 2]')).toEqual({ errors: ['Файлът не описва училище.'] });
-		expect(await file('x.json', 'null')).toEqual({ errors: ['Файлът не описва училище.'] });
+		expect(await file('x.json', '{ nope')).toEqual({
+			errors: ['Файлът е повреден. Изтеглете го отново или попълнете празната таблица.']
+		});
+		expect(await file('x.json', '[1, 2]')).toEqual({
+			errors: ['Във файла няма данни за училище. Изберете друг или попълнете празната таблица.']
+		});
+		expect(await file('x.json', 'null')).toEqual({
+			errors: ['Във файла няма данни за училище. Изберете друг или попълнете празната таблица.']
+		});
 	});
 
 	it('reads the Excel plan it writes as the plan in CSV', async () => {

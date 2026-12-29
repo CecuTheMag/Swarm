@@ -19,12 +19,16 @@ export function parsePrompts(text: string): string[] {
 		try {
 			value = JSON.parse(line);
 		} catch {
-			throw new Error(`Ред ${i + 1} не е валиден JSON.`);
+			throw new Error(
+				`Ред ${i + 1} не се чете: липсва скоба или кавичка. Поправете го или напишете по един въпрос на ред, без скоби.`
+			);
 		}
 		if (typeof value === 'string') return value;
 		const prompt = (value as { prompt?: unknown } | null)?.prompt;
 		if (typeof prompt !== 'string') {
-			throw new Error(`Ред ${i + 1} няма поле "prompt" с текст.`);
+			throw new Error(
+				`Ред ${i + 1} няма поле "prompt" с текст. Добавете го или напишете по един въпрос на ред, без скоби.`
+			);
 		}
 		return prompt;
 	});

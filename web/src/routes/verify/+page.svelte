@@ -21,7 +21,9 @@
 	let checked = $state(0);
 	let matched = $state(0);
 
-	const client = new ComputeClient((reason) => (message = `Видеокартата се изключи: ${reason}`));
+	const client = new ComputeClient(
+		() => (message = 'Видеокартата спря да отговаря. Презаредете страницата и опитайте пак.')
+	);
 	onDestroy(() => client.terminate());
 
 	/** Fetches an accepted unit, recomputes it on this device and compares the two answers. */
@@ -61,7 +63,7 @@
 				return;
 			}
 			phase = 'error';
-			message = failureText(e) || 'Неизвестна грешка.';
+			message = failureText(e) || 'Нещо се обърка. Презаредете страницата и опитайте пак.';
 		}
 	}
 

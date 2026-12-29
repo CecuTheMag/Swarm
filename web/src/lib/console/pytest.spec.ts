@@ -25,7 +25,7 @@ describe('parseTasks', () => {
 	});
 
 	it('refuses what the coordinator would', () => {
-		expect(() => parseTasks('{"id": "a"')).toThrow(/JSON/);
+		expect(() => parseTasks('{"id": "a"')).toThrow(/Ред 1 не се чете/);
 		expect(() => parseTasks(JSON.stringify({ id: 'a', solution: '' }))).toThrow(/tests/);
 		expect(() => parseTasks(JSON.stringify({ ...task('a'), tests: 'assert 1' }))).toThrow(
 			/тестове/

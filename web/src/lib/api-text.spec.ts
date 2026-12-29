@@ -55,7 +55,14 @@ describe('what the server refuses', () => {
 		expect(failureText(new ApiFailure(400, 'something new'))).toBe(
 			'Сървърът не прие това: something new'
 		);
-		expect(failureText(new ApiFailure(403, 'not allowed'))).toBe('Нямате права за това действие.');
+		expect(failureText(new ApiFailure(403, 'not allowed'))).toBe(
+			'Нямате права за това действие. Помолете човека, който управлява мрежата.'
+		);
+		expect(failureText(new Error('Изберете запис.'))).toBe('Изберете запис.');
+		// What the browser says to programmers is not shown.
+		expect(failureText(new TypeError("reading 'x' of undefined"))).toBe(
+			'Нещо се обърка. Презаредете страницата и опитайте пак.'
+		);
 		expect(failureText(new ApiFailure(409, 'the only platform admin'))).toContain('единственият');
 		for (const status of [500, 502, 503]) {
 			expect(failureText(new ApiFailure(status, 'Bad Gateway'))).toContain('Опитайте след малко');

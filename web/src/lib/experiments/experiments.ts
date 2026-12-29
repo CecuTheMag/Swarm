@@ -263,7 +263,7 @@ export async function readRows(
 	);
 	if ('errors' in table) return table;
 	const [head, ...body] = table.rows;
-	if (!head) return { errors: ['Файлът е празен.'] };
+	if (!head) return { errors: ['Файлът е празен. Изберете друг.'] };
 	const at = e.settings.map((s) => place(head.fields, s));
 	const missing = e.settings.filter((_, i) => at[i] < 0).map((s) => `„${heading(s)}“`);
 	if (missing.length > 0) {
@@ -271,7 +271,10 @@ export async function readRows(
 			errors: [`Липсват колони ${missing.join(', ')}. Изтеглете таблицата, за да ги видите.`]
 		};
 	}
-	if (body.length === 0) return { errors: ['Няма редове след заглавията.'] };
+	if (body.length === 0)
+		return {
+			errors: ['Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.']
+		};
 	if (body.length > MAX_ROWS)
 		return { errors: [`Най-много ${MAX_ROWS} реда, а са ${body.length}.`] };
 	const rows = body.map((r) => at.map((i) => (r.fields[i] ?? '').trim()));

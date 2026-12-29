@@ -104,7 +104,7 @@ describe('a school’s own timetable', () => {
 		expect(await errorsOf(sheet(['Нещо', 'друго'], ['1', '2']))).toEqual([
 			'Ред 1: първият ред трябва да има колони „Ден“ и „Час“.'
 		]);
-		expect(await errorsOf(text(''))).toEqual(['Файлът е празен.']);
+		expect(await errorsOf(text(''))).toEqual(['Файлът е празен. Изберете друг.']);
 		expect(
 			(await errorsOf(text('Ден;Час;Паралелка;Предмет;Учител\nПн;1;8А;Математика;Петров, Г.\n')))[0]
 		).toBe('Ред 2: 8А Математика е с Петров, Г., а в учебния план е с Иванов.');

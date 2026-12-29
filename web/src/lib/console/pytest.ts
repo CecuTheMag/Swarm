@@ -46,10 +46,12 @@ export function parseTasks(text: string): PytestTask[] {
 		try {
 			value = JSON.parse(trimmed);
 		} catch {
-			throw new Error('Файлът не е валиден JSON.');
+			throw new Error(
+				'Файлът не се чете: някъде липсва скоба, кавичка или запетая. Поправете го или започнете от примера.'
+			);
 		}
 		const list = Array.isArray(value) ? value : (value as { tasks?: unknown }).tasks;
-		if (!Array.isArray(list)) throw new Error('Липсва списък "tasks".');
+		if (!Array.isArray(list)) throw new Error('Във файла няма списък "tasks". Вижте примера.');
 		items = list;
 	} else {
 		items = trimmed
@@ -60,7 +62,9 @@ export function parseTasks(text: string): PytestTask[] {
 				try {
 					return JSON.parse(line);
 				} catch {
-					throw new Error(`Ред ${i + 1} не е валиден JSON.`);
+					throw new Error(
+						`Ред ${i + 1} не се чете: липсва скоба, кавичка или запетая. Поправете го или вижте примера.`
+					);
 				}
 			});
 	}
@@ -69,9 +73,11 @@ export function parseTasks(text: string): PytestTask[] {
 	return items.map((item, i) => {
 		const t = item as Partial<Record<keyof PytestTask, unknown>> | null;
 		const where = `Задача ${i + 1}`;
-		if (!t || typeof t !== 'object') throw new Error(`${where} не е обект.`);
+		if (!t || typeof t !== 'object')
+			throw new Error(`${where} трябва да е във фигурни скоби, както в примера.`);
 		for (const field of ['id', 'solution', 'tests'] as const) {
-			if (typeof t[field] !== 'string') throw new Error(`${where} няма поле "${field}" с текст.`);
+			if (typeof t[field] !== 'string')
+				throw new Error(`${where} няма поле "${field}" с текст. Вижте примера.`);
 		}
 		const task = { id: t.id as string, solution: t.solution as string, tests: t.tests as string };
 		if (task.id === '' || task.id.length > 200)

@@ -26,7 +26,8 @@
 
 	/** The body of an image job, from the form. */
 	export function job() {
-		if (!imgChosen) throw new Error('Няма модел за картини в каталога.');
+		if (!imgChosen)
+			throw new Error('Сега няма модел за картини. Кажете на администратора на платформата.');
 		const prompts = imgText
 			.split('\n')
 			.map((l) => l.trim())

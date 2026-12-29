@@ -154,7 +154,7 @@ const isPlan = (head: CsvRow | undefined) =>
 	);
 
 function importRows(rows: CsvRow[], name: string, days: number, periods: number): Imported {
-	if (rows.length === 0) return { errors: ['Файлът е празен.'] };
+	if (rows.length === 0) return { errors: ['Файлът е празен. Изберете друг.'] };
 	const [head, ...body] = rows;
 	const at: Partial<Record<Column, number>> = {};
 	head.fields.forEach((h, i) => {
@@ -170,7 +170,10 @@ function importRows(rows: CsvRow[], name: string, days: number, periods: number)
 			errors: [`Ред ${head.line}: липсват колони ${names.join(', ')}. Първият ред са заглавията.`]
 		};
 	}
-	if (body.length === 0) return { errors: ['Няма редове след заглавията.'] };
+	if (body.length === 0)
+		return {
+			errors: ['Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.']
+		};
 
 	const school: TtSchool = {
 		name,
@@ -467,7 +470,9 @@ export async function readTable(
 	fits: (head: CsvRow | undefined) => boolean
 ): Promise<Table | { errors: string[] }> {
 	if (bytes.length > MAX_FILE)
-		return { errors: ['Файлът е над 5 MB. Трябва да е много по-малък.'] };
+		return {
+			errors: ['Файлът е над 5 MB, а трябва да е много по-малък. Проверете дали е правилният.']
+		};
 	// Told by content, not by name: every ZIP begins with PK, the old .xls with D0 CF.
 	if (bytes[0] === 0xd0 && bytes[1] === 0xcf) {
 		return {
@@ -507,11 +512,13 @@ export async function importFile(
 		try {
 			const school = JSON.parse(text) as TtSchool;
 			if (typeof school !== 'object' || school === null || !Array.isArray(school.lessons)) {
-				return { errors: ['Файлът не описва училище.'] };
+				return {
+					errors: ['Във файла няма данни за училище. Изберете друг или попълнете празната таблица.']
+				};
 			}
 			return { school };
 		} catch {
-			return { errors: ['Файлът не е валиден JSON.'] };
+			return { errors: ['Файлът е повреден. Изтеглете го отново или попълнете празната таблица.'] };
 		}
 	}
 	const table = await readTable(bytes, isPlan);

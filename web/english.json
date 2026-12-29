@@ -85,12 +85,13 @@
 	"lib/api.ts": {
 		"Няма връзка със сървъра. Проверете интернета и опитайте пак.": "No connection to the server. Check your internet and try again.",
 		"Сесията изтече. Влезте отново.": "Your session has ended. Sign in again.",
-		"Нямате права за това действие.": "You are not allowed to do this.",
-		"Не е намерено.": "Not found.",
-		"Файлът е твърде голям.": "The file is too large.",
+		"Нямате права за това действие. Помолете човека, който управлява мрежата.": "You are not allowed to do this. Ask the person who runs the network.",
+		"Това вече го няма или нямате достъп до него. Презаредете страницата.": "This is no longer here, or you have no access to it. Reload the page.",
+		"Файлът е твърде голям. Изберете по-малък.": "The file is too large. Choose a smaller one.",
 		"Твърде много опити. Опитайте след малко.": "Too many attempts. Try again in a moment.",
 		"Сървърът не отговаря в момента. Опитайте след малко.": "The server is not answering right now. Try again in a moment.",
-		"Сървърът не прие това: {0}": "The server did not accept this: {0}"
+		"Сървърът не прие това: {0}": "The server did not accept this: {0}",
+		"Нещо се обърка. Презаредете страницата и опитайте пак.": "Something went wrong. Reload the page and try again."
 	},
 	"lib/audit.ts": {
 		"Шаблонът „{0}“ не се проверява побитово.": "The template “{0}” is not checked bit by bit."
@@ -264,19 +265,19 @@
 		"Закрепен в данните на училището: не се мести.": "Pinned in the school's data: it does not move."
 	},
 	"lib/console/ai.ts": {
-		"Ред {0} не е валиден JSON.": "Line {0} is not valid JSON.",
-		"Ред {0} няма поле \"prompt\" с текст.": "Line {0} has no \"prompt\" field with text.",
+		"Ред {0} не се чете: липсва скоба или кавичка. Поправете го или напишете по един въпрос на ред, без скоби.": "Line {0} cannot be read: a bracket or a quotation mark is missing. Fix it, or write one question per line without brackets.",
+		"Ред {0} няма поле \"prompt\" с текст. Добавете го или напишете по един въпрос на ред, без скоби.": "Line {0} has no \"prompt\" field with text. Add it, or write one question per line without brackets.",
 		"Въпрос": "Question",
 		"Отговор": "Answer",
 		"Отговори": "Answers"
 	},
 	"lib/console/code.ts": {
-		"Файлът не е валиден JSON.": "The file is not valid JSON.",
-		"Ред {0} не е валиден JSON.": "Line {0} is not valid JSON.",
+		"Файлът не се чете: някъде липсва скоба, кавичка или запетая. Поправете го или започнете от примера.": "The file cannot be read: a bracket, a quotation mark or a comma is missing somewhere. Fix it or start from the example.",
+		"Ред {0} не се чете: липсва скоба, кавичка или запетая. Поправете го или вижте примера.": "Line {0} cannot be read: a bracket, a quotation mark or a comma is missing. Fix it or see the example.",
 		"Най-много {0} задачи.": "At most {0} tasks.",
 		"Задача {0}": "Task {0}",
-		"{0} не е обект.": "{0} is not an object.",
-		"{0} няма поле \"{1}\" с текст.": "{0} has no \"{1}\" field with text.",
+		"{0} трябва да е във фигурни скоби, както в примера.": "{0} must be in curly brackets, as in the example.",
+		"{0} няма поле \"{1}\" с текст. Вижте примера.": "{0} has no \"{1}\" field with text. See the example.",
 		"{0}: id е от 1 до 200 знака.": "{0}: the id is 1 to 200 characters.",
 		"Името „{0}“ се среща два пъти.": "The name “{0}” appears twice.",
 		"„{0}“ няма условие.": "“{0}” has no statement.",
@@ -368,7 +369,7 @@
 	},
 	"lib/console/job-forms/Pictures.svelte": {
 		"Фар при залез, акварел\nЛисица в зимна гора, детска книжка": "A lighthouse at sunset, watercolour\nA fox in a winter forest, children's book",
-		"Няма модел за картини в каталога.": "There is no picture model in the catalogue.",
+		"Сега няма модел за картини. Кажете на администратора на платформата.": "There is no picture model now. Tell the platform administrator.",
 		"Опишете поне една картина.": "Describe at least one picture.",
 		"Проверка": "Check",
 		"Модел": "Model",
@@ -425,10 +426,10 @@
 		"Езиков модел отговаря на много въпроси наведнъж. Всеки компютър с видеокарта пуска целия модел в браузъра и отговаря на част от тях: нищо не излиза извън устройствата и сървъра. Телефоните и таблетите не участват в тези задачи: моделите са стотици MB, затова те изчисляват другите видове задачи.": "A language model answers many questions at once. Each computer with a graphics card runs the whole model in the browser and answers some of them: nothing leaves the devices and the server. Phones and tablets do not take part in these jobs: the models are hundreds of MB, so they compute the other kinds of jobs.",
 		", само за тестове": ", for tests only",
 		"Дължина на отговора": "Length of the answer",
-		"кратък (до 32 токена)": "short (up to 32 tokens)",
-		"нормален (до 128 токена)": "normal (up to 128 tokens)",
-		"дълъг (до 256 токена)": "long (up to 256 tokens)",
-		"много дълъг (до 512 токена)": "very long (up to 512 tokens)",
+		"кратък": "short",
+		"нормален": "normal",
+		"дълъг": "long",
+		"много дълъг": "very long",
 		"1 отговор (вярвам на устройствата)": "1 answer (I trust the devices)",
 		"2 еднакви отговора": "2 identical answers",
 		"3 еднакви отговора": "3 identical answers",
@@ -536,17 +537,17 @@
 		"Опит с много настройки": "Experiment with many settings"
 	},
 	"lib/console/programs.ts": {
-		"JSON файлът трябва да е масив от низове в base64.": "The JSON file must be an array of base64 strings.",
-		"Аргументите не са валиден шестнадесетичен запис.": "The arguments are not valid hexadecimal."
+		"Файлът започва със скоба, но не е списък от низове в base64. Поправете го или напишете по един вход на ред.": "The file starts with a bracket but is not a list of base64 strings. Fix it, or write one input per line.",
+		"Аргументите трябва да са шестнадесетични: по две цифри от 0 до 9 или букви от a до f за всеки байт.": "The arguments must be hexadecimal: two digits 0 to 9 or letters a to f for every byte."
 	},
 	"lib/console/pytest.ts": {
-		"Файлът не е валиден JSON.": "The file is not valid JSON.",
-		"Липсва списък \"tasks\".": "The \"tasks\" list is missing.",
-		"Ред {0} не е валиден JSON.": "Line {0} is not valid JSON.",
+		"Файлът не се чете: някъде липсва скоба, кавичка или запетая. Поправете го или започнете от примера.": "The file cannot be read: a bracket, a quotation mark or a comma is missing somewhere. Fix it or start from the example.",
+		"Във файла няма списък \"tasks\". Вижте примера.": "The file has no \"tasks\" list. See the example.",
+		"Ред {0} не се чете: липсва скоба, кавичка или запетая. Поправете го или вижте примера.": "Line {0} cannot be read: a bracket, a quotation mark or a comma is missing. Fix it or see the example.",
 		"Най-много {0} задачи.": "At most {0} tasks.",
 		"Задача {0}": "Task {0}",
-		"{0} не е обект.": "{0} is not an object.",
-		"{0} няма поле \"{1}\" с текст.": "{0} has no \"{1}\" field with text.",
+		"{0} трябва да е във фигурни скоби, както в примера.": "{0} must be in curly brackets, as in the example.",
+		"{0} няма поле \"{1}\" с текст. Вижте примера.": "{0} has no \"{1}\" field with text. See the example.",
 		"{0}: id е от 1 до 200 знака.": "{0}: the id is 1 to 200 characters.",
 		"Името „{0}“ се среща два пъти.": "The name “{0}” appears twice.",
 		"„{0}“ няма тестове (функции test_…).": "“{0}” has no tests (test_… functions).",
@@ -850,9 +851,9 @@
 		"„{0}“": "“{0}”",
 		" и ": " and ",
 		"опитът ще продължи твърде дълго; намалете {0}": "the experiment would take too long; lower {0}",
-		"Файлът е празен.": "The file is empty.",
+		"Файлът е празен. Изберете друг.": "The file is empty. Choose another one.",
 		"Липсват колони {0}. Изтеглете таблицата, за да ги видите.": "Columns are missing: {0}. Download the table to see them.",
-		"Няма редове след заглавията.": "There are no lines after the headings.",
+		"Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.": "No lines are filled in under the headings. Fill in at least one and choose the file again.",
 		"Най-много {0} реда, а са {1}.": "At most {0} rows, and there are {1}.",
 		"Ред {0}: {1}.": "Row {0}: {1}."
 	},
@@ -976,9 +977,9 @@
 		"закрепеният час „{0}“ е извън седмицата": "the pinned lesson “{0}” is outside the week",
 		"„{0}“ е закрепен два пъти": "“{0}” is pinned twice",
 		"закрепени са {0} часа, а седмично са {1}": "{0} lessons are pinned, but there are {1} a week",
-		"Файлът е празен.": "The file is empty.",
+		"Файлът е празен. Изберете друг.": "The file is empty. Choose another one.",
 		"Ред {0}: липсват колони {1}. Първият ред са заглавията.": "Line {0}: missing columns {1}. The first line holds the headings.",
-		"Няма редове след заглавията.": "There are no lines after the headings.",
+		"Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.": "No lines are filled in under the headings. Fill in at least one and choose the file again.",
 		"празно поле „{0}“": "empty field “{0}”",
 		"име над 80 знака": "a name over 80 characters",
 		"часовете седмично": "lessons per week",
@@ -995,8 +996,8 @@
 		"Файлът не се отваря. Отворете го в Excel, запазете го наново като .xlsx и опитайте пак.": "The file does not open. Open it in Excel, save it again as .xlsx and retry.",
 		"Училище": "School",
 		"Това е стар файл на Excel (.xls) или файл с парола. Запазете го като .xlsx без парола.": "This is an old Excel file (.xls) or one with a password. Save it as .xlsx without a password.",
-		"Файлът не описва училище.": "The file does not describe a school.",
-		"Файлът не е валиден JSON.": "The file is not valid JSON.",
+		"Във файла няма данни за училище. Изберете друг или попълнете празната таблица.": "The file has no school in it. Choose another one or fill in the empty table.",
+		"Файлът е повреден. Изтеглете го отново или попълнете празната таблица.": "The file is damaged. Download it again or fill in the empty table.",
 		"пн mo": "пн mo",
 		"вт tu": "вт tu",
 		"ср we": "ср we",
@@ -1005,7 +1006,7 @@
 		"сб sa": "сб sa",
 		"нд su": "нд su",
 		"„{0}“": "“{0}”",
-		"Файлът е над 5 MB. Трябва да е много по-малък.": "The file is over 5 MB. It should be much smaller.",
+		"Файлът е над 5 MB, а трябва да е много по-малък. Проверете дали е правилният.": "The file is over 5 MB and should be much smaller. Check that it is the right one.",
 		"учебни дни": "учебни дни",
 		"часове на ден": "часове на ден",
 		"от час": "от час",
@@ -2136,8 +2137,8 @@
 		"Започни от празно": "Start from scratch",
 		"Файлът не е внесен. Поправете тези редове и опитайте пак:": "The file was not imported. Correct these lines and try again:",
 		"…и още {0}.": "…and {0} more.",
-		"Таблицата е по един ред за всеки предмет на всяка паралелка, с колони {0} и по желание „{1}“ и „{2}“ (стая, която не бива да е заета два пъти: лаборатория, физкултурен салон). Най-лесно е да попълните празната таблица. Става и CSV или JSON. Седмицата е 5 дни по 7 часа; сменя се в училището след внасянето.": "The table has one line for every subject of every class, with the columns {0} and, if you like, “{1}” and “{2}” (a room that must not be taken twice: a laboratory, a gym). The easiest way is to fill in the empty table. CSV or JSON also work. The week is 5 days of 7 lessons; you can change that in the school after importing.",
-		"„{0}“": "“{0}”"
+		"„{0}“": "“{0}”",
+		"Таблицата е по един ред за всеки предмет на всяка паралелка, с колони {0} и по желание „{1}“ и „{2}“ (стая, която не бива да е заета два пъти: лаборатория, физкултурен салон). Най-лесно е да попълните празната таблица. Става и CSV, и училище, изтеглено от Рояк. Седмицата е 5 дни по 7 часа; сменя се в училището след внасянето.": "The table has one line for every subject of every class, with the columns {0} and, if you like, “{1}” and “{2}” (a room that must not be taken twice: a laboratory, a gym). The easiest way is to fill in the empty table. CSV, or a school downloaded from Royak, also work. The week is 5 days of 7 lessons; you can change that in the school after importing."
 	},
 	"routes/app/n/[id]/schools/[school]/+page.svelte": {
 		"Има незапазени промени. Да се изоставят ли?": "There are unsaved changes. Discard them?",
@@ -2676,8 +2677,7 @@
 		"{0} верни · {1}": "{0} correct · {1}"
 	},
 	"routes/verify/+page.svelte": {
-		"Видеокартата се изключи: {0}": "The graphics card switched off: {0}",
-		"Неизвестна грешка.": "Unknown error.",
+		"Нещо се обърка. Презаредете страницата и опитайте пак.": "Something went wrong. Reload the page and try again.",
 		"Взема се част, приета от координатора…": "Fetching a part the coordinator has accepted…",
 		"Устройството я изчислява…": "The device is computing it…",
 		"Вашето устройство получи същия отговор, до последния бит.": "Your device got the same answer, to the last bit.",
@@ -2700,7 +2700,8 @@
 		"Видеокарта": "Graphics card",
 		"Процесор": "Processor",
 		"устройство": "device",
-		"Проверяват се само части с целочислени сметки (π и невронни мрежи), от общата мрежа. Изобразяването и разписанията се сравняват с допуск или с повторно оценяване от координатора.": "Only parts with whole-number arithmetic (π and neural networks) from the public network are checked. Images and timetables are compared with a tolerance or scored again by the coordinator."
+		"Проверяват се само части с целочислени сметки (π и невронни мрежи), от общата мрежа. Изобразяването и разписанията се сравняват с допуск или с повторно оценяване от координатора.": "Only parts with whole-number arithmetic (π and neural networks) from the public network are checked. Images and timetables are compared with a tolerance or scored again by the coordinator.",
+		"Видеокартата спря да отговаря. Презаредете страницата и опитайте пак.": "The graphics card stopped answering. Reload the page and try again."
 	},
 	"routes/worker/+page.svelte": {
 		"Включи се · Рояк": "Join · Royak"
@@ -3009,7 +3010,7 @@
 		"петък пт пет friday fr fri": "петък пт пет friday fr fri",
 		"събота сб съб saturday sa sat": "събота сб съб saturday sa sat",
 		"неделя нд нед sunday su sun": "неделя нд нед sunday su sun",
-		"Файлът е празен.": "The file is empty.",
+		"Файлът е празен. Изберете друг.": "The file is empty. Choose another one.",
 		"Ред {0}: първият ред трябва да има колони „Ден“ и „Час“.": "Line {0}: the first line must have the columns “Day” and “Period”.",
 		"Няма паралелка „{0}“ в учебния план.": "There is no class “{0}” in the curriculum.",
 		"Паралелка „{0}“ е в две колони.": "Class “{0}” is in two columns.",

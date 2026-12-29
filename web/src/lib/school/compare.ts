@@ -50,7 +50,7 @@ export async function readTimetable(
 /** The slots `rows` give each hour of the plan; or everything in them that does not fit it. */
 export function slotsOf(rows: CsvRow[], school: TtSchool): Read {
 	const [head, ...body] = rows;
-	if (!head) return { errors: ['Файлът е празен.'] };
+	if (!head) return { errors: ['Файлът е празен. Изберете друг.'] };
 	if (!isTimetable(head)) {
 		return { errors: [`Ред ${head.line}: първият ред трябва да има колони „Ден“ и „Час“.`] };
 	}

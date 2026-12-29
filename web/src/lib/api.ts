@@ -48,20 +48,28 @@ function refusalIn(text: string): string | undefined {
 /** Whether a call failed because there is no such thing (or it is not ours to see). */
 export const isMissing = (e: unknown) => e instanceof ApiFailure && e.status === 404;
 
+/** The browser's own errors; ours carry a text for people. */
+const forProgrammers = (e: Error) =>
+	[TypeError, SyntaxError, RangeError, ReferenceError, DOMException].some((k) => e instanceof k);
+
+const BROKE = 'Нещо се обърка. Презаредете страницата и опитайте пак.';
+
 /** A failure said plainly: what happened and what to do about it. */
 export function failureText(e: unknown): string {
-	if (!(e instanceof ApiFailure)) return e instanceof Error ? e.message : String(e);
+	if (!(e instanceof ApiFailure)) {
+		return e instanceof Error && !forProgrammers(e) ? e.message : BROKE;
+	}
 	switch (e.status) {
 		case 0:
 			return 'Няма връзка със сървъра. Проверете интернета и опитайте пак.';
 		case 401:
 			return 'Сесията изтече. Влезте отново.';
 		case 403:
-			return 'Нямате права за това действие.';
+			return 'Нямате права за това действие. Помолете човека, който управлява мрежата.';
 		case 404:
-			return 'Не е намерено.';
+			return 'Това вече го няма или нямате достъп до него. Презаредете страницата.';
 		case 413:
-			return 'Файлът е твърде голям.';
+			return 'Файлът е твърде голям. Изберете по-малък.';
 		case 429:
 			return 'Твърде много опити. Опитайте след малко.';
 	}

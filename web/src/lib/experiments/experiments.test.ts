@@ -142,7 +142,9 @@ describe('Excel', () => {
 		expect(await read([head.slice(0, 4), [2, 0, 40, 100]])).toEqual({
 			errors: ['Липсват колони „Номер на опита“. Изтеглете таблицата, за да ги видите.']
 		});
-		expect(await read([head])).toEqual({ errors: ['Няма редове след заглавията.'] });
+		expect(await read([head])).toEqual({
+			errors: ['Под заглавията няма попълнени редове. Попълнете поне един и изберете файла отново.']
+		});
 		const many = Array.from({ length: MAX_ROWS + 1 }, () => [2, 0, 40, 100, 1]);
 		expect(await read([head, ...many])).toHaveProperty(
 			'errors.0',

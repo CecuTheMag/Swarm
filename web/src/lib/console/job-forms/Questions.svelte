@@ -68,10 +68,10 @@
 	<label>
 		Дължина на отговора
 		<select bind:value={aiTokens} data-testid="ai-tokens">
-			<option value={32}>кратък (до 32 токена)</option>
-			<option value={128}>нормален (до 128 токена)</option>
-			<option value={256}>дълъг (до 256 токена)</option>
-			<option value={512}>много дълъг (до 512 токена)</option>
+			<option value={32}>кратък</option>
+			<option value={128}>нормален</option>
+			<option value={256}>дълъг</option>
+			<option value={512}>много дълъг</option>
 		</select>
 	</label>
 	{#if !network.view?.public}

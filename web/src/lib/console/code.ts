@@ -55,7 +55,9 @@ export function parseCodeTasks(text: string): CodeTask[] {
 		try {
 			items = JSON.parse(trimmed);
 		} catch {
-			throw new Error('Файлът не е валиден JSON.');
+			throw new Error(
+				'Файлът не се чете: някъде липсва скоба, кавичка или запетая. Поправете го или започнете от примера.'
+			);
 		}
 	} else {
 		items = trimmed
@@ -66,7 +68,9 @@ export function parseCodeTasks(text: string): CodeTask[] {
 				try {
 					return JSON.parse(line);
 				} catch {
-					throw new Error(`Ред ${i + 1} не е валиден JSON.`);
+					throw new Error(
+						`Ред ${i + 1} не се чете: липсва скоба, кавичка или запетая. Поправете го или вижте примера.`
+					);
 				}
 			});
 	}
@@ -75,9 +79,11 @@ export function parseCodeTasks(text: string): CodeTask[] {
 	return items.map((item, i) => {
 		const t = item as Partial<Record<keyof CodeTask, unknown>> | null;
 		const where = `Задача ${i + 1}`;
-		if (!t || typeof t !== 'object') throw new Error(`${where} не е обект.`);
+		if (!t || typeof t !== 'object')
+			throw new Error(`${where} трябва да е във фигурни скоби, както в примера.`);
 		for (const field of ['id', 'statement', 'visible', 'hidden'] as const) {
-			if (typeof t[field] !== 'string') throw new Error(`${where} няма поле "${field}" с текст.`);
+			if (typeof t[field] !== 'string')
+				throw new Error(`${where} няма поле "${field}" с текст. Вижте примера.`);
 		}
 		const task: CodeTask = {
 			id: t.id as string,

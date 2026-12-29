@@ -12,9 +12,16 @@ import type { JobOutputs } from '#lib/protocol/JobOutputs.ts';
 export function parseInputs(text: string): string[] {
 	const trimmed = text.trim();
 	if (trimmed.startsWith('[')) {
-		const parsed = JSON.parse(trimmed) as unknown;
+		let parsed: unknown = null;
+		try {
+			parsed = JSON.parse(trimmed);
+		} catch {
+			// Said below: it is not a list either.
+		}
 		if (!Array.isArray(parsed) || !parsed.every((v) => typeof v === 'string')) {
-			throw new Error('JSON файлът трябва да е масив от низове в base64.');
+			throw new Error(
+				'Файлът започва със скоба, но не е списък от низове в base64. Поправете го или напишете по един вход на ред.'
+			);
 		}
 		return parsed;
 	}
@@ -30,7 +37,9 @@ export function encodeArgs(text: string, asHex: boolean): string {
 	try {
 		return toBase64(fromHex(text));
 	} catch {
-		throw new Error('Аргументите не са валиден шестнадесетичен запис.');
+		throw new Error(
+			'Аргументите трябва да са шестнадесетични: по две цифри от 0 до 9 или букви от a до f за всеки байт.'
+		);
 	}
 }
 
