@@ -107,6 +107,7 @@ pub struct ReportQuery {
 struct Row {
     device_id: Uuid,
     name: Option<String>,
+    number: Option<i32>,
     on: i64,
     idle: i64,
     in_use: i64,
@@ -189,7 +190,7 @@ pub async fn report(
         .checked_add(1.day())
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT d.id AS device_id, d.name,
+        "SELECT d.id AS device_id, d.name, d.number,
                 sum(h.minutes_on)::bigint AS on, sum(h.minutes_idle)::bigint AS idle,
                 sum(h.minutes_in_use)::bigint AS in_use,
                 sum(h.minutes_computing)::bigint AS computing,
@@ -200,8 +201,8 @@ pub async fn report(
            AND extract(hour FROM h.hour AT TIME ZONE $4) >= $5
            AND extract(hour FROM h.hour AT TIME ZONE $4) < $6
            AND (NOT $7 OR extract(isodow FROM h.hour AT TIME ZONE $4) <= 5)
-         GROUP BY d.id, d.name
-         ORDER BY d.name NULLS LAST, d.id",
+         GROUP BY d.id, d.name, d.number
+         ORDER BY d.name NULLS LAST, d.number NULLS LAST, d.id",
     )
     .bind(id)
     .bind(start(from)?)
@@ -232,6 +233,7 @@ pub async fn report(
             .map(|r| DeviceTelemetry {
                 device_id: r.device_id,
                 name: r.name,
+                number: r.number.and_then(|n| u32::try_from(n).ok()),
                 totals: totals(r.on, r.idle, r.in_use, r.computing, r.on_battery),
             })
             .collect(),

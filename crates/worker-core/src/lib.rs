@@ -102,6 +102,9 @@ pub const TELEMETRY_EVERY: Duration = Duration::from_secs(10 * 60);
 pub struct Progress {
     /// Connected to the coordinator and greeted.
     pub connected: AtomicBool,
+    /// What the network calls this computer: its number there (spec 0071), and the name
+    /// somebody gave it.
+    pub called: Mutex<(Option<u32>, Option<String>)>,
     /// Units assigned and not yet answered.
     pub computing: AtomicU32,
     /// Results the coordinator acknowledged, and of those it accepted, since the
@@ -1212,8 +1215,13 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 max_leases,
                 partials,
                 heal,
+                number,
+                name,
                 ..
             } => {
+                if let Ok(mut called) = progress.called.lock() {
+                    *called = (number, name);
+                }
                 partials_wanted = partials;
                 heal_open = heal && heal_rx.is_some();
                 if let Some(d) = &opts.heal {

@@ -184,8 +184,11 @@ impl Status {
 
     fn snapshot(&self) -> Snapshot {
         let p = &self.progress;
+        let (number, name) = p.called.lock().map(|c| c.clone()).unwrap_or_default();
         Snapshot {
             setup: self.setup.clone(),
+            number,
+            name,
             connected: p.connected.load(Ordering::Relaxed),
             computing: p.computing.load(Ordering::Relaxed),
             completed: p.completed.load(Ordering::Relaxed),
@@ -212,6 +215,9 @@ impl Status {
 #[derive(Serialize)]
 struct Snapshot {
     setup: Setup,
+    /// What the network calls this computer (spec 0071), once it has connected.
+    number: Option<u32>,
+    name: Option<String>,
     connected: bool,
     computing: u32,
     completed: u64,
@@ -477,8 +483,11 @@ mod tests {
             });
         }
         activity.absorb(&progress, 1_765_000_000).unwrap();
+        *progress.called.lock().unwrap() = (Some(7), None);
         let app = router(s, 7710);
         let st = json(&app, "/status").await;
+        assert_eq!(st["number"], 7, "found in the room by its number");
+        assert!(st["name"].is_null());
         assert_eq!(st["recent"][0]["template"], "code", "newest first");
         assert_eq!(st["recent"][1]["accepted"], true);
         assert_eq!(st["setup"]["args"][0], "--power");

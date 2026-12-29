@@ -83,6 +83,8 @@ async fn welcome(ws: &mut WebSocket) {
         max_leases: Some(1),
         partials: true,
         heal: true,
+        number: Some(7),
+        name: None,
     };
     text(ws, &hello).await;
 }

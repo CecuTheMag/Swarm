@@ -16,7 +16,8 @@ What the server runs now, after stage 1 of the competition. Specs in brackets.
   ([0061](docs/specs/0061-beside-the-schools-own.md), [0062](docs/specs/0062-shifts-and-shared-rooms.md)). Experiments with many settings ([0063](docs/specs/0063-many-settings.md)), „Познай белтъка“ ([0064](docs/specs/0064-protein-search.md))
   and many texts at once by a larger model ([0067](docs/specs/0067-texts-by-a-larger-model.md)).
 - **A computer room.** An installer that knows its network, a page that shows which computer is
-  missing and why, and a sheet for the administrator ([0051](docs/specs/0051-a-lab-in-one-afternoon.md)).
+  missing and why, and a sheet for the administrator ([0051](docs/specs/0051-a-lab-in-one-afternoon.md)). Every computer
+  with the app has a number of its own there ([0071](docs/specs/0071-numbered-computers.md)).
 - **The Рояк app** for a computer: lending it, signing in, starting jobs and a coding agent whose
   model runs on the network's computers ([0030](docs/specs/0030-desktop-app.md), [0031](docs/specs/0031-app-accounts-and-jobs.md), [0032](docs/specs/0032-app-coding-agent.md), [0033](docs/specs/0033-streaming-answers.md)).
 - **For developers.** An OpenAI-compatible interface and MCP tools ([0027](docs/specs/0027-agent-runtime.md)), team runs

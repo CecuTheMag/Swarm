@@ -767,7 +767,8 @@
 		"сървър": "server"
 	},
 	"lib/device-name.ts": {
-		"скрита от браузъра": "hidden by the browser"
+		"скрита от браузъра": "hidden by the browser",
+		"Компютър {0}": "Computer {0}"
 	},
 	"lib/experiments/experiments.ts": {
 		"Номер на опита": "Trial number",
@@ -1593,7 +1594,6 @@
 	"routes/app/n/[id]/devices/+page.svelte": {
 		"Видеокарта": "Graphics card",
 		"Процесор": "Processor",
-		"Сървър": "Server",
 		"току-що": "just now",
 		"преди {0} мин": "{0} min ago",
 		"преди {0} ч": "{0} h ago",
@@ -1624,7 +1624,8 @@
 		"Премахни": "Remove",
 		"Да се премахне ли?": "Remove it?",
 		"блокирано": "blocked",
-		"Давало е грешни отговори. Частите му се смятат наново от други.": "It gave wrong answers. Its parts are computed again by others."
+		"Давало е грешни отговори. Частите му се смятат наново от други.": "It gave wrong answers. Its parts are computed again by others.",
+		"Компютър": "Computer"
 	},
 	"routes/app/n/[id]/health/+page.svelte": {
 		"{0} с": "{0} s",

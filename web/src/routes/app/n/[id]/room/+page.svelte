@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { deviceTitle } from '#lib/device-name.ts';
 	// A computer room, from the installer to the last computer (spec 0051).
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -206,7 +207,7 @@
 					{@const text = roomText(state)}
 					<li data-testid="room-computer" data-state={state}>
 						<span>
-							<strong>{device.name ?? 'Компютър без име'}</strong>
+							<strong>{deviceTitle(device) ?? 'Компютър без име'}</strong>
 							<span
 								class="badge"
 								class:ok={state === 'fine' || state === 'fresh' || state === 'resting'}

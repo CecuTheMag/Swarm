@@ -2,7 +2,11 @@
 import type { Backend } from "./Backend";
 import type { DeviceStatus } from "./DeviceStatus";
 
-export type DeviceView = { id: string, name: string | null, status: DeviceStatus, paused: boolean, backend: Backend, vendor: string, architecture: string, units_done: number, 
+export type DeviceView = { id: string, name: string | null, 
+/**
+ * The number of a computer with the app in its network (spec 0071).
+ */
+number: number | null, status: DeviceStatus, paused: boolean, backend: Backend, vendor: string, architecture: string, units_done: number, 
 /**
  * Connected right now.
  */

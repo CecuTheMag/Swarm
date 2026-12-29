@@ -12,6 +12,7 @@ import {
 const computer = (over: Partial<DeviceView> = {}): DeviceView => ({
 	id: crypto.randomUUID(),
 	name: 'PC1',
+	number: null,
 	status: 'active',
 	paused: false,
 	backend: 'native',

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { deviceTitle } from '#lib/device-name.ts';
 	// How much the network's computers were free during the lab's opening hours, from the
 	// native agents' idle telemetry (spec 0022).
 	import { rail } from '#lib/ui/rail.ts';
@@ -123,7 +124,7 @@
 				<tbody>
 					{#each report.devices as d (d.device_id)}
 						<tr data-testid="telemetry-row">
-							<td>{d.name ?? `Устройство …${d.device_id.slice(-6)}`}</td>
+							<td>{deviceTitle(d) ?? `Устройство …${d.device_id.slice(-6)}`}</td>
 							<td class="num">{hours(d.totals.on)}</td>
 							<td class="num">{idle(d.totals)}</td>
 							<td class="num">{share(d.totals.in_use, d.totals)}</td>

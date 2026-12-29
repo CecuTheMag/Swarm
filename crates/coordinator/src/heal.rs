@@ -237,7 +237,7 @@ struct Row {
 pub async fn report_of(db: &PgPool, network_id: Uuid) -> sqlx::Result<HealthReport> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.id, i.device_id,
-                coalesce(d.name, 'устройство …' || right(d.id::text, 6)) AS device_name, i.at, i.check_name, i.symptom,
+                coalesce(d.name, 'Компютър ' || d.number, 'устройство …' || right(d.id::text, 6)) AS device_name, i.at, i.check_name, i.symptom,
                 i.signature, i.actions, i.by_layer, i.cause, i.explanation, i.healed, i.seconds
          FROM incidents i JOIN devices d ON d.id = i.device_id
          WHERE i.network_id = $1 AND i.at > now() - interval '1 day'

@@ -74,6 +74,8 @@ function status(): Status {
 			},
 			model: null
 		},
+		number: 7,
+		name: null,
 		connected: true,
 		computing: scene === 'computing' && !paused ? 6 : 0,
 		completed: 412,

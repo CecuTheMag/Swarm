@@ -927,7 +927,7 @@ fn failing(v: &pytest::TaskResult) -> String {
 async fn agreed(db: &PgPool, job: Uuid) -> sqlx::Result<HashMap<String, Vec<String>>> {
     let rows: Vec<(Kept, Kept, Kept, String)> = sqlx::query_as(
         "SELECT u.params, u.output, l.output,
-                coalesce(nullif(d.name, ''), d.vendor || ' ' || d.architecture)
+                coalesce(nullif(d.name, ''), 'Компютър ' || d.number, d.vendor || ' ' || d.architecture)
          FROM units u JOIN leases l ON l.unit_id = u.id
          JOIN workers w ON w.id = l.worker_id JOIN devices d ON d.id = w.device_id
          WHERE u.job_id = $1 AND NOT l.honeypot

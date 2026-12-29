@@ -59,6 +59,14 @@ export function deviceDetail(device: DeviceInfo): string {
 		: `${device.vendor} · ${device.architecture}`;
 }
 
+/**
+ * What a device is called: the name somebody gave it, or the number a computer with the
+ * app has in its network (spec 0071). Null for one that has neither.
+ */
+export function deviceTitle(device: { name?: string | null; number?: number | null }) {
+	return device.name ?? (device.number ? `Компютър ${device.number}` : null);
+}
+
 /** What a browser says about the device it runs on. */
 export interface NavigatorFacts {
 	userAgent: string;

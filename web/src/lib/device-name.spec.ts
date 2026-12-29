@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	announced,
 	deviceDetail,
+	deviceTitle,
 	gpuName,
 	isHandheld,
 	platformName,
@@ -130,5 +131,14 @@ describe('announced', () => {
 			capabilities: ['tt:shifts']
 		});
 		expect('max_buffer_size' in phone).toBe(false);
+	});
+});
+
+describe('what a device is called', () => {
+	it('is the name somebody gave it, or else its number', () => {
+		expect(deviceTitle({ name: 'До вратата', number: 3 })).toBe('До вратата');
+		expect(deviceTitle({ name: null, number: 3 })).toBe('Компютър 3');
+		expect(deviceTitle({ name: null, number: null })).toBeNull();
+		expect(deviceTitle({})).toBeNull();
 	});
 });

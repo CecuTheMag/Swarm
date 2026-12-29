@@ -1,5 +1,6 @@
 // A computer room filling up (spec 0051): the installer's address, and what each computer
 // needs, in words.
+import { deviceTitle } from '#lib/device-name.ts';
 import type { DeviceView } from '#lib/protocol/DeviceView.ts';
 
 /** The site the released agents connect to by themselves (`PUBLIC_URL` in crates/agent). */
@@ -100,7 +101,9 @@ export function inOrder(devices: DeviceView[], latest: string | null) {
 		.sort(
 			(a, b) =>
 				ORDER.indexOf(a.state) - ORDER.indexOf(b.state) ||
-				(a.device.name ?? '').localeCompare(b.device.name ?? '', 'bg', { numeric: true })
+				(deviceTitle(a.device) ?? '').localeCompare(deviceTitle(b.device) ?? '', 'bg', {
+					numeric: true
+				})
 		);
 }
 

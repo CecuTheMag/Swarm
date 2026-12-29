@@ -423,7 +423,7 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         )
         .await
     };
-    let (connected_at, device_record) = match registration {
+    let (connected_at, mut device_record) = match registration {
         Ok(Registration::Registered {
             connected_at,
             device,
@@ -437,11 +437,14 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
     };
     // The computer's own name, until somebody gives it another. Never on the public network.
     let name = device_name.filter(|_| rules.id != PUBLIC_NETWORK);
-    if let Some(name) = name.and_then(|n| networks::clean_name(&n).ok())
-        && let Err(e) = db::name_device(&state.db, device_record.id, &name).await
-    {
-        tracing::warn!(error = %e, "could not name a device");
+    if let Some(name) = name.and_then(|n| networks::clean_name(&n).ok()) {
+        match db::name_device(&state.db, device_record.id, &name).await {
+            Ok(true) => device_record.name = Some(name),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "could not name a device"),
+        }
     }
+    let number = device_record.number.and_then(|n| u32::try_from(n).ok());
     if resting {
         let welcome = CoordinatorMessage::Welcome {
             worker_id,
@@ -449,6 +452,8 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
             max_leases: None,
             partials: true,
             heal: true,
+            number,
+            name: device_record.name,
         };
         send(&mut socket, &welcome).await;
         let _ = socket.send(Message::Close(None)).await;
@@ -475,6 +480,8 @@ async fn worker_session(mut socket: WebSocket, state: AppState, host: Option<Str
         max_leases: Some(max_leases),
         partials: true,
         heal: true,
+        number,
+        name: device_record.name.clone(),
     };
     let mut session = Session {
         worker_id,

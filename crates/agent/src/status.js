@@ -72,6 +72,7 @@ async function refresh() {
 	const [kind, text] = describe(s);
 	$('dot').className = 'dot ' + kind;
 	$('state').textContent = text;
+	$('called').textContent = s.name ?? (s.number ? `Компютър ${s.number}` : 'без номер');
 	$('network').textContent = s.setup.network ? `код ${s.setup.network}` : 'Общата мрежа';
 	$('completed').textContent = s.completed;
 	$('accepted').textContent = s.accepted;

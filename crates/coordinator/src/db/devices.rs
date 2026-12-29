@@ -19,6 +19,8 @@ pub enum Registration {
 pub struct DeviceRecord {
     pub id: Uuid,
     pub name: Option<String>,
+    /// Its number in a private network, for a computer with the app (spec 0071).
+    pub number: Option<i32>,
     pub status: String,
     pub paused: bool,
 }
@@ -102,7 +104,7 @@ async fn admit(
     if banned.is_some() {
         return Ok(Admission::Banned);
     }
-    let record: DeviceRecord = sqlx::query_as(
+    let mut record: DeviceRecord = sqlx::query_as(
         "INSERT INTO devices (id, network_id, client_id, status, backend, vendor, architecture,
                               client_version, resting_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, left($8, 64), CASE WHEN $9 THEN now() END)
@@ -111,7 +113,7 @@ async fn admit(
                  architecture = EXCLUDED.architecture, last_seen_at = now(),
                  client_version = EXCLUDED.client_version,
                  resting_at = EXCLUDED.resting_at
-         RETURNING id, name, status, paused",
+         RETURNING id, name, number, status, paused",
     )
     .bind(Uuid::now_v7())
     .bind(network_id)
@@ -127,7 +129,32 @@ async fn admit(
     if record.status == "removed" {
         return Ok(Admission::Removed);
     }
+    if record.number.is_none()
+        && device.backend == protocol::Backend::Native
+        && network_id != PUBLIC_NETWORK
+    {
+        record.number = Some(number(tx, network_id, record.id).await?);
+    }
     Ok(Admission::Device(record))
+}
+
+/// Gives a device the next number of its network. The network's row is locked until the
+/// transaction ends, so two that join at once get different ones.
+async fn number(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    network_id: Uuid,
+    device_id: Uuid,
+) -> sqlx::Result<i32> {
+    sqlx::query_scalar(
+        "WITH next AS (UPDATE networks SET numbered = numbered + 1 WHERE id = $1
+                       RETURNING numbered)
+         UPDATE devices SET number = next.numbered FROM next WHERE devices.id = $2
+         RETURNING number",
+    )
+    .bind(network_id)
+    .bind(device_id)
+    .fetch_one(&mut **tx)
+    .await
 }
 
 fn backend_text(backend: protocol::Backend) -> String {
@@ -213,19 +240,19 @@ pub async fn insert_worker(
     })
 }
 
-/// Names a device that nobody has named yet.
-pub async fn name_device(db: &PgPool, device_id: Uuid, name: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE devices SET name = $2 WHERE id = $1 AND name IS NULL")
+/// Names a device that nobody has named yet; whether it did.
+pub async fn name_device(db: &PgPool, device_id: Uuid, name: &str) -> sqlx::Result<bool> {
+    let named = sqlx::query("UPDATE devices SET name = $2 WHERE id = $1 AND name IS NULL")
         .bind(device_id)
         .bind(name)
         .execute(db)
         .await?;
-    Ok(())
+    Ok(named.rows_affected() > 0)
 }
 
 /// A device's current state in its network.
 pub async fn device_record(db: &PgPool, device_id: Uuid) -> sqlx::Result<Option<DeviceRecord>> {
-    sqlx::query_as("SELECT id, name, status, paused FROM devices WHERE id = $1")
+    sqlx::query_as("SELECT id, name, number, status, paused FROM devices WHERE id = $1")
         .bind(device_id)
         .fetch_optional(db)
         .await

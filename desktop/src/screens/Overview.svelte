@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from '$web/lib/ui/Icon.svelte';
+	import { deviceTitle } from '$web/lib/device-name';
 	import Cell from '../lib/ui/Cell.svelte';
 	import Offline from './Offline.svelte';
 	import { agent } from '../lib/agent.svelte';
@@ -34,6 +35,9 @@
 		<div class="state">
 			<h2 class="title {d.tone}">{d.title}</h2>
 			{#if d.detail}<p class="detail">{d.detail}</p>{/if}
+			{#if deviceTitle(s)}
+				<p class="detail">В мрежата този компютър е „{deviceTitle(s)}“.</p>
+			{/if}
 
 			<div class="controls">
 				<button

@@ -580,6 +580,90 @@ async fn a_rooms_computers_are_listed_by_their_names(db: PgPool) {
     assert_eq!(named, 0);
 }
 
+/// Spec 0071: computers with the app have numbers of their own in a private network. They
+/// keep them, a name wins over them, and a removed computer's is not given again.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn computers_with_the_app_are_numbered(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let room = owner.create_network("Кабинет 12").await;
+    let other = owner.create_network("Кабинет 13").await;
+    // Joins and returns the number and the name it was told.
+    let join = async |client: Uuid, code: Option<&str>, backend: &str| {
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+            .await
+            .unwrap();
+        let mut hello = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,
+            "client_version":"t","client_id":client,
+            "device":{"backend":backend,"vendor":"cpu","architecture":"x86_64"}});
+        if let Some(code) = code {
+            hello["join_code"] = json!(code);
+        }
+        ws.send(Message::text(hello.to_string())).await.unwrap();
+        match next(&mut ws).await {
+            CoordinatorMessage::Welcome { number, name, .. } => (number, name),
+            m => panic!("not welcomed: {m:?}"),
+        }
+    };
+    let code = Some(room.join_code.as_str());
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(join(first, code, "native").await, (Some(1), None));
+    // A browser uses up no number.
+    assert_eq!(join(Uuid::new_v4(), code, "webgpu").await, (None, None));
+    assert_eq!(join(second, code, "native").await, (Some(2), None));
+    assert_eq!(join(first, code, "native").await, (Some(1), None));
+    // Another network counts its own; the public one does not count.
+    let elsewhere = Some(other.join_code.as_str());
+    assert_eq!(join(second, elsewhere, "native").await, (Some(1), None));
+    assert_eq!(join(first, None, "native").await, (None, None));
+
+    let path = format!("/api/networks/{}/devices", room.id);
+    let seen: Vec<DeviceView> = owner.get(&path).await.json().await.unwrap();
+    let id = |n: u32| seen.iter().find(|d| d.number == Some(n)).unwrap().id;
+    let named = json!({ "name": "До вратата" });
+    owner.patch(&format!("{path}/{}", id(1)), named).await;
+    assert_eq!(
+        join(first, code, "native").await,
+        (Some(1), Some("До вратата".into()))
+    );
+    let gone = format!("{path}/{}", id(2));
+    owner.send(reqwest::Method::DELETE, &gone, json!({})).await;
+    assert_eq!(join(Uuid::new_v4(), code, "native").await, (Some(3), None));
+    let removed: Option<String> = sqlx::query_scalar(
+        "SELECT thing FROM journal WHERE network_id = $1 AND action = 'device_removed'",
+    )
+    .bind(room.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(removed.as_deref(), Some("Компютър 2"));
+}
+
+/// A whole room is switched on at once.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn computers_that_join_at_once_get_different_numbers(db: PgPool) {
+    let addr = serve(db.clone(), config()).await;
+    let owner = Browser::admin(&addr).await;
+    let room = owner.create_network("Кабинет 12").await;
+    let joins = (0..30).map(|_| {
+        let url = format!("ws://{addr}/ws/worker");
+        let hello = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,
+            "client_version":"t","client_id":Uuid::new_v4(),"join_code":room.join_code,
+            "device":{"backend":"native","vendor":"cpu","architecture":"x86_64"}});
+        async move {
+            let (mut ws, _) = connect_async(url).await.unwrap();
+            ws.send(Message::text(hello.to_string())).await.unwrap();
+            match next(&mut ws).await {
+                CoordinatorMessage::Welcome { number, .. } => number.unwrap(),
+                m => panic!("not welcomed: {m:?}"),
+            }
+        }
+    });
+    let mut numbers = futures_util::future::join_all(joins).await;
+    numbers.sort_unstable();
+    assert_eq!(numbers, (1..=30).collect::<Vec<u32>>());
+}
+
 /// Spec 0051: a computer somebody uses is on the page, and is given nothing to compute.
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn a_computer_in_use_says_it_is_there_and_gets_no_work(db: PgPool) {

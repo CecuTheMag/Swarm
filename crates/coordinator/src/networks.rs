@@ -471,6 +471,7 @@ pub async fn delete(
 struct DeviceRow {
     id: Uuid,
     name: Option<String>,
+    number: Option<i32>,
     status: String,
     paused: bool,
     backend: String,
@@ -502,7 +503,7 @@ pub async fn devices(
 ) -> Result<Json<Vec<DeviceView>>, AppError> {
     auth::network_access(&state, &method, &headers, id, Role::Viewer).await?;
     let rows: Vec<DeviceRow> = sqlx::query_as(
-        "SELECT id, name, status, paused, backend, vendor, architecture, units_done,
+        "SELECT id, name, number, status, paused, backend, vendor, architecture, units_done,
                 first_seen_at, last_seen_at, client_version,
                 COALESCE(resting_at > now() - make_interval(secs => $2), false) AS resting,
                 EXISTS (SELECT 1 FROM clients c
@@ -521,6 +522,7 @@ pub async fn devices(
             .map(|r| DeviceView {
                 id: r.id,
                 name: r.name,
+                number: r.number.and_then(|n| u32::try_from(n).ok()),
                 status: if r.status == "pending" {
                     DeviceStatus::Pending
                 } else {
@@ -575,7 +577,7 @@ pub async fn update_device(
              status = CASE WHEN $6 AND d.status = 'pending' THEN 'active' ELSE d.status END
          FROM old
          WHERE d.id = old.id AND d.network_id = $1 AND d.status <> 'removed'
-         RETURNING d.name, old.status = 'pending' AND d.status = 'active'",
+         RETURNING coalesce(d.name, 'Компютър ' || d.number), old.status = 'pending' AND d.status = 'active'",
     )
     .bind(id)
     .bind(device_id)
@@ -616,7 +618,8 @@ pub async fn remove_device(
     let access = auth::manager(&state, &method, &headers, id, Role::Admin).await?;
     let removed: Option<Option<String>> = sqlx::query_scalar(
         "UPDATE devices SET status = 'removed'
-         WHERE id = $2 AND network_id = $1 AND status <> 'removed' RETURNING name",
+         WHERE id = $2 AND network_id = $1 AND status <> 'removed'
+         RETURNING coalesce(name, 'Компютър ' || number)",
     )
     .bind(id)
     .bind(device_id)
@@ -1343,6 +1346,7 @@ mod tests {
         DeviceRecord {
             id: Uuid::now_v7(),
             name: None,
+            number: None,
             status: status.into(),
             paused,
         }

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { api, failureText } from '#lib/api.ts';
 	import { can, useNetwork } from '#lib/console/networks.svelte.ts';
-	import { deviceDetail } from '#lib/device-name.ts';
+	import { deviceDetail, deviceTitle } from '#lib/device-name.ts';
 	import ConfirmButton from '#lib/ui/ConfirmButton.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { DeviceView } from '#lib/protocol/DeviceView.ts';
@@ -68,7 +68,11 @@
 		if ((d.name ?? '') !== draft.trim()) await update(d.id, { name: draft.trim() });
 	}
 
-	const kind: Record<string, string> = { webgpu: 'Видеокарта', wasm: 'Процесор', native: 'Сървър' };
+	const kind: Record<string, string> = {
+		webgpu: 'Видеокарта',
+		wasm: 'Процесор',
+		native: 'Компютър'
+	};
 	const when = (ms: number) => {
 		const s = Math.max(0, (Date.now() - ms) / 1000);
 		if (s < 60) return 'току-що';
@@ -95,7 +99,7 @@
 				<li data-testid="pending-device">
 					<span class="who">
 						<Icon name="phone" size={18} />
-						{kind[d.backend]} · {deviceDetail(d)}
+						{deviceTitle(d) ?? kind[d.backend]} · {deviceDetail(d)}
 					</span>
 					{#if admin}
 						<div class="acts">
@@ -170,7 +174,7 @@
 								<td class="check">
 									<input
 										type="checkbox"
-										aria-label="Избери {d.name ?? kind[d.backend]}"
+										aria-label="Избери {deviceTitle(d) ?? kind[d.backend]}"
 										checked={selected.includes(d.id)}
 										onchange={(e) =>
 											(selected = e.currentTarget.checked
@@ -197,7 +201,7 @@
 									</form>
 								{:else}
 									<div class="dev">
-										<strong>{d.name ?? kind[d.backend]}</strong>
+										<strong>{deviceTitle(d) ?? kind[d.backend]}</strong>
 										<span class="muted">{deviceDetail(d)}</span>
 									</div>
 								{/if}

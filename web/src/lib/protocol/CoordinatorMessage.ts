@@ -22,4 +22,9 @@ partials?: boolean,
  * This coordinator takes `diagnose` and `incident` messages (spec 0034); absent
  * (an older one) means no.
  */
-heal?: boolean, } | { "type": "assign", lease_id: string, unit_id: string, template: TemplateRef, params: JsonValue, lease_expires_at: number, } | { "type": "no_work", retry_after_ms: number, } | { "type": "cancel", lease_id: string, } | { "type": "ack", lease_id: string, accepted: boolean, } | { "type": "control", control: DeviceControl, max_power: number, } | { "type": "telemetry_stored", through: number, } | { "type": "advice", request_id: string, advice?: Advice, error?: string, } | { "type": "error", message: string, };
+heal?: boolean, 
+/**
+ * This computer's number in its network (spec 0071), and the name somebody gave
+ * it: what it is called on the network's pages, for its own screen.
+ */
+number?: number, name?: string, } | { "type": "assign", lease_id: string, unit_id: string, template: TemplateRef, params: JsonValue, lease_expires_at: number, } | { "type": "no_work", retry_after_ms: number, } | { "type": "cancel", lease_id: string, } | { "type": "ack", lease_id: string, accepted: boolean, } | { "type": "control", control: DeviceControl, max_power: number, } | { "type": "telemetry_stored", through: number, } | { "type": "advice", request_id: string, advice?: Advice, error?: string, } | { "type": "error", message: string, };

@@ -315,6 +315,14 @@ pub enum CoordinatorMessage {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[ts(as = "Option<bool>", optional)]
         heal: bool,
+        /// This computer's number in its network (spec 0071), and the name somebody gave
+        /// it: what it is called on the network's pages, for its own screen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        number: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        name: Option<String>,
     },
     Assign {
         lease_id: Uuid,

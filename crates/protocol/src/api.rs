@@ -551,6 +551,8 @@ pub enum DeviceStatus {
 pub struct DeviceView {
     pub id: Uuid,
     pub name: Option<String>,
+    /// The number of a computer with the app in its network (spec 0071).
+    pub number: Option<u32>,
     pub status: DeviceStatus,
     pub paused: bool,
     pub backend: Backend,
@@ -749,6 +751,8 @@ pub struct TelemetryTotals {
 pub struct DeviceTelemetry {
     pub device_id: Uuid,
     pub name: Option<String>,
+    /// The number of a computer with the app in its network (spec 0071).
+    pub number: Option<u32>,
     pub totals: TelemetryTotals,
 }
 

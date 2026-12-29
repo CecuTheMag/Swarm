@@ -41,6 +41,9 @@ export interface Setup {
 
 export interface Status {
 	setup: Setup;
+	/** What the network calls this computer (spec 0071); older agents do not say. */
+	number?: number | null;
+	name?: string | null;
 	connected: boolean;
 	computing: number;
 	completed: number;
