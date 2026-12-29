@@ -58,7 +58,8 @@ describe('summary', () => {
 		owner_network_id: null,
 		created_at: 0,
 		finished_at: 0,
-		hidden: false
+		hidden: false,
+		no_device: false
 	});
 
 	it('says each kind’s result in one line', () => {
