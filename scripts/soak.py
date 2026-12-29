@@ -60,6 +60,17 @@ def rss_kib(pid):
     return (int(parts[0]), float(parts[1])) if len(parts) == 2 else (0, 0.0)
 
 
+def open_files(pid):
+    """What the process holds open, and the most it may (0 where there is no /proc)."""
+    try:
+        held = len(os.listdir(f"/proc/{pid}/fd"))
+        with open(f"/proc/{pid}/limits") as f:
+            most = next(line.split()[3] for line in f if line.startswith("Max open files"))
+        return held, int(most)
+    except (OSError, ValueError):
+        return 0, 0
+
+
 def shell(host):
     """How to run a command on a device: by SSH, or right here for `local`."""
     if host == "local":
@@ -210,6 +221,7 @@ def sample(args, container, pid):
     """)
     for key, value in zip(METRICS[3:], q.split(",")):
         row[key] = int(value)
+    row["open_files"], row["open_files_most"] = open_files(pid)
     for host in args.devices.split():
         row[f"agent_rss_kib@{host}"] = remote_agent_rss(host)
         row[f"cpu_c@{host}"], row[f"gpu_c@{host}"] = remote_temps(host)
@@ -253,6 +265,10 @@ def judge(args, metrics, rows, started):
     g = growth(series, started + hour, end) if long_enough else None
     verdict("coordinator memory grows < 10 % after the first hour", None if g is None else g < 0.10,
             "the run is shorter than two hours" if g is None else f"{g:+.1%}")
+    lines.append(f"INFO  coordinator memory: most {max(v for _, v in series) // 1024} MiB")
+    files, allowed = max(m["open_files"] for m in metrics), metrics[-1]["open_files_most"]
+    verdict("the coordinator holds at most half the files it may", None if not allowed else files <= allowed / 2,
+            f"most at once {files} of {allowed}")
     for key in [k for k in metrics[0] if k.startswith("agent_rss_kib@")]:
         host = key[len("agent_rss_kib@"):]
         seen = any(m[key] > 0 for m in metrics)
@@ -347,7 +363,7 @@ def main():
             metrics_file.flush()
             print(f"{time.strftime('%H:%M')}  jobs done {row['jobs_done']} failed {row['jobs_failed']}  "
                   f"rss {row['coordinator_rss_kib'] // 1024} MiB  db {row['db_bytes'] // 2**20} MiB  "
-                  f"banned {row['clients_banned']}", flush=True)
+                  f"files {row['open_files']}  banned {row['clients_banned']}", flush=True)
             time.sleep(max(0, 60 - (time.time() - now)))
     finally:
         stop.set()

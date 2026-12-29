@@ -40,8 +40,8 @@ of the 40-class example school. About 360 jobs. Each result with a known answer 
 checked: π against the reference count, the search's best hits, the Python tests' solved
 count (MBPP's own solutions: all pass but three known ones).
 
-**Sampled every minute** (`scripts/soak.py`, into two CSV files): the coordinator's memory
-and CPU; PostgreSQL's size and connections; leases active and leases older than their
+**Sampled every minute** (`scripts/soak.py`, into two CSV files): the coordinator's memory,
+CPU and open files (it must hold at most half of what it may); PostgreSQL's size and connections; leases active and leases older than their
 maximum life; units decided; jobs queued, running, done and failed, and each finished
 job's time; clients banned (simulated cheaters against everyone else); each agent's
 memory, over SSH.
