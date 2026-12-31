@@ -67,6 +67,12 @@ fn client(timeout: Duration) -> reqwest::Client {
 
 /// A coordinator's address as typed: `https://host[:port]`, or plain `http` on this
 /// machine (development). Nothing after the host.
+/// Whether an address's host (and port) is this computer itself, where `http` is safe.
+pub fn this_computer(host: &str) -> bool {
+    let name = host.split_once(':').map_or(host, |(name, _)| name);
+    name == "127.0.0.1" || name == "localhost"
+}
+
 pub fn server_origin(text: &str) -> Result<String, String> {
     let t = text.trim().trim_end_matches('/');
     let (scheme, host) = t
@@ -75,7 +81,7 @@ pub fn server_origin(text: &str) -> Result<String, String> {
     if host.is_empty() || host.contains(['/', '@', ' ', '?', '#']) {
         return Err("only the address of the server, e.g. https://swarmrelay.duckdns.org".into());
     }
-    let local = host.starts_with("127.0.0.1") || host.starts_with("localhost");
+    let local = this_computer(host);
     match scheme {
         "https" => Ok(format!("https://{host}")),
         "http" if local => Ok(format!("http://{host}")),
@@ -386,6 +392,8 @@ mod tests {
             "http://127.0.0.1:7700"
         );
         assert!(server_origin("http://evil.example").is_err());
+        assert!(server_origin("http://127.0.0.1.evil.example").is_err());
+        assert!(server_origin("http://localhost.evil.example:7700").is_err());
         assert!(server_origin("https://a.example/path").is_err());
         assert!(server_origin("swarmrelay.duckdns.org").is_err());
     }

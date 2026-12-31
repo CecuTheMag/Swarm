@@ -125,9 +125,7 @@ fn server_of(url: &str) -> Result<String, String> {
     }
     match scheme {
         "wss" | "https" => Ok(format!("https://{host}")),
-        "ws" | "http" if host.starts_with("127.0.0.1") || host.starts_with("localhost") => {
-            Ok(format!("http://{host}"))
-        }
+        "ws" | "http" if account::this_computer(host) => Ok(format!("http://{host}")),
         _ => Err("only secure addresses".into()),
     }
 }
