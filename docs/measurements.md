@@ -113,7 +113,7 @@ simulated worker.
 There is three times as much code, and the share went down by two points. What decides
 results and who may do what stays the best covered: voting and bans (`db/results.rs`) 98 % of
 lines, handing out units (`db/claims.rs`, `db/leases.rs`) 98–99 %, signing in (`auth.rs`,
-`second_step.rs`) 99 %, the timetable crate 98–100 %, the kernels 91–100 %, the GPU kernels
+`second_step.rs`) 99 %, the timetable search and its costs 99–100 %, the kernels 91–100 %, the GPU kernels
 98–99 %. The least covered needs what a test machine does not have: a language or picture
 model of many gigabytes (`writer.rs` 50 %, `painter.rs` 46 %), the download of the Python
 runtime (`python.rs` 38 %), the operating system's services (`service.rs` 57 %). These are
