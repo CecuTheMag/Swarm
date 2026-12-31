@@ -8,7 +8,7 @@
 # JOBS is the folder scripts/soak-jobs.py filled. AGENT_ARGS are more options for the agent
 # (`--model FILE`), RUNTIMES the folder with the Python runtime agents fetch. FRONT_HOST, this
 # machine's address, opens an encrypted way in on port 7743 for other computers' agents
-# (`--url wss://FRONT_HOST:7743/ws/worker --ca OUT/tls/ca.crt`).
+# (`--url wss://FRONT_HOST:7743/ws/worker --ca OUT/tls/ca.pem`).
 # DB_PORT moves the database from 7732, where the development one may be running.
 # DEVICES names the computers whose memory and heat are sampled: `local` and SSH hosts.
 set -euo pipefail
@@ -42,8 +42,10 @@ docker run -d --name "$NAME" -p "127.0.0.1:$DB:5432" -e POSTGRES_USER=swarm \
 trap stop EXIT INT TERM
 until docker exec "$NAME" pg_isready -q -h 127.0.0.1 -U swarm; do sleep 1; done
 
+# Two devices check each other: said here, since a development .env in a folder above may ask
+# for one, and then nothing is checked.
 DATABASE_URL="postgres://swarm:$password@127.0.0.1:$DB/swarm_soak" COORDINATOR_ADDR="127.0.0.1:$API" \
-  SWARM_SUBMIT_TOKEN="$SOAK_TOKEN" SWARM_RUNTIMES="$RUNTIMES" RUST_LOG=info,sqlx=warn \
+  SWARM_REDUNDANCY=2 SWARM_OPEN_PUBLIC=0 SWARM_SUBMIT_TOKEN="$SOAK_TOKEN" SWARM_RUNTIMES="$RUNTIMES" RUST_LOG=info,sqlx=warn \
   "$BIN/coordinator" >"$OUT/coordinator.log" 2>&1 &
 coordinator=$!
 pids+=("$coordinator")
@@ -63,6 +65,9 @@ for i in $(seq 10); do
   # Ten at a time stay for 5 to 30 minutes and come back as new devices.
   start "visitors-$i" bash -c "trap 'kill \$!; exit' TERM; while :; do '$BIN/sim-worker' --url '$url' -w 10 --delay-ms 300 --duration \$((RANDOM % 1500 + 300)) & wait \$!; sleep 5; done"
 done
+# The cheaters come to a network that is there: three that agree would outvote the first few
+# honest devices of an empty one.
+sleep 35
 start cheaters "$BIN/sim-worker" --url "$url" -w 5 --cheat-rate 1
 start colluders "$BIN/sim-worker" --url "$url" -w 3 --cheat-rate 1 --cheat-mode constant
 # shellcheck disable=SC2086
