@@ -85,8 +85,8 @@
 			<p class="notice bad" role="alert"><Icon name="alert" size={18} />Не успя: {agent.error}</p>
 		{:else}
 			<p class="small muted fine">
-				Агентът тръгва с компютъра и работи на заден план. Спирате го от тук или от иконата в
-				лентата горе.
+				Рояк тръгва с компютъра и работи на заден план. Спирате го оттук или от иконата му до
+				часовника.
 			</p>
 		{/if}
 		<button class="ghost skip" onclick={onskip} disabled={!!agent.busy}>

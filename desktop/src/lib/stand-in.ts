@@ -148,7 +148,7 @@ export async function standIn<T>(cmd: string, a: Record<string, unknown>): Promi
 					by: 'peer',
 					cause: 'The download was cut short.',
 					explanation:
-						'Изтеглената среда за Python беше непълна. Агентът я изтегли отново и я провери.',
+						'Изтеглената среда за Python беше непълна. Рояк я изтегли отново и я провери.',
 					healed: true,
 					seconds: 41
 				},

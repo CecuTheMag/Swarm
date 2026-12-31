@@ -43,7 +43,7 @@
 			<Icon name="globe" size={16} />Сайтът
 		</button>
 		<button class="secondary" onclick={() => api.openPage(`${SOURCE}/blob/main/docs/agent.md`)}>
-			<Icon name="info" size={16} />Как работи агентът
+			<Icon name="info" size={16} />Как работи
 		</button>
 		<button class="secondary" onclick={() => api.openPage(SOURCE)}>
 			<Icon name="code" size={16} />Изходен код
@@ -55,12 +55,12 @@
 	<div>
 		<h2 id="remove-h">Премахване</h2>
 		<p class="small muted">
-			Спира агента и изтрива всичко, което пази на компютъра: идентификатора, настройките и
+			Спира изчисленията и изтрива всичко, което пази на компютъра: идентификатора, настройките и
 			дневника. Приложението остава, за да го включите отново.
 		</p>
 	</div>
 	<ConfirmButton
-		label={agent.busy ?? 'Премахни агента'}
+		label={agent.busy ?? 'Премахни от компютъра'}
 		confirm="Сигурни ли сте? Натиснете отново"
 		onconfirm={() => agent.uninstall()}
 		size="md"

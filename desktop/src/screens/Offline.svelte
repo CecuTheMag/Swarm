@@ -8,7 +8,7 @@
 	const args = $derived(agent.status?.setup.args.length ? agent.status.setup.args : null);
 
 	function restart() {
-		agent.install(args ?? toArgs(DEFAULTS), 'Стартира агента…');
+		agent.install(args ?? toArgs(DEFAULTS), 'Стартира…');
 	}
 </script>
 
@@ -16,9 +16,9 @@
 	<div class="notice warn">
 		<Icon name="alert" size={18} />
 		<div>
-			<b>Агентът не отговаря.</b>
-			Може да се стартира в момента или да е спрян. Проверяваме отново на всяка секунда и
-			половина.
+			<b>Изчисленията не отговарят.</b>
+			Може да тръгват в момента или да са спрени. Изчакайте малко; ако не се оправи, натиснете
+			„Стартирай отново“.
 		</div>
 	</div>
 	<div class="actions">

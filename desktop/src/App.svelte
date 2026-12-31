@@ -35,7 +35,7 @@
 	];
 	const team: Item[] = [
 		{ id: 'jobs', label: 'Задачи', icon: 'atom' },
-		{ id: 'agent', label: 'Агент', icon: 'code' }
+		{ id: 'agent', label: 'Агент за код', icon: 'code' }
 	];
 	const order: Screen[] = [...here, ...team].map((n) => n.id);
 	let screen = $state<Screen>('overview');
@@ -138,7 +138,7 @@
 							><i class="dot"></i>Компютърът не е включен</button
 						>
 					{:else if agent.offline}
-						<span class="tone off"><i class="dot"></i>Агентът не отговаря</span>
+						<span class="tone off"><i class="dot"></i>Не отговаря</span>
 					{:else if now}
 						<span class="tone {now.tone}"
 							><i class="dot" class:pulse={now.tone === 'computing'}></i>{now.title}</span

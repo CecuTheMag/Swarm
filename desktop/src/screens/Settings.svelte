@@ -169,7 +169,7 @@
 		{:else if saved}
 			<span class="ok"><Icon name="check" size={16} />Настройките са приложени.</span>
 		{:else}
-			<span class="muted small">Агентът ще се рестартира с новите настройки за секунда.</span>
+			<span class="muted small">Рояк ще се рестартира с новите настройки за секунда.</span>
 			<div class="actions">
 				<button class="ghost" onclick={() => (draft = null)}>Откажи</button>
 				<button onclick={apply} disabled={!networkReady}>Приложи</button>
