@@ -27,6 +27,22 @@
 				<Icon name="grid" size={20} /><span>Моите мрежи</span><Icon name="chevron" size={18} />
 			</a>
 		</li>
+		<li>
+			<a href={resolve('/guide')}>
+				<Icon name="info" size={20} /><span>Ръководство</span><Icon name="chevron" size={18} />
+			</a>
+		</li>
+		<li>
+			<a href={resolve('/download')}>
+				<Icon name="chip" size={20} /><span>Приложение за компютър</span>
+				<Icon name="chevron" size={18} />
+			</a>
+		</li>
+		<li>
+			<a href={resolve('/privacy')}>
+				<Icon name="lock" size={20} /><span>Поверителност</span><Icon name="chevron" size={18} />
+			</a>
+		</li>
 	</ul>
 	<p class="muted fine">
 		Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни. ©

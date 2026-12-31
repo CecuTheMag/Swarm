@@ -201,6 +201,15 @@
 			{@html qr}
 		</div>
 		<CopyField value={joinUrl} label="Връзка за включване" testid="join-link" />
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+		<a
+			class="button secondary sm poster"
+			href={`${resolve('/download')}${view.public ? '' : `?code=${view.join_code}`}`}
+			data-testid="to-download"
+		>
+			Приложение за компютър
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		<a class="button secondary sm poster" href={resolve('/app/n/[id]/poster', { id })}>
 			Плакат за вратата на кабинета
 		</a>

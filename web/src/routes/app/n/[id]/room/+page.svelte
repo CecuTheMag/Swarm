@@ -109,9 +109,13 @@
 			<p class="muted">Зареждане…</p>
 		{:else if installer === 'none'}
 			<p class="notice" data-testid="no-installer">
-				Инсталаторът още не е качен на този сайт. Дотогава отворете на компютрите връзката от
-				„Начало“ в браузър.
+				Инсталаторът за цял кабинет още не е качен на този сайт. Дотогава сложете обикновеното
+				приложение на всеки компютър: не иска администратор.
 			</p>
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+			<a class="button" href={`${resolve('/download')}?code=${view.join_code}`}>
+				Приложение за компютър
+			</a>
 		{:else}
 			<ol class="steps">
 				<li>

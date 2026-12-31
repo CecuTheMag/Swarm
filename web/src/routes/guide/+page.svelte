@@ -119,16 +119,14 @@
 		<ol>
 			<li>
 				Отворете
-				<a href="https://github.com/CecuTheMag/Swarm/releases/latest" rel="external">
-					страницата за изтегляне
-				</a>
-				и вземете файла за вашата система: <code>…-setup.exe</code> за Windows, <code>.dmg</code> за
-				macOS, <code>.AppImage</code>, <code>.deb</code> или <code>.rpm</code> за Linux.
+				<a href={resolve('/download')}>„Приложение за компютър“</a>. Страницата сама предлага файла
+				за вашата система.
 			</li>
 			<li>
 				Отворете файла. На Windows не са нужни права на администратор. Приложението още не е
 				подписано, затова Windows пита веднъж: натиснете „Повече информация“, после „Изпълни въпреки
-				това“. На Mac щракнете с десния бутон върху приложението и изберете „Отвори“.
+				това“. На Mac отворете „System Settings“ → „Privacy &amp; Security“ и до „Рояк“ натиснете
+				„Open Anyway“.
 			</li>
 			<li>
 				Изберете „Мрежа с код“ и поставете връзката за включване от „Начало“ на вашата мрежа.
@@ -467,10 +465,6 @@
 	}
 	.guide ol + p {
 		margin-top: var(--s-4);
-	}
-	/* A file name or a command is read whole. */
-	.guide li code {
-		white-space: nowrap;
 	}
 	.guide dt {
 		font-weight: 600;

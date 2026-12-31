@@ -20,7 +20,7 @@ SHA-256 in `SHA256SUMS`.
 
 The installers are not signed yet. Windows SmartScreen says "Windows protected your PC":
 choose **More info → Run anyway**. macOS says the package "cannot be opened because it
-is from an unidentified developer": right-click it, **Open**, then **Open** again.
+is from an unidentified developer": open **System Settings → Privacy & Security** and press **Open Anyway**.
 
 ## Or with the app
 

@@ -221,7 +221,7 @@
 								{/if}
 							</td>
 							<td class="num">{d.units_done}</td>
-							<td class="muted">{d.online ? 'сега' : when(d.last_seen_at)}</td>
+							<td class="muted last">{d.online ? 'сега' : when(d.last_seen_at)}</td>
 							{#if admin}
 								<td class="row-acts">
 									<button class="ghost sm" onclick={() => rename(d)} aria-label="Преименувай">
@@ -314,6 +314,9 @@
 	}
 	.dev .muted {
 		font-size: var(--text-xs);
+	}
+	.last {
+		white-space: nowrap;
 	}
 	.num {
 		font-variant-numeric: tabular-nums;

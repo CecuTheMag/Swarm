@@ -7,7 +7,8 @@
 
 ## Приложението за компютър
 
-Изданията за Windows, macOS и Linux са в GitHub Releases; `SHA256SUMS` е до файловете.
+Отворете https://swarmrelay.duckdns.org/download: страницата предлага файла за вашата система и
+казва стъпките. Всички издания са и в GitHub Releases; `SHA256SUMS` е до файловете.
 Приложението „Рояк“: [desktop/README.md](../desktop/README.md). Само агентът, без прозорец:
 [agent.md](agent.md). Инсталаторите не са подписани и системата предупреждава при първото пускане.
 

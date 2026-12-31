@@ -3,6 +3,7 @@
 | Какво | Адрес |
 |---|---|
 | Системата на живо | https://swarmrelay.duckdns.org |
+| Приложение за компютър | https://swarmrelay.duckdns.org/download |
 | Вход | https://swarmrelay.duckdns.org/login |
 | Ръководство за ролите | https://swarmrelay.duckdns.org/guide |
 | REST API (OpenAPI) | https://swarmrelay.duckdns.org/docs/api |

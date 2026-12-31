@@ -1204,7 +1204,9 @@
 		"Подготвя модела…": "Preparing the model…",
 		"Първата част от такава задача отнема повече време. Следващите са бързи.": "The first part of such a job takes longer. The next ones are fast.",
 		"Изтегля модела…": "Downloading the model…",
-		"{0} от {1} MB. Прави се веднъж, после моделът остава на устройството.": "{0} of {1} MB. This is done once; then the model stays on the device."
+		"{0} от {1} MB. Прави се веднъж, после моделът остава на устройството.": "{0} of {1} MB. This is done once; then the model stays on the device.",
+		"Да помага и без отворена страница?": "Want it to help without an open page?",
+		"Инсталирайте приложението": "Install the app"
 	},
 	"routes/+error.svelte": {
 		"{0} · Рояк": "{0} · Royak",
@@ -1248,7 +1250,9 @@
 		"Пазител на кошера": "Keeper of the hive",
 		"тайни {0}/6": "secrets {0}/6",
 		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без профил за доброволците.": "A volunteer supercomputer in the browser. Open source, nothing to install, no account for volunteers.",
-		"Поверителност": "Privacy"
+		"Поверителност": "Privacy",
+		"Приложение": "App",
+		"Приложение за компютър": "App for computers"
 	},
 	"routes/access/+page.svelte": {
 		"Молбата е изпратена": "Your request has been sent",
@@ -1275,7 +1279,8 @@
 		"Администрация": "Administration",
 		"Молби за достъп": "Requests for access",
 		"Моят профил": "My account",
-		"Изход": "Sign out"
+		"Изход": "Sign out",
+		"Ръководство": "Guide"
 	},
 	"routes/app/+page.svelte": {
 		"собственик": "owner",
@@ -1383,7 +1388,6 @@
 		"Може да е изтрита или да нямате достъп до нея.": "It may have been deleted, or you may not have access to it.",
 		"Към мрежите": "To the networks",
 		"Мрежи": "Networks",
-		"Общата мрежа": "The public network",
 		"Мрежа": "Network",
 		"на пауза": "paused",
 		"{0} на линия": "{0} online",
@@ -1426,7 +1430,8 @@
 		"Направи опит": "Run an experiment",
 		"Епидемия, махало, магнит и още, с много настройки": "Epidemic, pendulum, magnet and more, with many settings",
 		"Познай белтъка": "Which protein is it",
-		"Кой е, на кое животно прилича и какво се е променило": "What it is, which animal's it is like, and what has changed"
+		"Кой е, на кое животно прилича и какво се е променило": "What it is, which animal's it is like, and what has changed",
+		"Приложение за компютър": "App for computers"
 	},
 	"routes/app/n/[id]/api/+page.svelte": {
 		"API · {0} · Рояк": "API · {0} · Royak",
@@ -2097,7 +2102,6 @@
 	},
 	"routes/app/n/[id]/start/experiment/+page.svelte": {
 		"Напишете от колко, до колко и на колко реда.": "Write from what, to what and in how many rows.",
-		"Опитите се пускат в собствена мрежа. В общата мрежа всяка програма минава през преглед.": "Experiments run in a network of your own. In the shared network every program is reviewed first.",
 		"Опит с много настройки": "Experiment with many settings",
 		"Едно и също изчисление много пъти, всеки път с други числа. Компютрите си поделят редовете, а вие виждате какво се променя.": "The same calculation many times, each time with other numbers. The computers share the rows, and you see what changes.",
 		"Пусни опита": "Run the experiment",
@@ -2123,7 +2127,10 @@
 		"Изтегли за Excel": "Download for Excel",
 		"Попълнена таблица от Excel": "A filled-in table from Excel",
 		"И още {0}.": "And {0} more.",
-		"Опити може да смята всеки компютър или телефон с отворена страница на Рояк.": "Any computer or phone with Royak's page open can compute experiments."
+		"Опити може да смята всеки компютър или телефон с отворена страница на Рояк.": "Any computer or phone with Royak's page open can compute experiments.",
+		"Опитът иска своя мрежа": "An experiment needs your own network",
+		"В общата мрежа всяка програма минава през преглед. В своя мрежа опитът тръгва веднага. Създава се за минута: само име.": "In the public network every program is reviewed first. In your own network the experiment starts at once. Creating one takes a minute: just a name.",
+		"Към моите мрежи": "To my networks"
 	},
 	"routes/app/n/[id]/start/protein/+page.svelte": {
 		"Изчакайте белтъците да се заредят.": "Wait for the proteins to load.",
@@ -2156,8 +2163,6 @@
 		"Изберете запис.": "Choose a recording.",
 		"Записът се качва…": "Uploading the recording…",
 		"Записът се качва: {0} %": "Uploading the recording: {0}%",
-		"Не и в общата мрежа": "Not on the public network",
-		"Записите са лични, затова се превръщат в текст само в собствена мрежа, от вашите компютри.": "Recordings are private, so they are turned into text only in your own network, by your own computers.",
 		"Превърни запис в текст": "Turn a recording into text",
 		"Урок, среща или разговор до 3 часа става текст с времена и субтитри. Записът стига само до компютрите на тази мрежа и се изтрива, щом текстът е готов.": "A lesson, meeting or conversation of up to 3 hours becomes text with times and subtitles. The recording reaches only this network's computers and is deleted as soon as the text is ready.",
 		"Превърни в текст": "Turn into text",
@@ -2172,7 +2177,10 @@
 		"На български една на девет думи излиза грешна: прегледайте текста, преди да го използвате.": "In Bulgarian one word in nine comes out wrong: read the text through before using it.",
 		"Имена и термини, които се чуват в записа (по желание)": "Names and terms said in the recording (optional)",
 		"Менделеев, валентност, Стара Загора": "Mendeleev, valence, Stara Zagora",
-		"Така излизат изписани вярно. Само такива, които наистина се чуват: чуждите пречат.": "They then come out spelled right. Only ones that are really said: others get in the way."
+		"Така излизат изписани вярно. Само такива, които наистина се чуват: чуждите пречат.": "They then come out spelled right. Only ones that are really said: others get in the way.",
+		"Записът иска своя мрежа": "A recording needs your own network",
+		"Записите са лични, затова се превръщат в текст само от вашите компютри, не в общата мрежа. Своя мрежа се създава за минута: само име.": "Recordings are private, so only your own computers turn them into text, not the public network. Creating your own network takes a minute: just a name.",
+		"Към моите мрежи": "To my networks"
 	},
 	"routes/app/n/[id]/start/texts/+page.svelte": {
 		"Не е обикновен текст: {0}. Копирайте текста и го поставете в полето.": "Not plain text: {0}. Copy the text and paste it into the field.",
@@ -2323,13 +2331,6 @@
 		"Устойчивост": "Resilience",
 		"Демонстрация пред публика: изключете устройство, прекъснете връзката му или добавете измамник и гледайте как мрежата се справя. Задачата завършва вярно, а измамникът се хваща за секунди.": "A demonstration for an audience: switch off a device, cut its connection or add a cheater, and watch how the network copes. The job finishes correctly, and the cheater is caught within seconds.",
 		"Приложението „Рояк“ за Windows, macOS и Linux стартира заедно с компютъра и смята, докато никой не го ползва. Щом някой седне пред него, спира. Ползва видеокартата и всички ядра, затова един компютър с приложението върши повече от отворена страница.": "The Royak app for Windows, macOS and Linux starts with the computer and computes while nobody is using it. As soon as someone sits down, it stops. It uses the graphics card and all cores, so one computer with the app does more than an open page.",
-		"страницата за изтегляне": "the download page",
-		"и вземете файла за вашата система:": "and take the file for your system:",
-		"за Windows,": "for Windows,",
-		"за macOS,": "for macOS,",
-		"или": "or",
-		"за Linux.": "for Linux.",
-		"Отворете файла. На Windows не са нужни права на администратор. Приложението още не е подписано, затова Windows пита веднъж: натиснете „Повече информация“, после „Изпълни въпреки това“. На Mac щракнете с десния бутон върху приложението и изберете „Отвори“.": "Open the file. On Windows you do not need administrator rights. The app is not signed yet, so Windows asks once: press “More info”, then “Run anyway”. On a Mac, right-click the app and choose “Open”.",
 		"Изберете „Мрежа с код“ и поставете връзката за включване от „Начало“ на вашата мрежа. Приложението показва името на мрежата, за да сте сигурни, че е тази.": "Choose “Network with a code” and paste the join link from “Home” of your network. The app shows the network's name, so you can be sure it is the right one.",
 		"Натиснете „Включи компютъра“. Готово: компютърът се появява в раздел „Компютри“ и започва работа, когато е свободен.": "Press “Connect the computer”. Done: the computer appears under “Computers” and starts working when it is free.",
 		"По подразбиране компютърът смята, след като 5 минути никой не е пипал клавиатурата и мишката. Спира при батерия под 30 %, на връзка с плащане по трафик и докато програма държи екрана включен, например филм или презентация. Паузата, мощността и всичко останало се сменят в приложението. Оттам се и премахва: „За Рояк“.": "By default the computer computes after nobody has touched the keyboard and mouse for 5 minutes. It stops when the battery is under 30%, on a metered connection, and while a program keeps the screen on, for example a film or a presentation. The pause, the power and everything else are changed in the app. It is also removed from there: “About Royak”.",
@@ -2424,7 +2425,10 @@
 		"Устройствата сравняват търсения белтък буква по буква с избраните: 231 белтъка на животни или всички 20 429 проверени човешки белтъка. Класацията казва на кое животно е всеки и колко букви са еднакви, а „Подравняване“ показва къде точно се различават. Данните са от UniProt.": "The devices compare the protein letter by letter with those chosen: 231 proteins of animals, or all 20,429 reviewed human proteins. The ranking says which animal each belongs to and how many letters are the same, and “Alignment” shows exactly where they differ. The data are from UniProt.",
 		"Собствена програма е модул на WebAssembly без достъп до мрежата, файловете и часовника. Тя се качва в раздел „Програми“, проверява се при качване и работи веднага в мрежата ви. За общата мрежа ѝ трябва одобрение. Примери на Rust и на C има в хранилището (": "A program of your own is a WebAssembly module with no access to the network, files or the clock. It is uploaded in the “Programs” section, checked on upload, and works at once in your network. For the public network it needs approval. There are examples in Rust and in C in the repository (",
 		"За Python и JavaScript има готов клиент в един файл, а": "For Python and JavaScript there is a ready client in one file, and",
-		"е и команда за терминала. В раздел „API“ на мрежата създавате ключ и намирате първата задача от няколко реда.": "is also a command for the terminal. In your network's “API” section you create a key and find a first job of a few lines."
+		"е и команда за терминала. В раздел „API“ на мрежата създавате ключ и намирате първата задача от няколко реда.": "is also a command for the terminal. In your network's “API” section you create a key and find a first job of a few lines.",
+		"„Приложение за компютър“": "“App for computers”",
+		". Страницата сама предлага файла за вашата система.": ". The page itself offers the file for your system.",
+		"Отворете файла. На Windows не са нужни права на администратор. Приложението още не е подписано, затова Windows пита веднъж: натиснете „Повече информация“, после „Изпълни въпреки това“. На Mac отворете „System Settings“ → „Privacy &amp; Security“ и до „Рояк“ натиснете „Open Anyway“.": "Open the file. On Windows no administrator rights are needed. The app is not signed yet, so Windows asks once: click “More info”, then “Run anyway”. On a Mac open “System Settings” → “Privacy &amp; Security” and click “Open Anyway” next to “Royak”."
 	},
 	"routes/invite/[token]/+page.svelte": {
 		"собственик": "an owner",
@@ -2605,7 +2609,6 @@
 		"Компютърен кабинет с Windows": "A computer room with Windows",
 		"Инсталира се веднъж на всеки компютър, от администратор. След това компютърът помага сам, когато никой не го ползва, и без някой да е влязъл в него.": "It is installed once on each computer, by an administrator. After that the computer helps by itself when nobody uses it, even with nobody signed in.",
 		"Зареждане…": "Loading…",
-		"Инсталаторът още не е качен на този сайт. Дотогава отворете на компютрите връзката от „Начало“ в браузър.": "The installer is not on this site yet. Until then, open the link from “Home” in a browser on the computers.",
 		"Изтеглете файла.": "Download the file.",
 		"Един и същ е за всички компютри. Кодът на мрежата е в името му, затова не го преименувайте.": "It is the same for all computers. The network's code is in its name, so do not rename it.",
 		"Изтегли за Windows ({0})": "Download for Windows ({0})",
@@ -2628,7 +2631,9 @@
 		"Дотук всичко е наред.": "All is well so far.",
 		"Всичко е наред.": "All is well.",
 		"Компютър без име": "Computer without a name",
-		"Одобри": "Approve"
+		"Одобри": "Approve",
+		"Инсталаторът за цял кабинет още не е качен на този сайт. Дотогава сложете обикновеното приложение на всеки компютър: не иска администратор.": "The installer for a whole computer lab is not on this site yet. Until then, put the ordinary app on each computer: it needs no administrator.",
+		"Приложение за компютър": "App for computers"
 	},
 	"routes/app/n/[id]/room/sheet/+page.svelte": {
 		"Лист за администратора · {0} · Рояк": "Sheet for the administrator · {0} · Royak",
@@ -3020,7 +3025,10 @@
 		"Самопроверка": "Self-test",
 		"Провери сам": "Check it yourself",
 		"Моите мрежи": "My networks",
-		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни. © {0} Рояк · GPL-3.0": "A volunteer supercomputer in the browser. Open source, nothing to install, no personal data. © {0} Royak · GPL-3.0"
+		"Доброволен суперкомпютър в браузъра. Отворен код, без инсталиране, без лични данни. © {0} Рояк · GPL-3.0": "A volunteer supercomputer in the browser. Open source, nothing to install, no personal data. © {0} Royak · GPL-3.0",
+		"Ръководство": "Guide",
+		"Приложение за компютър": "App for computers",
+		"Поверителност": "Privacy"
 	},
 	"lib/home/Proof.svelte": {
 		"устройства наведнъж в натоварващите тестове": "devices at once in the load tests",
@@ -3054,7 +3062,8 @@
 		"Училищните компютри стоят без работа по-голямата част от денонощието. С приложението Рояк те смятат, докато никой не ги ползва, и спират, щом някой седне пред тях. На Windows се инсталира без администраторски права, а където и това не може, стига отворена страница.": "School computers stand idle for most of the day. With the Royak app they compute while nobody uses them, and stop as soon as someone sits down. On Windows it installs without administrator rights, and where even that is not possible, an open page is enough.",
 		"Как се добавя кабинет": "How to add a lab",
 		"учебни часове": "lessons",
-		"кабинетът смята": "the lab computes"
+		"кабинетът смята": "the lab computes",
+		"Изтегли приложението": "Download the app"
 	},
 	"lib/home/Steps.svelte": {
 		"Отворете страницата": "Open the page",
@@ -3110,5 +3119,61 @@
 	},
 	"routes/+page.svelte": {
 		"Рояк · суперкомпютър от устройствата около нас": "Royak · a supercomputer made of the devices around us"
+	},
+	"routes/download/+page.svelte": {
+		"Приложението за компютър · Рояк": "The app for computers · Royak",
+		"Рояк за вашия компютър": "Royak for your computer",
+		"Приложението помага, докато никой не ползва компютъра, и спира, щом някой го докосне. Инсталира се веднъж, без профил.": "The app helps while nobody uses the computer and stops as soon as someone touches it. You install it once, with no account.",
+		"На телефон не се инсталира нищо": "Nothing to install on a phone",
+		"Телефонът помага направо от браузъра.": "A phone helps straight from the browser.",
+		"Включи телефона": "Connect the phone",
+		"За компютъра си отворете на него тази връзка:": "For your computer, open this link on it:",
+		"Връзка към тази страница": "Link to this page",
+		"Изтегляне": "Download",
+		"Система на компютъра": "The computer's system",
+		"Изтегли за Windows": "Download for Windows",
+		"Windows 10 и 11 · {0} MB": "Windows 10 and 11 · {0} MB",
+		"Отворете изтегления файл.": "Open the downloaded file.",
+		"Не са нужни права на администратор.": "No administrator rights are needed.",
+		"Ако Windows покаже син прозорец": "If Windows shows a blue window",
+		", натиснете „Повече информация“ и после „Изпълни въпреки това“. Пита само веднъж.": ", click “More info” and then “Run anyway”. It asks only once.",
+		"Изтегли за macOS": "Download for macOS",
+		"macOS 12 или по-нова, Apple и Intel · {0} MB": "macOS 12 or newer, Apple and Intel · {0} MB",
+		"Отворете изтегления файл": "Open the downloaded file",
+		"и преместете „Рояк“ в папката „Applications“.": "and move “Royak” to the “Applications” folder.",
+		"Отворете „Рояк“.": "Open “Royak”.",
+		"Първия път macOS ще откаже. Отворете „System Settings“ → „Privacy &amp; Security“ и до „Рояк“ натиснете „Open Anyway“.": "The first time macOS will refuse. Open “System Settings” → “Privacy &amp; Security” and click “Open Anyway” next to “Royak”.",
+		"Изтегли .deb": "Download .deb",
+		"Изтегли .rpm": "Download .rpm",
+		"Изтегли AppImage": "Download AppImage",
+		"Всички останали · {0} MB": "All others · {0} MB",
+		"Отворете файла": "Open the file",
+		"и изберете „Инсталирай“. За AppImage първо разрешете изпълнението му: десен бутон, „Свойства“, „Разреши изпълнение като програма“.": "and choose “Install”. For AppImage, first allow it to run: right-click, “Properties”, “Allow executing as a program”.",
+		"Намерете „Рояк“": "Find “Royak”",
+		"сред програмите и го отворете.": "among your programs and open it.",
+		"Въпроси": "Questions",
+		"Защо компютърът ме предупреждава?": "Why does my computer warn me?",
+		"Windows и macOS предупреждават за всяка програма без платен цифров подпис. Рояк още няма такъв. Кодът му е": "Windows and macOS warn about every program without a paid digital signature. Royak has none yet. Its code is",
+		"отворен": "open",
+		", а файла можете да сверите с": ", and you can compare the file with",
+		"контролните суми (SHA-256)": "the checksums (SHA-256)",
+		"Как го спирам или махам?": "How do I stop or remove it?",
+		"„Пауза“ в приложението спира изчисленията веднага. За да го махнете, отворете „За Рояк“ → „Премахни“, после деинсталирайте приложението като всяко друго.": "“Pause” in the app stops computing at once. To remove it, open “About Royak” → “Remove”, then uninstall the app like any other.",
+		"Може ли без инсталиране?": "Can I skip installing?",
+		"Да.": "Yes.",
+		"Отворете страницата за включване": "Open the joining page",
+		"и я оставете отворена. Приложението само прави същото без отворен браузър.": "and leave it open. The app only does the same without an open browser.",
+		"Имам цял компютърен кабинет": "I have a whole computer lab",
+		"За кабинет с Windows има отделен инсталатор, който не пита нищо. Намира се в „Начало“ на": "For a lab with Windows there is a separate installer that asks nothing. It is on “Home” of",
+		"вашата мрежа": "your network",
+		", под „Цял кабинет с Windows“.": ", under “A whole room with Windows”.",
+		"Версия {0} ·": "Version {0} ·",
+		"всички файлове": "all files",
+		"В приложението изберете „Мрежа с код“": "In the app choose “Network with a code”",
+		"и поставете тази връзка:": "and paste this link:",
+		"Връзка на мрежата": "The network's link",
+		"Натиснете „Включи компютъра“.": "Click “Connect the computer”.",
+		"Имате код от училище? Изберете първо „Мрежа с код“ и го въведете.": "Have a code from school? Choose “Network with a code” first and enter it.",
+		"Готово. Компютърът започва да помага, когато го оставите за 5 минути.": "Done. The computer starts helping when you leave it for 5 minutes."
 	}
 }

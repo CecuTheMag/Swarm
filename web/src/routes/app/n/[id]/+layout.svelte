@@ -83,7 +83,7 @@
 	<a class="back" href={`${resolve('/app')}?all`}><Icon name="chevron" size={18} /> Мрежи</a>
 	<header class="net-head">
 		<div>
-			<span class="eyebrow">{current.view.public ? 'Общата мрежа' : 'Мрежа'}</span>
+			{#if !current.view.public}<span class="eyebrow">Мрежа</span>{/if}
 			<h1 data-testid="network-title">{current.name}</h1>
 		</div>
 		<div class="head-badges">

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The same calculation with many settings (spec 0063): an experiment, a table, one button.
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import {
 		EXPERIMENTS,
 		fill,
@@ -82,9 +83,15 @@
 </script>
 
 {#if network.view?.public}
-	<p class="notice">
-		Опитите се пускат в собствена мрежа. В общата мрежа всяка програма минава през преглед.
-	</p>
+	<div class="card own">
+		<h2>Опитът иска своя мрежа</h2>
+		<p class="muted">
+			В общата мрежа всяка програма минава през преглед. В своя мрежа опитът тръгва веднага. Създава
+			се за минута: само име.
+		</p>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+		<a class="button" href={`${resolve('/app')}?all`}>Към моите мрежи</a>
+	</div>
 {:else}
 	<StartFrame
 		title="Опит с много настройки"

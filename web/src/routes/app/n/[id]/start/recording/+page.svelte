@@ -4,6 +4,7 @@
 	// will take are said before anything is sent.
 	import { onDestroy } from 'svelte';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import ReadyNote from '#lib/console/ReadyNote.svelte';
 	import StartFrame from '#lib/console/StartFrame.svelte';
 	import { useNetwork } from '#lib/console/networks.svelte.ts';
@@ -133,10 +134,13 @@
 
 {#if network.view?.public}
 	<div class="card">
-		<h2>Не и в общата мрежа</h2>
+		<h2>Записът иска своя мрежа</h2>
 		<p class="muted">
-			Записите са лични, затова се превръщат в текст само в собствена мрежа, от вашите компютри.
+			Записите са лични, затова се превръщат в текст само от вашите компютри, не в общата мрежа.
+			Своя мрежа се създава за минута: само име.
 		</p>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+		<a class="button" href={`${resolve('/app')}?all`}>Към моите мрежи</a>
 	</div>
 {:else}
 	<StartFrame

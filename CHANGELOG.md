@@ -7,6 +7,19 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ## [Unreleased]
 
+### Added
+
+- **Installing the app from the site.** `/download` offers the file for the computer it is
+  open on, with the steps its system asks for, and carries a network's join link into the app
+  ([0072](docs/specs/0072-download-page.md)).
+
+### Changed
+
+- The console keeps only links in its footer and has the guide in its sidebar; a recording
+  or an experiment in the public network says how to go on. Phones reach the guide and the
+  privacy page from the home page.
+- In the desktop app, "agent" now means only the one that writes code.
+
 ### Fixed
 
 - An invitation link ends when the member who made it is removed, loses the right to give

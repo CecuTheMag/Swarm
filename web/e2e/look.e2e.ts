@@ -108,7 +108,10 @@ test('the guide adds a lab with the app, and keeps the command line folded away'
 }) => {
 	await page.goto('/guide');
 	const app = page.locator('#app');
-	await expect(app.locator('ol > li').first()).toContainText('страницата за изтегляне');
+	await expect(app.getByRole('link', { name: 'Приложение за компютър' })).toHaveAttribute(
+		'href',
+		'/download'
+	);
 	const command = app.getByText('swarm-agent install --join КОД');
 	await expect(command).toBeHidden();
 	await app.locator('summary').click();

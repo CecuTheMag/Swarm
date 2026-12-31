@@ -41,6 +41,9 @@ CORS to any page; and by running the `swarm-agent` it ships with (`install`,
 
 ## Install
 
+The simplest way is the site's [/download](https://swarmrelay.duckdns.org/download): it offers
+the file for the computer it is open on.
+
 The installers are built by `.github/workflows/desktop-packages.yml` on each system, then
 installed and started there before they are kept; a tag `desktop-v<version>` publishes
 them as a release. Each carries its own `swarm-agent` and tray icon.
@@ -53,8 +56,8 @@ them as a release. Each carries its own `swarm-agent` and tray icon.
 | Fedora, RHEL, openSUSE | `swarm-desktop-<version>-1.x86_64.rpm` | `sudo dnf install ./swarm-desktop-*.rpm` |
 | Any Linux | `swarm-desktop_<version>_amd64.AppImage` | `chmod +x` it and run it. |
 
-Not signed yet: Windows SmartScreen asks once (**More info → Run anyway**), macOS asks
-once (right-click → **Open**).
+Not signed yet: Windows SmartScreen asks once (**More info → Run anyway**), macOS
+refuses once (**System Settings → Privacy & Security → Open Anyway**).
 
 ## Build
 

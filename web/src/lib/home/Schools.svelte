@@ -33,9 +33,12 @@
 				смятат, докато никой не ги ползва, и спират, щом някой седне пред тях. На Windows се
 				инсталира без администраторски права, а където и това не може, стига отворена страница.
 			</p>
-			<a class="more-link" href={resolve('/guide#app')}>
-				Как се добавя кабинет <Icon name="arrow" size={16} />
-			</a>
+			<div class="ways">
+				<a class="button" href={resolve('/download')}>Изтегли приложението</a>
+				<a class="more-link" href={resolve('/guide#app')}>
+					Как се добавя кабинет <Icon name="arrow" size={16} />
+				</a>
+			</div>
 		</div>
 		<div
 			class="lab"
@@ -71,6 +74,16 @@
 	.schools p {
 		margin: 0;
 		max-width: 56ch;
+	}
+	.ways {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--s-3) var(--s-5);
+		margin-top: var(--s-5);
+	}
+	.ways .more-link {
+		margin: 0;
 	}
 	.lab {
 		display: grid;

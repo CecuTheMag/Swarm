@@ -23,6 +23,7 @@ const OPEN: Record<string, string> = {
 	'/': '/',
 	'/guide': '/guide',
 	'/worker': '/worker',
+	'/download': '/download',
 	'/join': '/join',
 	'/login': '/login',
 	'/access': '/access',

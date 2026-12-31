@@ -71,6 +71,7 @@
 					<Icon name="bolt" size={16} /> Нова мрежа
 				</a>
 				<div class="me">
+					<a href={resolve('/guide')}><Icon name="info" size={16} /> Ръководство</a>
 					{#if account.me.is_admin}
 						<a
 							href={resolve('/app/admin')}

@@ -28,6 +28,7 @@
 		{ href: resolve('/') + '#how', label: 'Как работи', path: null },
 		{ href: resolve('/') + '#organisations', label: 'За организации', path: null },
 		{ href: resolve('/verify'), label: 'Провери сам', path: '/verify' },
+		{ href: resolve('/download'), label: 'Приложение', path: '/download' },
 		account.me
 			? { href: resolve('/app'), label: 'Моите мрежи', path: '/app' }
 			: { href: resolve('/login'), label: 'Вход', path: '/login' }
@@ -35,6 +36,8 @@
 	const here = (p: string | null) => (p && path.startsWith(p) ? 'page' : undefined);
 
 	const path = $derived(page.url.pathname);
+	// At work in the console the footer is only its links.
+	const working = $derived(path.startsWith(resolve('/app')));
 	// The projector page: dark, edge to edge, no footer.
 	const stage = $derived(path.startsWith('/render/') || /^\/app\/n\/[^/]+\/live$/.test(path));
 
@@ -163,14 +166,16 @@
 
 	{#if !stage}
 		<TabBar />
-		<footer class="foot">
+		<footer class="foot" class:working>
 			<div class="foot-inner">
-				<div class="statement">
-					<p class="eyebrow">Отворен код · GPL-3.0</p>
-					<p class="big">
-						Изчисленията принадлежат <span class="serif honey-text">на всички</span>.
-					</p>
-				</div>
+				{#if !working}
+					<div class="statement">
+						<p class="eyebrow">Отворен код · GPL-3.0</p>
+						<p class="big">
+							Изчисленията принадлежат <span class="serif honey-text">на всички</span>.
+						</p>
+					</div>
+				{/if}
 
 				<div class="cols">
 					<div class="foot-brand">
@@ -188,6 +193,7 @@
 						<ul>
 							<li><a href={resolve('/worker')}>Включи се</a></li>
 							<li><a href={resolve('/join')}>Включи се с код</a></li>
+							<li><a href={resolve('/download')}>Приложение за компютър</a></li>
 							<li><a href={resolve('/selftest')}>Самопроверка</a></li>
 							<li><a href={resolve('/verify')}>Провери сам</a></li>
 						</ul>
@@ -208,10 +214,12 @@
 				</div>
 
 				<!-- The wordmark: hold it until the honey runs. -->
-				<div class="wordmark" use:drip aria-hidden="true">
-					<span class="giant">РОЯК</span>
-					<span class="giant fill">РОЯК</span>
-				</div>
+				{#if !working}
+					<div class="wordmark" use:drip aria-hidden="true">
+						<span class="giant">РОЯК</span>
+						<span class="giant fill">РОЯК</span>
+					</div>
+				{/if}
 
 				<div class="legal">
 					<span>© {year} Рояк · GPL-3.0</span>
@@ -284,7 +292,7 @@
 			box-shadow var(--base) var(--ease);
 	}
 	.scrolled .inner {
-		max-width: min(var(--page), 980px);
+		max-width: min(var(--page), 1060px);
 		background: var(--glass-strong);
 		box-shadow:
 			inset 0 1px 0 var(--glass-highlight),
@@ -337,6 +345,7 @@
 		position: relative;
 		display: block;
 		padding: 8px 14px;
+		white-space: nowrap;
 		border-radius: var(--pill);
 		color: var(--muted);
 		text-decoration: none;
@@ -402,7 +411,7 @@
 	}
 
 	/* ---------- Phone: the tab bar navigates; the header keeps the mark and the theme ---------- */
-	@media (max-width: 860px) {
+	@media (max-width: 1080px) {
 		.links .narrow-hide {
 			display: none;
 		}
@@ -448,6 +457,13 @@
 		border-top: 1px solid var(--border);
 		display: grid;
 		gap: var(--s-7);
+	}
+	.foot.working {
+		margin-top: var(--s-6);
+	}
+	.foot.working .foot-inner {
+		padding-top: var(--s-6);
+		gap: var(--s-6);
 	}
 	.statement .big {
 		margin: 0;

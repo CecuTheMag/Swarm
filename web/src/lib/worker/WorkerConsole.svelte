@@ -378,6 +378,15 @@
 		</p>
 	{/if}
 
+	<!-- A phone has no app to install. -->
+	<p class="muted hint other for-computers">
+		Да помага и без отворена страница?
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() builds the path; only a query is added -->
+		<a href={`${resolve('/download')}${joinCode ? `?code=${joinCode}` : ''}`}>
+			Инсталирайте приложението
+		</a>.
+	</p>
+
 	<section class="stats" aria-label="Вашият принос">
 		<div class="card stat">
 			<div class="value" data-testid="accepted">{session.unitsAccepted}</div>
@@ -998,6 +1007,11 @@
 		}
 		.promises li + li {
 			border-top: 1px solid var(--border);
+		}
+	}
+	@media (pointer: coarse) {
+		.for-computers {
+			display: none;
 		}
 	}
 </style>
