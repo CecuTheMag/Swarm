@@ -40,7 +40,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "coordinator"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1652,7 +1652,7 @@ dependencies = [
 
 [[package]]
 name = "experiments"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "swarm-program",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "kernels"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "kernels-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "kernels",
  "serde_json",
@@ -2851,7 +2851,7 @@ dependencies = [
 
 [[package]]
 name = "lab-setup"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "os-probe",
  "protocol",
@@ -2951,7 +2951,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "live-check"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3625,7 +3625,7 @@ dependencies = [
 
 [[package]]
 name = "os-probe"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "windows-sys 0.61.2",
@@ -3878,7 +3878,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "programs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4506,7 +4506,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "protocol",
@@ -4735,7 +4735,7 @@ dependencies = [
 
 [[package]]
 name = "sim-worker"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5074,7 +5074,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swarm-program"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "syn"
@@ -5337,7 +5337,7 @@ dependencies = [
 
 [[package]]
 name = "timetable"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proptest",
  "serde",
@@ -5644,7 +5644,7 @@ dependencies = [
 
 [[package]]
 name = "tray"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "os-probe",
  "serde",
@@ -7223,7 +7223,7 @@ dependencies = [
 
 [[package]]
 name = "worker-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "aws-lc-rs",

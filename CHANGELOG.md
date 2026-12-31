@@ -7,7 +7,9 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ## [Unreleased]
 
-What the server runs now, after stage 1 of the competition. Specs in brackets.
+## [0.1.2] - 2026-12-31
+
+The server, the agent and the desktop app after stage 1 of the competition. Specs in brackets.
 
 ### Added
 
@@ -32,6 +34,10 @@ What the server runs now, after stage 1 of the competition. Specs in brackets.
   ([0029](docs/specs/0029-stragglers.md)), a proven restore ([0040](docs/specs/0040-restore.md)), daily checks of the live site ([0041](docs/specs/0041-live-check.md)), a failure
   drill ([0069](docs/specs/0069-failure-drill.md)) and a demo without internet ([0070](docs/specs/0070-demo-without-internet.md)).
 
+- **Signed updates.** The agent's releases are signed; an installed agent takes a newer one from
+  its coordinator and believes it only with the owner's signature ([0022](docs/specs/0022-native-agent.md)). Versions 0.1.1
+  and older carry no key: install this one over them once.
+
 ### Changed
 
 - The site says exactly how results are checked: a device that has proven itself computes most
@@ -46,6 +52,8 @@ What the server runs now, after stage 1 of the competition. Specs in brackets.
 - The timetable's table was cut on the right on a 1280 px screen.
 - The coordinator takes more than a thousand devices where the system allows it 1,024 open files.
 - Proven idle devices no longer compute known answers over and over.
+- One device keeps only its newest 200 fault records, so none can fill the disk.
+- The live channels that only tell accept messages of at most 4 KiB.
 
 ## [swarm-agent 0.1.1] - 2026-12-11
 
@@ -117,4 +125,5 @@ The version shown at the Национален есенен турнир по и�
   measured ([measurements](docs/measurements.md)).
 
 [Unreleased]: https://github.com/CecuTheMag/Swarm/compare/v0.1.0...HEAD
+[0.1.2]: https://github.com/CecuTheMag/Swarm/releases/tag/desktop-v0.1.2
 [0.1.0]: https://github.com/CecuTheMag/Swarm/releases/tag/v0.1.0
