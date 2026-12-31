@@ -1562,3 +1562,22 @@ coordinator, the database and the proxy were killed one after the other. **Both 
 57 and 59 s.** The work went on 1.4 to 1.9 s after each of the three was killed, the live view was never
 reloaded, and no page asked another machine for anything. The Wi-Fi itself was not switched off: the
 browsers were denied every other address, and the server parts have no way out by design.
+
+## The new home line (2026-12-31)
+
+The server moved to a fibre line (1000 / 700 Mbit/s by contract, router still a MikroTik wAP ac). The
+old line cut a visitor off after a few dozen new connections; the same checks were repeated from
+GitHub's runners.
+
+| What | Old line | New line |
+|---|---|---|
+| Speed test, down | 21.9 MB/s (2026-10-30, one stream) | 92 MB/s with one stream, 111 with six (server) |
+| Speed test, up | 4.5 MB/s (2026-10-30, one stream) | 38 to 39 MB/s with one stream, 76 to 77 with 8 and 16 (server) |
+| A new connection per request for 70 s | 0 of 3 visitors got through, cut off after 17 to 49 connections (2026-12-29) | 6 of 6 got through, 55 to 64 connections each |
+| 30 connections at once, 600 in all | not measured | 0 lost, median 0.50 s, worst 2.65 s |
+| 100 connections at once, 500 in all | not measured | 0 lost, median 0.58 s, worst 1.06 s |
+| A visitor downloads a 193 MB model file, 6 times | not measured; at most 4.8 MB/s, the line's upload | 14.8 to 17.8 MB/s |
+| Eight such downloads at once, 3 rounds | the same limit for all together | 46.9, 58.5 and 60.3 MB/s in all, for 25 s |
+| Live check from GitHub | 1 of 4 runs passed (2026-12-29) | 34 checks, 0 failed (one run) |
+
+The old and the new speed tests are the same service; the new one also used several streams.
