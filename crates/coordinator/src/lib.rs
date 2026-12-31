@@ -60,14 +60,31 @@ pub static MIGRATOR: Migrator = sqlx::migrate!();
 pub fn router(state: AppState) -> Router {
     let updates = state.config.agent_updates.clone();
     let runtimes = state.config.runtimes.clone();
-    // What takes more than axum's 2 MiB takes it only from someone known (spec 0056).
-    let large = |mib: usize| {
-        (
-            middleware::from_fn_with_state(state.clone(), auth::known_before_large),
-            DefaultBodyLimit::max(mib << 20),
-        )
+    let app = platform_routes()
+        .merge(account_routes())
+        .merge(network_routes())
+        .merge(job_routes())
+        .merge(live_routes())
+        .merge(large_routes(&state))
+        .with_state(state);
+    // The native agent's signed updates (spec 0022): files only; the agents check the
+    // signature, so serving them needs no trust.
+    let app = match updates {
+        Some(dir) => app.nest_service("/agent/update", tower_http::services::ServeDir::new(dir)),
+        None => app,
     };
-    let app = Router::new()
+    // Runtimes for the agents (spec 0025): files only, checked by their pinned hashes.
+    let app = match runtimes {
+        Some(dir) => app.nest_service("/runtimes", tower_http::services::ServeDir::new(dir)),
+        None => app,
+    };
+    app.layer(middleware::from_fn(note_refusals))
+        .layer(middleware::map_response(security_headers))
+}
+
+/// The state of the server, the public catalog and what is the same for everyone.
+fn platform_routes() -> Router<AppState> {
+    Router::new()
         .route("/healthz", get(api::healthz))
         .route("/api/openapi.json", get(openapi::spec))
         .route("/api/stats", get(api::stats))
@@ -75,26 +92,25 @@ pub fn router(state: AppState) -> Router {
         .route("/api/flags", get(flags::states))
         .route("/api/admin/flags", get(flags::list))
         .route("/api/admin/flags/{key}", patch(flags::update))
-        // A sequence database of 16 MB comes with its job (spec 0024).
-        .route(
-            "/api/jobs",
-            post(api::create_job).get(api::list_jobs).layer(large(24)),
-        )
         // An OpenAI-compatible door for agent harnesses (spec 0027).
         .route("/v1/models", get(openai::models))
+        .route("/api/admin/journal", get(journal::platform))
+        .route("/api/admin/programs", get(catalog::review_queue))
         .route(
-            "/v1/chat/completions",
-            post(openai::chat_completions).layer(large(4)),
+            "/api/admin/programs/{program}/decision",
+            post(catalog::decision),
         )
-        // The harness's tests on the swarm (spec 0027, layer 2): MCP with JSON answers and
-        // no session, so POST only; GET (a stream) and DELETE (a session) get 405.
-        .route("/v1/mcp", post(mcp::post).layer(large(4)))
-        .route("/api/jobs/{id}", get(api::get_job))
-        .route("/api/jobs/{id}/cancel", post(api::cancel_job))
-        .route("/api/jobs/{id}/image.png", get(api::job_image))
-        .route("/api/chaos/workers/{id}/kill", post(chaos::kill_worker))
-        .route("/api/chaos/workers/{id}/cut", post(chaos::cut_off_worker))
-        .route("/api/chaos/cheaters", post(chaos::add_cheaters))
+        .route("/api/programs/approved", get(catalog::approved))
+        .route("/api/modules/{file}", get(catalog::module_file))
+        .route("/api/blobs/{file}", get(catalog::blob_file))
+        // Model files of the catalog (spec 0017), checked by their SHA-256 in the browser.
+        .route("/api/models/{*path}", get(models::file))
+        .route("/api/timetables/example", get(api::example_school))
+}
+
+/// Accounts, their sessions and who asks for one (spec 0010).
+fn account_routes() -> Router<AppState> {
+    Router::new()
         // Accounts (spec 0010).
         .route("/api/auth/login", post(accounts::login))
         .route("/api/auth/logout", post(accounts::logout))
@@ -105,8 +121,6 @@ pub fn router(state: AppState) -> Router {
             post(own_account::sign_out_others),
         )
         .route("/api/me/delete", post(own_account::delete))
-        .route("/api/networks/{id}/journal", get(journal::network))
-        .route("/api/admin/journal", get(journal::platform))
         .route("/api/me/sessions", get(own_account::sessions))
         .route("/api/me/export", get(privacy::export))
         .route(
@@ -148,6 +162,12 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/admin/invites", post(accounts::admin_invite))
         .route("/api/admin/accounts", get(accounts::admin_accounts))
+}
+
+/// Networks: their devices, members, keys and programs (spec 0010).
+fn network_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/networks/{id}/journal", get(journal::network))
         // Networks.
         .route("/api/join/{code}", get(networks::join_info))
         .route("/api/key", get(networks::of_key))
@@ -184,57 +204,32 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/keys/{key}",
             axum::routing::delete(networks::revoke_api_key),
         )
-        // A program job may carry 16 MiB of inputs, as base64 (spec 0012).
         .route(
-            "/api/networks/{id}/jobs",
-            get(networks::jobs)
-                .post(networks::create_job)
-                .layer(large(24)),
+            "/api/networks/{id}/programs/{program}/review",
+            post(catalog::ask_review),
         )
+        .route("/api/networks/{id}/storage", get(retention::storage))
+        // A piece of a recording for speech to text (spec 0036).
+        .route("/api/networks/{id}/recordings", post(speech::upload))
+}
+
+/// One job or one team run, and what comes out of it.
+fn job_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/jobs/{id}", get(api::get_job))
+        .route("/api/jobs/{id}/cancel", post(api::cancel_job))
+        .route("/api/jobs/{id}/image.png", get(api::job_image))
         .route(
             "/api/networks/{id}/jobs/{job}/outputs",
             get(catalog::outputs),
         )
         .route("/api/networks/{id}/jobs/{job}/effort", get(effort::job))
-        // Programs (spec 0012); a module of 4 MiB, as base64.
-        .route(
-            "/api/networks/{id}/programs",
-            get(catalog::list).post(catalog::create).layer(large(6)),
-        )
-        .route(
-            "/api/networks/{id}/programs/{program}/review",
-            post(catalog::ask_review),
-        )
-        .route("/api/admin/programs", get(catalog::review_queue))
-        .route(
-            "/api/admin/programs/{program}/decision",
-            post(catalog::decision),
-        )
-        .route("/api/programs/approved", get(catalog::approved))
-        .route("/api/modules/{file}", get(catalog::module_file))
-        .route("/api/blobs/{file}", get(catalog::blob_file))
-        // Model files of the catalog (spec 0017), checked by their SHA-256 in the browser.
-        .route("/api/models/{*path}", get(models::file))
-        // Schools for timetables (spec 0014), of at most 2 MiB as JSON.
-        .route(
-            "/api/networks/{id}/schools",
-            get(schools::list).post(schools::create).layer(large(3)),
-        )
-        .route(
-            "/api/networks/{id}/schools/{school}",
-            get(schools::get)
-                .put(schools::save)
-                .delete(schools::delete)
-                .layer(large(3)),
-        )
-        .route("/api/timetables/example", get(api::example_school))
         .route(
             "/api/networks/{id}/jobs/{job}",
             get(networks::get_job)
                 .patch(old_jobs::update)
                 .delete(old_jobs::delete),
         )
-        .route("/api/networks/{id}/storage", get(retention::storage))
         // A found timetable as a person edited it (spec 0015).
         .route(
             "/api/networks/{id}/jobs/{job}/timetable",
@@ -248,8 +243,6 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/jobs/{job}/cancel",
             post(networks::cancel_job),
         )
-        // A piece of a recording for speech to text (spec 0036).
-        .route("/api/networks/{id}/recordings", post(speech::upload))
         // One agent made of many computers (spec 0035).
         .route(
             "/api/networks/{id}/teams",
@@ -289,6 +282,14 @@ pub fn router(state: AppState) -> Router {
             "/api/networks/{id}/jobs/{job}/alignment",
             get(networks::alignment),
         )
+}
+
+/// What devices and live views stay connected to, and the chaos panel (spec 0008).
+fn live_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/chaos/workers/{id}/kill", post(chaos::kill_worker))
+        .route("/api/chaos/workers/{id}/cut", post(chaos::cut_off_worker))
+        .route("/api/chaos/cheaters", post(chaos::add_cheaters))
         .route(
             "/api/networks/{id}/chaos/workers/{worker}/kill",
             post(chaos::network_kill),
@@ -305,20 +306,53 @@ pub fn router(state: AppState) -> Router {
         .route("/ws/dashboard", get(ws::dashboard))
         .route("/ws/networks/{id}/live", get(ws::network_live))
         .route("/ws/join/{code}/summary", get(ws::join_summary))
-        .with_state(state);
-    // The native agent's signed updates (spec 0022): files only; the agents check the
-    // signature, so serving them needs no trust.
-    let app = match updates {
-        Some(dir) => app.nest_service("/agent/update", tower_http::services::ServeDir::new(dir)),
-        None => app,
+}
+
+/// What takes more than axum's 2 MiB takes it only from someone known (spec 0056).
+fn large_routes(state: &AppState) -> Router<AppState> {
+    let large = |mib: usize| {
+        (
+            middleware::from_fn_with_state(state.clone(), auth::known_before_large),
+            DefaultBodyLimit::max(mib << 20),
+        )
     };
-    // Runtimes for the agents (spec 0025): files only, checked by their pinned hashes.
-    let app = match runtimes {
-        Some(dir) => app.nest_service("/runtimes", tower_http::services::ServeDir::new(dir)),
-        None => app,
-    };
-    app.layer(middleware::from_fn(note_refusals))
-        .layer(middleware::map_response(security_headers))
+    Router::new()
+        // A sequence database of 16 MB comes with its job (spec 0024).
+        .route(
+            "/api/jobs",
+            post(api::create_job).get(api::list_jobs).layer(large(24)),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(openai::chat_completions).layer(large(4)),
+        )
+        // The harness's tests on the swarm (spec 0027, layer 2): MCP with JSON answers and
+        // no session, so POST only; GET (a stream) and DELETE (a session) get 405.
+        .route("/v1/mcp", post(mcp::post).layer(large(4)))
+        // A program job may carry 16 MiB of inputs, as base64 (spec 0012).
+        .route(
+            "/api/networks/{id}/jobs",
+            get(networks::jobs)
+                .post(networks::create_job)
+                .layer(large(24)),
+        )
+        // Programs (spec 0012); a module of 4 MiB, as base64.
+        .route(
+            "/api/networks/{id}/programs",
+            get(catalog::list).post(catalog::create).layer(large(6)),
+        )
+        // Schools for timetables (spec 0014), of at most 2 MiB as JSON.
+        .route(
+            "/api/networks/{id}/schools",
+            get(schools::list).post(schools::create).layer(large(3)),
+        )
+        .route(
+            "/api/networks/{id}/schools/{school}",
+            get(schools::get)
+                .put(schools::save)
+                .delete(schools::delete)
+                .layer(large(3)),
+        )
 }
 
 /// Writes in the log what was asked for and refused, so that someone trying doors is seen

@@ -52,40 +52,9 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("connecting to the database")?;
 
-    // `coordinator admin-create EMAIL`: a platform admin with a new random password,
-    // printed once (spec 0010). Run on the server, so the password never leaves it.
-    if args.get(1).map(String::as_str) == Some("admin-create") {
-        let email = args
-            .get(2)
-            .context("usage: coordinator admin-create EMAIL")?;
-        let password = &coordinator::auth::random_token()[..20];
-        coordinator::accounts::ensure_admin(&db, email, password).await?;
-        println!("Admin {email} can sign in with the password: {password}");
-        return Ok(());
-    }
-    // `coordinator password-reset EMAIL`: a new random password for an existing account of
-    // any role, printed once; its sessions end.
-    if args.get(1).map(String::as_str) == Some("password-reset") {
-        let email = args
-            .get(2)
-            .context("usage: coordinator password-reset EMAIL")?;
-        let password = &coordinator::auth::random_token()[..20];
-        if !coordinator::accounts::reset_password(&db, email, password).await? {
-            anyhow::bail!("no account {email}");
-        }
-        println!("{email} can sign in with the password: {password}");
-        return Ok(());
-    }
-    // `coordinator second-step-off EMAIL`: for an administrator who lost the phone and the
-    // recovery codes. Its sessions end; the password stays.
-    if args.get(1).map(String::as_str) == Some("second-step-off") {
-        let email = args
-            .get(2)
-            .context("usage: coordinator second-step-off EMAIL")?;
-        if !coordinator::second_step::switch_off_for(&db, email).await? {
-            anyhow::bail!("no account {email}");
-        }
-        println!("{email} signs in with the password alone; switch the second step on again");
+    if let Some(command) = args.get(1)
+        && account_command(&db, command, args.get(2)).await?
+    {
         return Ok(());
     }
     // Team runs in progress when this coordinator last stopped are not resumed (spec 0035).
@@ -108,47 +77,7 @@ async fn main() -> anyhow::Result<()> {
         coordinator::accounts::ensure_admin(&db, email, password).await?;
         tracing::info!(%email, "bootstrap admin ready");
     }
-    let mut config = Config::from_env();
-    config.data_keys = std::env::var("SWARM_DATA_KEY")
-        .ok()
-        .filter(|k| !k.is_empty())
-        .map(|k| coordinator::seal::Keys::parse(&k))
-        .transpose()
-        .map_err(|e| anyhow::anyhow!("SWARM_DATA_KEY: {e}"))?;
-    coordinator::seal::check(&db, config.data_keys.as_ref()).await?;
-    if config.data_keys.is_none() {
-        tracing::warn!("no SWARM_DATA_KEY: private data is stored open in the database");
-    }
-    config.secure_cookies = tls.is_some();
-    if tls.is_some() {
-        // Cheaters of the chaos panel connect over TLS like any device; they trust the
-        // CA that signed this coordinator's certificate, which must name `localhost`.
-        match std::env::var_os("SWARM_TLS_CA") {
-            Some(path) if socket_addr.ip().is_unspecified() || socket_addr.ip().is_loopback() => {
-                config.self_ca = Some(
-                    std::fs::read(&path)
-                        .with_context(|| format!("reading SWARM_TLS_CA {}", path.display()))?,
-                );
-                config.self_url = Some(format!("wss://localhost:{}/ws/worker", socket_addr.port()));
-            }
-            _ => tracing::info!(
-                "the chaos panel cannot add cheaters: set SWARM_TLS_CA and serve on all \
-                 addresses or loopback"
-            ),
-        }
-    } else {
-        config.self_url = self_url(socket_addr);
-    }
-    match (&config.submit_token, config.open_public) {
-        (None, true) => tracing::warn!(
-            "SWARM_OPEN_PUBLIC: anyone may start jobs and use the chaos panel on the public \
-             network; never on a public address"
-        ),
-        (None, false) => tracing::info!(
-            "no SWARM_SUBMIT_TOKEN: only the public network's admins start jobs on it"
-        ),
-        (Some(_), _) => {}
-    }
+    let config = configure(&db, socket_addr, tls.is_some()).await?;
     let data_keys = config.data_keys.clone();
     let state = State::new(db, config);
     if let Some(keys) = data_keys {
@@ -180,6 +109,97 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Runs `coordinator COMMAND EMAIL`, on the server, about one account; false when there is
+/// no such command.
+async fn account_command(
+    db: &sqlx::PgPool,
+    command: &str,
+    email: Option<&String>,
+) -> anyhow::Result<bool> {
+    let email = || email.with_context(|| format!("usage: coordinator {command} EMAIL"));
+    match command {
+        // `coordinator admin-create EMAIL`: a platform admin with a new random password,
+        // printed once (spec 0010). Run on the server, so the password never leaves it.
+        "admin-create" => {
+            let email = email()?;
+            let password = &coordinator::auth::random_token()[..20];
+            coordinator::accounts::ensure_admin(db, email, password).await?;
+            println!("Admin {email} can sign in with the password: {password}");
+        }
+        // `coordinator password-reset EMAIL`: a new random password for an existing account of
+        // any role, printed once; its sessions end.
+        "password-reset" => {
+            let email = email()?;
+            let password = &coordinator::auth::random_token()[..20];
+            if !coordinator::accounts::reset_password(db, email, password).await? {
+                anyhow::bail!("no account {email}");
+            }
+            println!("{email} can sign in with the password: {password}");
+        }
+        // `coordinator second-step-off EMAIL`: for an administrator who lost the phone and the
+        // recovery codes. Its sessions end; the password stays.
+        "second-step-off" => {
+            let email = email()?;
+            if !coordinator::second_step::switch_off_for(db, email).await? {
+                anyhow::bail!("no account {email}");
+            }
+            println!("{email} signs in with the password alone; switch the second step on again");
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The settings from the environment, checked against the database and the address served.
+async fn configure(
+    db: &sqlx::PgPool,
+    socket_addr: std::net::SocketAddr,
+    tls: bool,
+) -> anyhow::Result<Config> {
+    let mut config = Config::from_env();
+    config.data_keys = std::env::var("SWARM_DATA_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
+        .map(|k| coordinator::seal::Keys::parse(&k))
+        .transpose()
+        .map_err(|e| anyhow::anyhow!("SWARM_DATA_KEY: {e}"))?;
+    coordinator::seal::check(db, config.data_keys.as_ref()).await?;
+    if config.data_keys.is_none() {
+        tracing::warn!("no SWARM_DATA_KEY: private data is stored open in the database");
+    }
+    config.secure_cookies = tls;
+    if tls {
+        // Cheaters of the chaos panel connect over TLS like any device; they trust the
+        // CA that signed this coordinator's certificate, which must name `localhost`.
+        match std::env::var_os("SWARM_TLS_CA") {
+            Some(path) if socket_addr.ip().is_unspecified() || socket_addr.ip().is_loopback() => {
+                config.self_ca = Some(
+                    std::fs::read(&path)
+                        .with_context(|| format!("reading SWARM_TLS_CA {}", path.display()))?,
+                );
+                config.self_url = Some(format!("wss://localhost:{}/ws/worker", socket_addr.port()));
+            }
+            _ => tracing::info!(
+                "the chaos panel cannot add cheaters: set SWARM_TLS_CA and serve on all \
+                 addresses or loopback"
+            ),
+        }
+    } else {
+        config.self_url = self_url(socket_addr);
+    }
+    match (&config.submit_token, config.open_public) {
+        (None, true) => tracing::warn!(
+            "SWARM_OPEN_PUBLIC: anyone may start jobs and use the chaos panel on the public \
+             network; never on a public address"
+        ),
+        (None, false) => tracing::info!(
+            "no SWARM_SUBMIT_TOKEN: only the public network's admins start jobs on it"
+        ),
+        (Some(_), _) => {}
+    }
+    Ok(config)
 }
 
 /// `SWARM_TLS_CERT` and `SWARM_TLS_KEY`: both or neither.

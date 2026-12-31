@@ -406,6 +406,7 @@ impl World {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "one world, built in order")]
 async fn world(db: PgPool) -> World {
     accounts::ensure_admin(&db, ADMIN.0, ADMIN.1).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

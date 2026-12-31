@@ -17,7 +17,7 @@ use agent::{
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -606,30 +606,8 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .transpose()?;
     let state = args.state()?;
     std::fs::create_dir_all(&state).with_context(|| format!("creating {}", state.display()))?;
-    // A new version that keeps failing to start goes back to the one before (spec 0034).
-    let version = env!("CARGO_PKG_VERSION");
-    let (boots, boot) = heal::boots(&state, version);
     let ledger = Arc::new(heal::Ledger::open(&state));
-    let installed = service::installed_binary(&state).canonicalize().ok();
-    let me = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.canonicalize().ok());
-    if !args.no_heal
-        && me.is_some()
-        && me == installed
-        && heal::should_roll_back(&boots, version)
-        && let Some(exe) = &me
-    {
-        match heal::roll_back(&state, exe, version) {
-            Ok(()) => {
-                tracing::warn!(%version, "this version failed to start {} times; back to the previous one", heal::FAILED_STARTS);
-                ledger.add(heal::rollback_incident(version));
-                std::process::exit(update::EXIT_UPDATED);
-            }
-            Err(e) => tracing::warn!("cannot roll back: {e}"),
-        }
-    }
-    tokio::spawn(heal::keep_alive_noted(state.clone(), boot));
+    start_or_roll_back(&args, &state, &ledger);
     let signals = Arc::new(heal::Signals::default());
     let identity = Identity::load_or_create(&state)
         .with_context(|| format!("keeping state in {}", state.display()))?;
@@ -638,119 +616,15 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let (gpu_name, gpu_templates) = gpu.as_ref().map_or((None, vec![]), |g| {
         (Some(g.info.name.clone()), g.templates())
     });
-    let gpu_for_heal = gpu_name.clone();
     let engine = Arc::new(Agent::new(gpu));
-    // The Python sandbox loads in the background; once it is ready the connection
-    // starts again, to say so in `hello`.
-    let python_ready = Arc::new(tokio::sync::Notify::new());
-    if !args.no_python {
-        let (state, url, ca, ready) = (
-            state.clone(),
-            args.url.clone(),
-            ca_pem.clone(),
-            engine.python.clone(),
-        );
-        let notify = python_ready.clone();
-        let signals = signals.clone();
-        tokio::spawn(async move {
-            if let Err(e) = agent::python::prepare(state, url, ca, ready.clone()).await {
-                *signals
-                    .python_error
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(e);
-            }
-            if ready.get().is_some() {
-                // Only a running connection restarts; the next one says it anyway.
-                notify.notify_waiters();
-            }
-        });
-    }
-    // The model's files are checked in the background too (a minute or two the first
-    // time); with the sandbox ready, the agent then offers to write code.
-    if let Some(path) = args.model.clone() {
-        let (state, engine, notify) = (state.clone(), engine.clone(), python_ready.clone());
-        let given = args.llama_server.clone();
-        let (url, ca) = (args.url.clone(), ca_pem.clone());
-        let extra = args.llama_arg.clone();
-        let context = args.context;
-        tokio::spawn(async move {
-            // `--llama-server` if given; else the pinned build for this computer, fetched
-            // once (spec 0025, phase 5); else one beside the agent or on the PATH.
-            let program = match given {
-                Some(program) => program,
-                None => match agent::llama::prepare(&state, &url, ca.as_deref()).await {
-                    Ok(Some(program)) => {
-                        tracing::info!(program = %program.display(), "the pinned llama-server is ready");
-                        program
-                    }
-                    Ok(None) => default_llama_server(),
-                    Err(e) => {
-                        tracing::warn!("not writing code: no llama-server: {e:#}");
-                        return;
-                    }
-                },
-            };
-            let log = state.join("llama-server.log");
-            let checked = {
-                let state = state.clone();
-                tokio::task::spawn_blocking(move || agent::model::verify(&state, &path)).await
-            };
-            match checked {
-                Ok(Ok(model)) => {
-                    tracing::info!(model = %model.model.id, "the model's files check out; it writes code");
-                    let _ = engine.writer.set(Arc::new(
-                        agent::writer::Writer::new(model, program, extra, log)
-                            .with_context(context),
-                    ));
-                    notify.notify_waiters();
-                }
-                Ok(Err(e)) => tracing::warn!("not writing code: {e:#}"),
-                Err(e) => tracing::warn!("not writing code: {e}"),
-            }
-        });
-    }
-
-    // Pictures (spec 0028): the image model's files checked, sd-server fetched; then the
-    // connection starts again to say so in `hello`.
-    if let Some(dir) = args.image_model.clone() {
-        let (state, engine, notify) = (state.clone(), engine.clone(), python_ready.clone());
-        let (url, ca) = (args.url.clone(), ca_pem.clone());
-        tokio::spawn(async move {
-            let checked = {
-                let state = state.clone();
-                tokio::task::spawn_blocking(move || agent::painter::verify(&state, &dir)).await
-            };
-            let (model, files) = match checked {
-                Ok(Ok(found)) => found,
-                Ok(Err(e)) => return tracing::warn!("not drawing pictures: {e:#}"),
-                Err(e) => return tracing::warn!("not drawing pictures: {e}"),
-            };
-            let program = match agent::painter::prepare_runtime(&state, &url, ca.as_deref()).await {
-                Ok(Some(p)) => p,
-                Ok(None) => {
-                    return tracing::warn!(
-                        "not drawing pictures: stable-diffusion.cpp has no pinned build for this computer"
-                    );
-                }
-                Err(e) => return tracing::warn!("not drawing pictures: no sd-server: {e:#}"),
-            };
-            match agent::painter::Painter::new(model, program, files, state.join("sd-server.log")) {
-                Ok(p) => {
-                    tracing::info!(model = %model.id, "the image model's files check out; it draws pictures");
-                    let _ = engine.painter.set(Arc::new(p));
-                    notify.notify_waiters();
-                }
-                Err(e) => tracing::warn!("not drawing pictures: {e:#}"),
-            }
-        });
-    }
-    // llama-server stops with the agent.
-    struct StopModel(Arc<Agent>);
-    impl Drop for StopModel {
-        fn drop(&mut self) {
-            self.0.shutdown();
-        }
-    }
+    let abilities = Abilities {
+        state: state.clone(),
+        url: args.url.clone(),
+        ca_pem: ca_pem.clone(),
+        engine: engine.clone(),
+        ready: Arc::new(tokio::sync::Notify::new()),
+    };
+    abilities.prepare(&args, &signals);
     let _stop_model = StopModel(engine.clone());
 
     // One slot per core. The coordinator lets a connection hold half as many units
@@ -760,103 +634,18 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .threads
         .unwrap_or_else(cores)
         .clamp(1, protocol::MAX_LEASES_CEILING);
-    let rules = args.rules();
     let progress = Arc::new(Progress::default());
-    let activity = Arc::new(Activity::open(&state));
     let sessions = args.machine.then(|| Arc::new(Sessions::default()));
-    let mut page = Status::new(
-        Setup {
-            version: env!("CARGO_PKG_VERSION"),
-            url: args.url.clone(),
-            // People at a shared computer need not know the code that lets one join.
-            network: args
-                .join
-                .clone()
-                .map(|code| if args.machine { "···".into() } else { code }),
-            power: args.power,
-            threads: parallel,
-            gpu: gpu_name,
-            gpu_templates,
-            telemetry: args.telemetry,
-            // A model file gone missing must not stop the agent: then the app sees none.
-            args: if args.machine {
-                Vec::new()
-            } else {
-                args.argv().unwrap_or_default()
-            },
-            started_at: unix_now(),
-            machine: status::Machine::probe(cores()),
-            model: args
-                .model
-                .as_ref()
-                .and_then(|m| m.file_name())
-                .map(|n| n.to_string_lossy().into_owned()),
-            when: match rules.when {
-                When::Always => "винаги".into(),
-                When::Idle(d) => {
-                    format!("след {} мин без работа на компютъра", d.as_secs() / 60)
-                }
-            },
-        },
-        progress.clone(),
-        &state,
-    )
-    .with_activity(activity.clone())
-    .with_heal(ledger.clone());
-    if let Some(s) = &sessions {
-        page = page.with_sessions(s.clone());
-    }
-    let status = Arc::new(page);
-    tokio::spawn(keep_activity(activity, progress.clone()));
-    if args.status_port != 0 {
-        let (status, port) = (status.clone(), args.status_port);
-        tokio::spawn(async move {
-            if let Err(e) = status::serve(status, port).await {
-                tracing::warn!("no status page: {e:#}");
-            }
-        });
-    }
+    let page = setup(&args, parallel, gpu_name.clone(), gpu_templates);
+    let status = show_status(&args, &state, page, &progress, &ledger, sessions.clone());
 
-    let mut opts = worker_core::Options::new(
-        args.url.clone(),
-        concat!("swarm-agent-", env!("CARGO_PKG_VERSION")),
-        engine.device_info(),
-    );
-    opts.client_id = identity.earlier_id;
-    opts.device_key = Some(identity.key.clone());
-    // Only a school's or team's own network learns the computer's name.
-    if args.machine && args.join.is_some() {
-        opts.device_name = std::env::var("COMPUTERNAME").ok();
-    }
-    opts.join_code = args.join;
-    opts.parallel = parallel;
-    opts.in_flight = (parallel + parallel.div_ceil(2).max(2)).min(protocol::lease_limit(
-        protocol::MAX_LEASES_PER_WORKER,
-        Some(parallel),
-    ));
+    let mut opts = connection(&args, &identity, &engine, parallel);
     opts.power = Some(status.power.clone());
-    opts.community = !args.no_community;
+    opts.progress = Some(progress.clone());
     opts.ca_pem = ca_pem;
     if args.telemetry {
-        let idle_after = args.idle_minutes.min(u64::from(u16::MAX)) as u16;
-        let telemetry = Arc::new(Telemetry::open(&state, idle_after));
-        opts.telemetry = Some(telemetry.clone());
-        // Tests that sample every few seconds want to see the hours sooner, too.
-        if args.telemetry_every < 60 {
-            opts.telemetry_every = Duration::from_secs(args.telemetry_every * 5);
-        }
-        tokio::spawn(sample(
-            telemetry,
-            progress.clone(),
-            sessions.clone(),
-            Duration::from_secs(args.idle_minutes * 60),
-            Duration::from_secs(args.telemetry_every.max(1)),
-        ));
-        tracing::info!("idle telemetry on: hourly counts go to the network");
+        measure_idleness(&args, &state, &mut opts, &progress, sessions);
     }
-    let desk = Arc::new(worker_core::heal::HealDesk::default());
-    opts.heal = (!args.no_heal).then(|| desk.clone());
-    opts.progress = Some(progress.clone());
     let updated = Arc::new(tokio::sync::Notify::new());
     match update::key() {
         _ if args.no_updates => tracing::info!("updates off (--no-updates)"),
@@ -873,22 +662,24 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             ));
         }
     }
-    let (hold_tx, hold_rx) = watch::channel(true);
-    opts.stop = Some(hold_rx.clone());
-    tokio::spawn(watch_rules(rules, status.clone(), hold_tx));
+    let (hold_tx, held) = watch::channel(true);
+    opts.stop = Some(held.clone());
+    tokio::spawn(watch_rules(args.rules(), status.clone(), hold_tx));
     if args.no_heal {
         tracing::info!("self-healing off (--no-heal)");
     } else {
+        let desk = Arc::new(worker_core::heal::HealDesk::default());
+        opts.heal = Some(desk.clone());
         let mut healer = heal::Healer::new(
             engine.clone(),
-            state.clone(),
+            state,
             signals.clone(),
-            progress.clone(),
+            progress,
             Some(desk),
             ledger,
-            hold_rx.clone(),
+            held.clone(),
             (!args.no_python).then(|| (args.url.clone(), opts.ca_pem.clone())),
-            gpu_for_heal,
+            gpu_name,
         );
         if let Some(mib) = args.heal_min_free_mib {
             healer.min_free = mib << 20;
@@ -896,83 +687,410 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         tokio::spawn(healer.run(Duration::from_secs(args.heal_every.max(1))));
     }
     tracing::info!(url = %args.url, %id, threads = parallel, power = args.power, "starting");
+    let link = Link {
+        engine,
+        held,
+        able: abilities.ready,
+        updated,
+        signals,
+        say_present: args.machine,
+    };
+    link.keep(opts).await
+}
 
-    let mut wait = FIRST_WAIT;
-    loop {
-        // Until the rules allow computing.
-        let mut allowed = hold_rx.clone();
-        opts.device = engine.device_info();
-        tokio::select! {
-            biased;
-            r = allowed.wait_for(|held| !*held) => { r?; }
-            () = say_present(opts.clone(), engine.clone()), if args.machine => {}
-            () = stop_signal() => return Ok(()),
-            () = updated.notified() => restart_updated(&engine),
-        }
-        let started = Instant::now();
-        opts.device = engine.device_info();
-        let session = worker_core::run(opts.clone(), engine.clone());
-        let ended = tokio::select! {
-            r = session => r,
-            () = python_ready.notified() => {
-                tracing::info!("reconnecting to offer what this computer can now do");
-                wait = FIRST_WAIT;
-                continue;
+/// llama-server stops with the agent.
+struct StopModel(Arc<Agent>);
+
+impl Drop for StopModel {
+    fn drop(&mut self) {
+        self.0.shutdown();
+    }
+}
+
+/// A new version that keeps failing to start goes back to the one before (spec 0034);
+/// one that starts is noted as such after a while.
+fn start_or_roll_back(args: &RunArgs, state: &Path, ledger: &heal::Ledger) {
+    let version = env!("CARGO_PKG_VERSION");
+    let (boots, boot) = heal::boots(state, version);
+    let installed = service::installed_binary(state).canonicalize().ok();
+    let me = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok());
+    if !args.no_heal
+        && me.is_some()
+        && me == installed
+        && heal::should_roll_back(&boots, version)
+        && let Some(exe) = &me
+    {
+        match heal::roll_back(state, exe, version) {
+            Ok(()) => {
+                tracing::warn!(%version, "this version failed to start {} times; back to the previous one", heal::FAILED_STARTS);
+                ledger.add(heal::rollback_incident(version));
+                std::process::exit(update::EXIT_UPDATED);
             }
-            () = stop_signal() => {
-                tracing::info!("stopping");
-                return Ok(());
-            }
-            () = updated.notified() => restart_updated(&engine),
-        };
-        if *hold_rx.borrow() {
-            // Left because of a rule; it comes back as soon as the rule allows.
-            wait = FIRST_WAIT;
-            *signals
-                .offline_since
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            continue;
+            Err(e) => tracing::warn!("cannot roll back: {e}"),
         }
+    }
+    tokio::spawn(heal::keep_alive_noted(state.to_owned(), boot));
+}
+
+/// What this computer learns to do in the background after the agent starts: the
+/// connection then starts again (`ready`), to say so in `hello`.
+#[derive(Clone)]
+struct Abilities {
+    state: PathBuf,
+    url: String,
+    ca_pem: Option<Vec<u8>>,
+    engine: Arc<Agent>,
+    ready: Arc<tokio::sync::Notify>,
+}
+
+impl Abilities {
+    fn prepare(&self, args: &RunArgs, signals: &Arc<heal::Signals>) {
+        if !args.no_python {
+            tokio::spawn(self.clone().python(signals.clone()));
+        }
+        if let Some(path) = args.model.clone() {
+            tokio::spawn(self.clone().code(
+                path,
+                args.llama_server.clone(),
+                args.llama_arg.clone(),
+                args.context,
+            ));
+        }
+        if let Some(dir) = args.image_model.clone() {
+            tokio::spawn(self.clone().pictures(dir));
+        }
+    }
+
+    /// The Python sandbox.
+    async fn python(self, signals: Arc<heal::Signals>) {
+        let python = self.engine.python.clone();
+        if let Err(e) =
+            agent::python::prepare(self.state, self.url, self.ca_pem, python.clone()).await
         {
-            // For self-healing: offline since this connection ended, unless it was
-            // already offline before it (a connection that never came up).
-            let mut since = signals
-                .offline_since
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if since.is_none() || started.elapsed() >= LONGEST_WAIT {
-                *since = Some(Instant::now());
-            }
             *signals
-                .connection_error
+                .python_error
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()) =
-                ended.as_ref().err().map(|e| format!("{e:#}"));
+                .unwrap_or_else(|e| e.into_inner()) = Some(e);
         }
-        match ended {
-            Ok(stats) => tracing::info!(
-                completed = stats.completed,
-                accepted = stats.accepted,
-                "connection ended"
-            ),
-            Err(e) => tracing::warn!("connection lost: {e:#}"),
+        if python.get().is_some() {
+            // Only a running connection restarts; the next one says it anyway.
+            self.ready.notify_waiters();
         }
-        if started.elapsed() >= LONGEST_WAIT {
-            wait = FIRST_WAIT;
+    }
+
+    /// The model's files are checked (a minute or two the first time); with the sandbox
+    /// ready, the agent then offers to write code.
+    async fn code(self, path: PathBuf, given: Option<PathBuf>, extra: Vec<String>, context: i64) {
+        let Self {
+            state,
+            url,
+            ca_pem,
+            engine,
+            ready,
+        } = self;
+        // `--llama-server` if given; else the pinned build for this computer, fetched
+        // once (spec 0025, phase 5); else one beside the agent or on the PATH.
+        let program = match given {
+            Some(program) => program,
+            None => match agent::llama::prepare(&state, &url, ca_pem.as_deref()).await {
+                Ok(Some(program)) => {
+                    tracing::info!(program = %program.display(), "the pinned llama-server is ready");
+                    program
+                }
+                Ok(None) => default_llama_server(),
+                Err(e) => {
+                    tracing::warn!("not writing code: no llama-server: {e:#}");
+                    return;
+                }
+            },
+        };
+        let log = state.join("llama-server.log");
+        let checked = {
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || agent::model::verify(&state, &path)).await
+        };
+        match checked {
+            Ok(Ok(model)) => {
+                tracing::info!(model = %model.model.id, "the model's files check out; it writes code");
+                let _ = engine.writer.set(Arc::new(
+                    agent::writer::Writer::new(model, program, extra, log).with_context(context),
+                ));
+                ready.notify_waiters();
+            }
+            Ok(Err(e)) => tracing::warn!("not writing code: {e:#}"),
+            Err(e) => tracing::warn!("not writing code: {e}"),
         }
-        tracing::info!("reconnecting in {} s", wait.as_secs());
-        tokio::select! {
-            () = tokio::time::sleep(wait) => {}
-            () = signals.reconnect.notified() => {
-                tracing::info!("reconnecting now (self-healing)");
+    }
+
+    /// Pictures (spec 0028): the image model's files checked, sd-server fetched.
+    async fn pictures(self, dir: PathBuf) {
+        let Self {
+            state,
+            url,
+            ca_pem,
+            engine,
+            ready,
+        } = self;
+        let checked = {
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || agent::painter::verify(&state, &dir)).await
+        };
+        let (model, files) = match checked {
+            Ok(Ok(found)) => found,
+            Ok(Err(e)) => return tracing::warn!("not drawing pictures: {e:#}"),
+            Err(e) => return tracing::warn!("not drawing pictures: {e}"),
+        };
+        let program = match agent::painter::prepare_runtime(&state, &url, ca_pem.as_deref()).await {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                return tracing::warn!(
+                    "not drawing pictures: stable-diffusion.cpp has no pinned build for this computer"
+                );
+            }
+            Err(e) => return tracing::warn!("not drawing pictures: no sd-server: {e:#}"),
+        };
+        match agent::painter::Painter::new(model, program, files, state.join("sd-server.log")) {
+            Ok(p) => {
+                tracing::info!(model = %model.id, "the image model's files check out; it draws pictures");
+                let _ = engine.painter.set(Arc::new(p));
+                ready.notify_waiters();
+            }
+            Err(e) => tracing::warn!("not drawing pictures: {e:#}"),
+        }
+    }
+}
+
+/// What the status page says the agent was started with.
+fn setup(
+    args: &RunArgs,
+    parallel: u32,
+    gpu: Option<String>,
+    gpu_templates: Vec<&'static str>,
+) -> Setup {
+    Setup {
+        version: env!("CARGO_PKG_VERSION"),
+        url: args.url.clone(),
+        // People at a shared computer need not know the code that lets one join.
+        network: args
+            .join
+            .clone()
+            .map(|code| if args.machine { "···".into() } else { code }),
+        power: args.power,
+        threads: parallel,
+        gpu,
+        gpu_templates,
+        telemetry: args.telemetry,
+        // A model file gone missing must not stop the agent: then the app sees none.
+        args: if args.machine {
+            Vec::new()
+        } else {
+            args.argv().unwrap_or_default()
+        },
+        started_at: unix_now(),
+        machine: status::Machine::probe(cores()),
+        model: args
+            .model
+            .as_ref()
+            .and_then(|m| m.file_name())
+            .map(|n| n.to_string_lossy().into_owned()),
+        when: match args.rules().when {
+            When::Always => "винаги".into(),
+            When::Idle(d) => {
+                format!("след {} мин без работа на компютъра", d.as_secs() / 60)
+            }
+        },
+    }
+}
+
+/// Starts the status page, and the log of activity that it shows.
+fn show_status(
+    args: &RunArgs,
+    state: &Path,
+    setup: Setup,
+    progress: &Arc<Progress>,
+    ledger: &Arc<heal::Ledger>,
+    sessions: Option<Arc<Sessions>>,
+) -> Arc<Status> {
+    let activity = Arc::new(Activity::open(state));
+    let mut page = Status::new(setup, progress.clone(), state)
+        .with_activity(activity.clone())
+        .with_heal(ledger.clone());
+    if let Some(s) = sessions {
+        page = page.with_sessions(s);
+    }
+    let status = Arc::new(page);
+    tokio::spawn(keep_activity(activity, progress.clone()));
+    if args.status_port != 0 {
+        let (status, port) = (status.clone(), args.status_port);
+        tokio::spawn(async move {
+            if let Err(e) = status::serve(status, port).await {
+                tracing::warn!("no status page: {e:#}");
+            }
+        });
+    }
+    status
+}
+
+/// How this agent connects; what the status page, the rules and self-healing share with
+/// the connection comes on top.
+fn connection(
+    args: &RunArgs,
+    identity: &Identity,
+    engine: &Agent,
+    parallel: u32,
+) -> worker_core::Options {
+    let mut opts = worker_core::Options::new(
+        args.url.clone(),
+        concat!("swarm-agent-", env!("CARGO_PKG_VERSION")),
+        engine.device_info(),
+    );
+    opts.client_id = identity.earlier_id;
+    opts.device_key = Some(identity.key.clone());
+    // Only a school's or team's own network learns the computer's name.
+    if args.machine && args.join.is_some() {
+        opts.device_name = std::env::var("COMPUTERNAME").ok();
+    }
+    opts.join_code = args.join.clone();
+    opts.parallel = parallel;
+    opts.in_flight = (parallel + parallel.div_ceil(2).max(2)).min(protocol::lease_limit(
+        protocol::MAX_LEASES_PER_WORKER,
+        Some(parallel),
+    ));
+    opts.community = !args.no_community;
+    opts
+}
+
+/// Counts the hours this computer stands idle, for the network that asked (`--telemetry`).
+fn measure_idleness(
+    args: &RunArgs,
+    state: &Path,
+    opts: &mut worker_core::Options,
+    progress: &Arc<Progress>,
+    sessions: Option<Arc<Sessions>>,
+) {
+    let idle_after = args.idle_minutes.min(u64::from(u16::MAX)) as u16;
+    let telemetry = Arc::new(Telemetry::open(state, idle_after));
+    opts.telemetry = Some(telemetry.clone());
+    // Tests that sample every few seconds want to see the hours sooner, too.
+    if args.telemetry_every < 60 {
+        opts.telemetry_every = Duration::from_secs(args.telemetry_every * 5);
+    }
+    tokio::spawn(sample(
+        telemetry,
+        progress.clone(),
+        sessions,
+        Duration::from_secs(args.idle_minutes * 60),
+        Duration::from_secs(args.telemetry_every.max(1)),
+    ));
+    tracing::info!("idle telemetry on: hourly counts go to the network");
+}
+
+/// The connection to the network, kept up for as long as the agent runs.
+struct Link {
+    engine: Arc<Agent>,
+    /// True while the rules hold the agent back.
+    held: watch::Receiver<bool>,
+    /// The computer can do something new.
+    able: Arc<tokio::sync::Notify>,
+    /// A new version is installed.
+    updated: Arc<tokio::sync::Notify>,
+    signals: Arc<heal::Signals>,
+    /// Says that the computer is there also while it is held back (spec 0051).
+    say_present: bool,
+}
+
+impl Link {
+    async fn keep(self, mut opts: worker_core::Options) -> anyhow::Result<()> {
+        let Self {
+            engine,
+            held,
+            able,
+            updated,
+            signals,
+            say_present: present,
+        } = &self;
+        let mut wait = FIRST_WAIT;
+        loop {
+            // Until the rules allow computing.
+            let mut allowed = held.clone();
+            opts.device = engine.device_info();
+            tokio::select! {
+                biased;
+                r = allowed.wait_for(|held| !*held) => { r?; }
+                () = say_present(opts.clone(), engine.clone()), if *present => {}
+                () = stop_signal() => return Ok(()),
+                () = updated.notified() => restart_updated(engine),
+            }
+            let started = Instant::now();
+            opts.device = engine.device_info();
+            let session = worker_core::run(opts.clone(), engine.clone());
+            let ended = tokio::select! {
+                r = session => r,
+                () = able.notified() => {
+                    tracing::info!("reconnecting to offer what this computer can now do");
+                    wait = FIRST_WAIT;
+                    continue;
+                }
+                () = stop_signal() => {
+                    tracing::info!("stopping");
+                    return Ok(());
+                }
+                () = updated.notified() => restart_updated(engine),
+            };
+            if *held.borrow() {
+                // Left because of a rule; it comes back as soon as the rule allows.
                 wait = FIRST_WAIT;
+                *signals
+                    .offline_since
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = None;
                 continue;
             }
-            () = stop_signal() => return Ok(()),
-            () = updated.notified() => restart_updated(&engine),
+            self.note_lost(started, &ended);
+            match ended {
+                Ok(stats) => tracing::info!(
+                    completed = stats.completed,
+                    accepted = stats.accepted,
+                    "connection ended"
+                ),
+                Err(e) => tracing::warn!("connection lost: {e:#}"),
+            }
+            if started.elapsed() >= LONGEST_WAIT {
+                wait = FIRST_WAIT;
+            }
+            tracing::info!("reconnecting in {} s", wait.as_secs());
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = signals.reconnect.notified() => {
+                    tracing::info!("reconnecting now (self-healing)");
+                    wait = FIRST_WAIT;
+                    continue;
+                }
+                () = stop_signal() => return Ok(()),
+                () = updated.notified() => restart_updated(engine),
+            }
+            wait = (wait * 2).min(LONGEST_WAIT);
         }
-        wait = (wait * 2).min(LONGEST_WAIT);
+    }
+
+    /// For self-healing: offline since this connection ended, unless it was already
+    /// offline before it (a connection that never came up).
+    fn note_lost(&self, started: Instant, ended: &anyhow::Result<worker_core::Stats>) {
+        let mut since = self
+            .signals
+            .offline_since
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if since.is_none() || started.elapsed() >= LONGEST_WAIT {
+            *since = Some(Instant::now());
+        }
+        *self
+            .signals
+            .connection_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = ended.as_ref().err().map(|e| format!("{e:#}"));
     }
 }
 

@@ -18,6 +18,7 @@ use protocol::api::{
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 #[derive(sqlx::FromRow)]
 struct Line {
@@ -28,6 +29,99 @@ struct Line {
     to_me: bool,
     thing: Option<String>,
     detail: Option<String>,
+}
+
+async fn networks_of(db: &PgPool, account: Uuid) -> sqlx::Result<Vec<MyNetwork>> {
+    let networks: Vec<(String, String, OffsetDateTime)> = sqlx::query_as(
+        "SELECT n.name, m.role, m.created_at FROM memberships m
+         JOIN networks n ON n.id = m.network_id WHERE m.account_id = $1 ORDER BY m.created_at",
+    )
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    Ok(networks
+        .into_iter()
+        .filter_map(|(network, role, since)| {
+            Some(MyNetwork {
+                network,
+                role: Role::parse(&role)?,
+                since: db::unix_ms(since),
+            })
+        })
+        .collect())
+}
+
+async fn invitations_of(
+    db: &PgPool,
+    account: Uuid,
+    email: &str,
+) -> sqlx::Result<Vec<MyInvitation>> {
+    let invitations: Vec<(Option<String>, OffsetDateTime, Option<OffsetDateTime>)> =
+        sqlx::query_as(
+            "SELECT n.name, i.created_at, i.used_at FROM invites i
+             LEFT JOIN networks n ON n.id = i.network_id
+             WHERE lower(i.email) = lower($2) OR i.used_by = $1 ORDER BY i.created_at",
+        )
+        .bind(account)
+        .bind(email)
+        .fetch_all(db)
+        .await?;
+    Ok(invitations
+        .into_iter()
+        .map(|(network, sent, used)| MyInvitation {
+            network,
+            sent_at: db::unix_ms(sent),
+            used_at: used.map(db::unix_ms),
+        })
+        .collect())
+}
+
+async fn requests_of(db: &PgPool, email: &str) -> sqlx::Result<Vec<MyRequest>> {
+    let requests: Vec<(String, String, OffsetDateTime)> = sqlx::query_as(
+        "SELECT name, note, created_at FROM access_requests WHERE lower(email) = lower($1)",
+    )
+    .bind(email)
+    .fetch_all(db)
+    .await?;
+    Ok(requests
+        .into_iter()
+        .map(|(name, note, sent)| MyRequest {
+            name,
+            note,
+            sent_at: db::unix_ms(sent),
+        })
+        .collect())
+}
+
+async fn journal_of(db: &PgPool, account: Uuid) -> sqlx::Result<Vec<MyJournalLine>> {
+    // The names of others in the same lines are theirs, not this person's.
+    let journal: Vec<Line> = sqlx::query_as(
+        "SELECT j.at, n.name AS network, j.action, j.actor_id IS NOT DISTINCT FROM $1 AS by_me,
+                    j.person_id IS NOT DISTINCT FROM $1 AS to_me, j.thing, j.detail
+             FROM journal j LEFT JOIN networks n ON n.id = j.network_id
+             WHERE (j.actor_id = $1 OR j.person_id = $1)
+               AND j.at > now() - make_interval(days => $2)
+             ORDER BY j.id",
+    )
+    .bind(account)
+    .bind(journal::KEEP_DAYS)
+    .fetch_all(db)
+    .await?;
+
+    Ok(journal
+        .into_iter()
+        .filter_map(|l| {
+            Some(MyJournalLine {
+                at: db::unix_ms(l.at),
+                network: l.network,
+                action: JournalAction::parse(&l.action)?,
+                by_me: l.by_me,
+                to_me: l.to_me,
+                thing: l.thing,
+                detail: l.detail,
+            })
+        })
+        .collect())
 }
 
 /// `GET /api/me/export`: everything kept about the account, as a file.
@@ -45,102 +139,28 @@ pub async fn export(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let account = auth::require_account(&state, &method, &headers).await?;
-    let at = |t: OffsetDateTime| db::unix_ms(t);
-
+    let db = &state.db;
     let (created, last_login, second_step_since): (
         OffsetDateTime,
         Option<OffsetDateTime>,
         Option<OffsetDateTime>,
     ) = sqlx::query_as("SELECT created_at, last_login_at, totp_on_at FROM accounts WHERE id = $1")
         .bind(account.id)
-        .fetch_one(&state.db)
+        .fetch_one(db)
         .await?;
-    let networks: Vec<(String, String, OffsetDateTime)> = sqlx::query_as(
-        "SELECT n.name, m.role, m.created_at FROM memberships m
-         JOIN networks n ON n.id = m.network_id WHERE m.account_id = $1 ORDER BY m.created_at",
-    )
-    .bind(account.id)
-    .fetch_all(&state.db)
-    .await?;
-    let invitations: Vec<(Option<String>, OffsetDateTime, Option<OffsetDateTime>)> =
-        sqlx::query_as(
-            "SELECT n.name, i.created_at, i.used_at FROM invites i
-             LEFT JOIN networks n ON n.id = i.network_id
-             WHERE lower(i.email) = lower($2) OR i.used_by = $1 ORDER BY i.created_at",
-        )
-        .bind(account.id)
-        .bind(&account.email)
-        .fetch_all(&state.db)
-        .await?;
-    let requests: Vec<(String, String, OffsetDateTime)> = sqlx::query_as(
-        "SELECT name, note, created_at FROM access_requests WHERE lower(email) = lower($1)",
-    )
-    .bind(&account.email)
-    .fetch_all(&state.db)
-    .await?;
-    // The names of others in the same lines are theirs, not this person's.
-    let journal: Vec<Line> = sqlx::query_as(
-        "SELECT j.at, n.name AS network, j.action, j.actor_id IS NOT DISTINCT FROM $1 AS by_me,
-                    j.person_id IS NOT DISTINCT FROM $1 AS to_me, j.thing, j.detail
-             FROM journal j LEFT JOIN networks n ON n.id = j.network_id
-             WHERE (j.actor_id = $1 OR j.person_id = $1)
-               AND j.at > now() - make_interval(days => $2)
-             ORDER BY j.id",
-    )
-    .bind(account.id)
-    .bind(journal::KEEP_DAYS)
-    .fetch_all(&state.db)
-    .await?;
-
     let data = MyData {
-        written_at: at(OffsetDateTime::now_utc()),
+        written_at: db::unix_ms(OffsetDateTime::now_utc()),
         email: account.email.clone(),
         name: account.name.clone(),
         platform_admin: account.is_admin,
-        created_at: at(created),
-        last_login_at: last_login.map(at),
-        second_step_since: second_step_since.map(at),
-        networks: networks
-            .into_iter()
-            .filter_map(|(network, role, since)| {
-                Some(MyNetwork {
-                    network,
-                    role: Role::parse(&role)?,
-                    since: at(since),
-                })
-            })
-            .collect(),
-        sessions: own_account::open_sessions(&state.db, account.id, &headers).await?,
-        invitations: invitations
-            .into_iter()
-            .map(|(network, sent, used)| MyInvitation {
-                network,
-                sent_at: at(sent),
-                used_at: used.map(at),
-            })
-            .collect(),
-        requests: requests
-            .into_iter()
-            .map(|(name, note, sent)| MyRequest {
-                name,
-                note,
-                sent_at: at(sent),
-            })
-            .collect(),
-        journal: journal
-            .into_iter()
-            .filter_map(|l| {
-                Some(MyJournalLine {
-                    at: at(l.at),
-                    network: l.network,
-                    action: JournalAction::parse(&l.action)?,
-                    by_me: l.by_me,
-                    to_me: l.to_me,
-                    thing: l.thing,
-                    detail: l.detail,
-                })
-            })
-            .collect(),
+        created_at: db::unix_ms(created),
+        last_login_at: last_login.map(db::unix_ms),
+        second_step_since: second_step_since.map(db::unix_ms),
+        networks: networks_of(db, account.id).await?,
+        sessions: own_account::open_sessions(db, account.id, &headers).await?,
+        invitations: invitations_of(db, account.id, &account.email).await?,
+        requests: requests_of(db, &account.email).await?,
+        journal: journal_of(db, account.id).await?,
     };
     Ok((
         [

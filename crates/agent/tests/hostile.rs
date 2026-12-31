@@ -212,6 +212,7 @@ fn is_right(m: &WorkerMessage) -> bool {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one list of cases")]
 async fn nothing_but_its_own_code_and_what_fits_is_run() {
     let tile = |change: &[(&str, u32)]| {
         let mut p = json!({ "width": 64, "height": 64, "x": 0, "y": 0, "w": 32, "h": 32,
@@ -421,6 +422,7 @@ async fn units_nobody_asked_for_are_not_taken() {
 /// Spec 0023, L3: every certificate that is not the server's own is refused, and so is an
 /// older TLS.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one list of cases")]
 async fn bad_certificates_are_refused() {
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use time::{Duration as Days, OffsetDateTime};

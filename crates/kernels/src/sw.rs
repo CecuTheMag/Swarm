@@ -277,23 +277,16 @@ const FROM_F: u8 = 3;
 const E_OPENED: u8 = 4;
 const F_OPENED: u8 = 8;
 
-/// The best local alignment itself: the same score and end as [`align`] (the same
-/// recurrence and tie rule), with its rows. Memory is one byte per cell of
-/// `query[..end] × target[..end]`; None when that is above [`TRACEBACK_MAX_CELLS`].
-pub fn traceback(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Option<Alignment> {
-    let (qc, tc) = (alphabet.encode(query), alphabet.encode(target));
-    let best = align(alphabet, &qc, &tc, &mut Scratch::default());
-    let (n, m) = (best.query_end as usize, best.target_end as usize);
-    if (n as u64) * (m as u64) > TRACEBACK_MAX_CELLS {
-        return None;
-    }
+/// How each cell of `query × target` (as codes) was reached, row by row.
+fn ways_back(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Vec<u8> {
+    let (n, m) = (query.len(), target.len());
     let open = alphabet.gap_open() + alphabet.gap_extend();
     let extend = alphabet.gap_extend();
     let neg = i32::MIN / 2;
     let mut ways = vec![0u8; n * m];
     let (mut h, mut f) = (vec![0i32; m + 1], vec![neg; m + 1]);
     for i in 1..=n {
-        let row = alphabet.row(qc[i - 1]);
+        let row = alphabet.row(query[i - 1]);
         let (mut diagonal, mut left, mut e) = (0, 0, neg);
         for j in 1..=m {
             let up = h[j];
@@ -308,7 +301,7 @@ pub fn traceback(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Option<Alig
             if f_open >= f_ext {
                 way |= F_OPENED;
             }
-            let d = diagonal + row[tc[j - 1] as usize];
+            let d = diagonal + row[target[j - 1] as usize];
             // The same order as `align`'s max: diagonal, then E, then F, then 0.
             let score = d.max(e).max(f[j]).max(0);
             way |= if score == 0 {
@@ -326,6 +319,20 @@ pub fn traceback(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Option<Alig
             left = score;
         }
     }
+    ways
+}
+
+/// The best local alignment itself: the same score and end as [`align`] (the same
+/// recurrence and tie rule), with its rows. Memory is one byte per cell of
+/// `query[..end] × target[..end]`; None when that is above [`TRACEBACK_MAX_CELLS`].
+pub fn traceback(alphabet: Alphabet, query: &[u8], target: &[u8]) -> Option<Alignment> {
+    let (qc, tc) = (alphabet.encode(query), alphabet.encode(target));
+    let best = align(alphabet, &qc, &tc, &mut Scratch::default());
+    let (n, m) = (best.query_end as usize, best.target_end as usize);
+    if (n as u64) * (m as u64) > TRACEBACK_MAX_CELLS {
+        return None;
+    }
+    let ways = ways_back(alphabet, &qc[..n], &tc[..m]);
     #[derive(Clone, Copy, PartialEq)]
     enum In {
         H,

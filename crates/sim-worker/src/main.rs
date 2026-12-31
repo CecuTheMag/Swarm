@@ -185,24 +185,7 @@ async fn main() -> anyhow::Result<()> {
         (rate, "constant") => Cheat::Constant { rate },
         (_, other) => anyhow::bail!("unknown cheat mode {other:?}"),
     };
-    let connect_to = match args.connect_to {
-        None => None,
-        Some(ip) => {
-            let port = if args.url.starts_with("wss://") {
-                443
-            } else {
-                80
-            };
-            let port = args
-                .url
-                .split('/')
-                .nth(2)
-                .and_then(|authority| authority.rsplit_once(':'))
-                .and_then(|(_, p)| p.parse().ok())
-                .unwrap_or(port);
-            Some(SocketAddr::new(ip, port))
-        }
-    };
+    let connect_to = args.connect_to.map(|ip| address(&args.url, ip));
     let started = Instant::now();
     let opts = Options {
         url: args.url,
@@ -221,19 +204,7 @@ async fn main() -> anyhow::Result<()> {
         fuel: args.fuel,
         gpu_buffer: args.gpu_buffer,
         ai_unfit: args.ai_unfit,
-        writer: args.model.map(|id| {
-            (
-                id,
-                sim_worker::Writer(std::sync::Arc::new(|_| {
-                    protocol::templates::code::UnitOutput {
-                        solution: String::new(),
-                        rounds: 1,
-                        visible: vec![],
-                        tokens: 0,
-                    }
-                })),
-            )
-        }),
+        writer: args.model.map(|id| (id, writes_nothing())),
         ca_pem: args
             .ca
             .map(|path| std::fs::read(&path).with_context(|| format!("reading {}", path.display())))
@@ -270,21 +241,7 @@ async fn main() -> anyhow::Result<()> {
                     opts.heal = Some(desk.clone());
                     tokio::spawn(simulate_fault(desk, check, fault_ask));
                 }
-                let mut wait = 1.0;
-                loop {
-                    let since = Instant::now();
-                    let error = match run(opts.clone()).await {
-                        Err(e) if reconnect => e,
-                        ended => return ended,
-                    };
-                    if since.elapsed() > Duration::from_secs(60) {
-                        wait = 1.0;
-                    }
-                    tracing::debug!("connection lost, coming back: {error:#}");
-                    tokio::time::sleep(Duration::from_secs_f64(wait * (0.5 + fastrand::f64())))
-                        .await;
-                    wait = f64::min(wait * 2.0, 15.0);
-                }
+                keep_running(opts, reconnect).await
             })
         })
         .collect();
@@ -308,29 +265,81 @@ async fn main() -> anyhow::Result<()> {
     );
 
     if args.report {
-        let mut rtt = total.round_trips_ms;
-        rtt.sort_unstable();
-        let summary = json!({
-            "workers": args.workers,
-            "failed": failed,
-            "in_flight": args.in_flight,
-            "completed": total.completed,
-            "accepted": total.accepted,
-            "wall_s": round(wall, 1),
-            "accepted_per_s": round(f64::from(total.accepted) / wall, 2),
-            "mb_sent": round(total.bytes_sent as f64 / 1e6, 2),
-            "mb_received": round(total.bytes_received as f64 / 1e6, 2),
-            "mb_sent_per_s": round(total.bytes_sent as f64 / 1e6 / wall, 3),
-            "round_trip_ms": {
-                "p50": percentile(&rtt, 0.5),
-                "p95": percentile(&rtt, 0.95),
-                "p99": percentile(&rtt, 0.99),
-                "max": rtt.last().copied().unwrap_or(0),
-            },
-        });
+        let summary = summary(args.workers, args.in_flight, failed, wall, total);
         println!("{summary}");
     }
     Ok(())
+}
+
+/// Stands in for a model: gives an empty solution to every task.
+fn writes_nothing() -> sim_worker::Writer {
+    sim_worker::Writer(std::sync::Arc::new(|_| {
+        protocol::templates::code::UnitOutput {
+            solution: String::new(),
+            rounds: 1,
+            visible: vec![],
+            tokens: 0,
+        }
+    }))
+}
+
+/// The coordinator's port at `ip`: the URL's own, or its scheme's.
+fn address(url: &str, ip: std::net::IpAddr) -> SocketAddr {
+    let default = if url.starts_with("wss://") { 443 } else { 80 };
+    let port = url
+        .split('/')
+        .nth(2)
+        .and_then(|authority| authority.rsplit_once(':'))
+        .and_then(|(_, p)| p.parse().ok())
+        .unwrap_or(default);
+    SocketAddr::new(ip, port)
+}
+
+/// One worker until it is done; with `reconnect`, a lost connection is made again.
+async fn keep_running(opts: Options, reconnect: bool) -> anyhow::Result<Stats> {
+    let mut wait = 1.0;
+    loop {
+        let since = Instant::now();
+        let error = match run(opts.clone()).await {
+            Err(e) if reconnect => e,
+            ended => return ended,
+        };
+        if since.elapsed() > Duration::from_secs(60) {
+            wait = 1.0;
+        }
+        tracing::debug!("connection lost, coming back: {error:#}");
+        tokio::time::sleep(Duration::from_secs_f64(wait * (0.5 + fastrand::f64()))).await;
+        wait = f64::min(wait * 2.0, 15.0);
+    }
+}
+
+fn summary(
+    workers: u32,
+    in_flight: u32,
+    failed: u32,
+    wall: f64,
+    total: Stats,
+) -> serde_json::Value {
+    let mut rtt = total.round_trips_ms;
+    rtt.sort_unstable();
+    json!({
+        "workers": workers,
+        "failed": failed,
+        "in_flight": in_flight,
+        "completed": total.completed,
+        "accepted": total.accepted,
+        "wall_s": round(wall, 1),
+        "accepted_per_s": round(f64::from(total.accepted) / wall, 2),
+        "mb_sent": round(total.bytes_sent as f64 / 1e6, 2),
+        "mb_received": round(total.bytes_received as f64 / 1e6, 2),
+        "mb_sent_per_s": round(total.bytes_sent as f64 / 1e6 / wall, 3),
+        "round_trip_ms": {
+            "p50": percentile(&rtt, 0.5),
+            "p95": percentile(&rtt, 0.95),
+            "p99": percentile(&rtt, 0.99),
+            "max": rtt.last().copied().unwrap_or(0),
+        },
+    })
 }
 
 fn round(x: f64, digits: i32) -> f64 {

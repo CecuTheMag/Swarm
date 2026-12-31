@@ -1,6 +1,6 @@
 //! A school checked and expanded into the hours a timetable places.
 
-use crate::model::{School, Slot};
+use crate::model::{Lesson, School, Slot};
 
 /// How large a school may be: enough for the largest Bulgarian schools, small enough
 /// that a phone searches it in seconds.
@@ -118,77 +118,10 @@ impl Problem {
 
     /// Checks `school` and expands its lessons into hours.
     pub fn new(school: &School) -> Result<Self, String> {
-        check_name("the school", &school.name)?;
-        if !(1..=LIMITS.days).contains(&school.days) {
-            return Err(format!("days must be between 1 and {}", LIMITS.days));
-        }
-        if !(1..=LIMITS.periods).contains(&school.periods) {
-            return Err(format!("periods must be between 1 and {}", LIMITS.periods));
-        }
-        for (list, len, max) in [
-            ("teachers", school.teachers.len(), LIMITS.teachers),
-            ("classes", school.classes.len(), LIMITS.classes),
-            ("rooms", school.rooms.len(), LIMITS.rooms),
-            ("lessons", school.lessons.len(), LIMITS.lessons),
-        ] {
-            if len > max {
-                return Err(format!("at most {max} {list}"));
-            }
-        }
-        if school.lessons.is_empty() {
-            return Err("a school needs at least one lesson".into());
-        }
+        check_size(school)?;
         let (days, periods) = (usize::from(school.days), usize::from(school.periods));
-        let slots = days * periods;
-        let in_range = |what: &str, i: usize, s: &Slot| {
-            if s.day >= school.days || s.period >= school.periods {
-                return Err(format!(
-                    "{what} {i}: unavailable slot day {} period {} is outside the week",
-                    s.day, s.period
-                ));
-            }
-            Ok(usize::from(s.day) * periods + usize::from(s.period))
-        };
-
-        let mut teacher_off = vec![false; school.teachers.len() * slots];
-        let mut teacher_max = Vec::with_capacity(school.teachers.len());
-        for (i, t) in school.teachers.iter().enumerate() {
-            check_name(&format!("teacher {i}"), &t.name)?;
-            for s in &t.unavailable {
-                teacher_off[i * slots + in_range("teacher", i, s)?] = true;
-            }
-            match t.max_per_day {
-                Some(0) => return Err(format!("teacher {i}: max_per_day must be at least 1")),
-                Some(m) => teacher_max.push(m),
-                None => teacher_max.push(u8::MAX),
-            }
-            if t.max_days == Some(0) {
-                return Err(format!("teacher {i}: max_days must be at least 1"));
-            }
-        }
-        let mut class_off = vec![false; school.classes.len() * slots];
-        let (mut class_first, mut class_span, mut class_max) = (vec![], vec![], vec![]);
-        for (i, c) in school.classes.iter().enumerate() {
-            check_name(&format!("class {i}"), &c.name)?;
-            for s in &c.unavailable {
-                class_off[i * slots + in_range("class", i, s)?] = true;
-            }
-            let (from, to) = (c.from.unwrap_or(0), c.to.unwrap_or(school.periods - 1));
-            if from > to || to >= school.periods {
-                return Err(format!(
-                    "class {i}: a shift from period {from} to {to} is not in the day"
-                ));
-            }
-            for (s, off) in class_off[i * slots..(i + 1) * slots].iter_mut().enumerate() {
-                *off |= !(usize::from(from)..=usize::from(to)).contains(&(s % periods));
-            }
-            if c.max_per_day == Some(0) {
-                return Err(format!("class {i}: max_per_day must be at least 1"));
-            }
-            class_first.push(from);
-            class_span.push(usize::from(to - from) + 1);
-            class_max.push(c.max_per_day.unwrap_or(u8::MAX));
-        }
+        let teachers = teacher_rules(school)?;
+        let classes = class_rules(school)?;
         for (i, r) in school.rooms.iter().enumerate() {
             check_name(&format!("room {i}"), &r.name)?;
             if r.count == Some(0) {
@@ -199,137 +132,259 @@ impl Problem {
         check_unique("classes", school.classes.iter().map(|c| c.name.as_str()))?;
         check_unique("rooms", school.rooms.iter().map(|r| r.name.as_str()))?;
 
-        let mut hours = Vec::new();
-        let mut free = Vec::new();
-        let mut class_hours = vec![Vec::new(); school.classes.len()];
-        let mut teacher_hours = vec![Vec::new(); school.teachers.len()];
-        let mut room_hours = vec![Vec::new(); school.rooms.len()];
-        let mut class_total = vec![0usize; school.classes.len()];
-        let mut lesson_max = Vec::with_capacity(school.lessons.len());
-        for (i, l) in school.lessons.iter().enumerate() {
-            check_name(&format!("lesson {i}"), &l.subject)?;
-            if usize::from(l.class) >= school.classes.len() {
-                return Err(format!("lesson {i}: no class {}", l.class));
-            }
-            if usize::from(l.teacher) >= school.teachers.len() {
-                return Err(format!("lesson {i}: no teacher {}", l.teacher));
-            }
-            if let Some(r) = l.room
-                && usize::from(r) >= school.rooms.len()
-            {
-                return Err(format!("lesson {i}: no room {r}"));
-            }
-            if l.per_week == 0 {
-                return Err(format!("lesson {i}: per_week must be at least 1"));
-            }
-            if l.max_per_day == 0 {
-                return Err(format!("lesson {i}: max_per_day must be at least 1"));
-            }
-            if let Some(n) = l.doubles.filter(|&n| n > 0) {
-                if l.max_per_day < 2 {
-                    return Err(format!(
-                        "lesson {i}: double lessons need max_per_day of at least 2"
-                    ));
-                }
-                if u16::from(n) * 2 > u16::from(l.per_week) || n > school.days {
-                    return Err(format!(
-                        "lesson {i}: {n} double lessons do not fit {} hours a week",
-                        l.per_week
-                    ));
-                }
-            }
-            if l.pinned.len() > usize::from(l.per_week) {
-                return Err(format!(
-                    "lesson {i}: {} hours pinned but {} a week",
-                    l.pinned.len(),
-                    l.per_week
-                ));
-            }
-            let mut pins = Vec::with_capacity(l.pinned.len());
-            for s in &l.pinned {
-                if s.day >= school.days || s.period >= school.periods {
-                    return Err(format!(
-                        "lesson {i}: pinned slot day {} period {} is outside the week",
-                        s.day, s.period
-                    ));
-                }
-                let slot = (usize::from(s.day) * periods + usize::from(s.period)) as u16;
-                if pins.contains(&slot) {
-                    return Err(format!(
-                        "lesson {i}: slot day {} period {} is pinned twice",
-                        s.day, s.period
-                    ));
-                }
-                pins.push(slot);
-            }
-            lesson_max.push(l.max_per_day);
-            for k in 0..usize::from(l.per_week) {
-                if hours.len() == LIMITS.hours {
-                    return Err(format!("at most {} lesson hours a week", LIMITS.hours));
-                }
-                let pin = pins.get(k).copied();
-                if pin.is_none() {
-                    free.push(hours.len() as u32);
-                    class_hours[usize::from(l.class)].push(hours.len() as u32);
-                    teacher_hours[usize::from(l.teacher)].push(hours.len() as u32);
-                    if let Some(r) = l.room {
-                        room_hours[usize::from(r)].push(hours.len() as u32);
-                    }
-                }
-                class_total[usize::from(l.class)] += 1;
-                hours.push(Hour {
-                    lesson: i as u16,
-                    class: l.class,
-                    teacher: l.teacher,
-                    room: l.room,
-                    pin,
-                });
-            }
-        }
-        for (i, c) in school.classes.iter().enumerate() {
-            // Only where the rules of spec 0062 are used: a school of before is searched
-            // even when it cannot be solved, and its result says what is broken.
-            let longest = class_span[i].min(usize::from(class_max[i]));
-            let limited = c.from.is_some() || c.to.is_some() || c.max_per_day.is_some();
-            if limited && class_total[i] > longest * days {
-                return Err(format!(
-                    "class {i}: {} hours a week do not fit {days} days of {longest}",
-                    class_total[i]
-                ));
-            }
-        }
-        let class_cap = class_total
-            .iter()
-            .zip(&class_span)
-            .map(|(&n, &span)| (n.div_ceil(days) + 1).min(span) as u8)
-            .collect();
-        let room_count = school.rooms.iter().map(|r| r.count.unwrap_or(1)).collect();
-        Ok(Problem {
+        let mut problem = Problem {
             days,
             periods,
             teachers: school.teachers.len(),
             classes: school.classes.len(),
             rooms: school.rooms.len(),
-            hours,
-            free,
-            class_hours,
-            teacher_hours,
-            room_hours,
+            hours: Vec::new(),
+            free: Vec::new(),
+            class_hours: vec![Vec::new(); school.classes.len()],
+            teacher_hours: vec![Vec::new(); school.teachers.len()],
+            room_hours: vec![Vec::new(); school.rooms.len()],
             newer: school.has_newer_rules(),
-            lesson_max,
+            lesson_max: school.lessons.iter().map(|l| l.max_per_day).collect(),
             lessons: school.lessons.len(),
-            teacher_max,
+            teacher_max: teachers.max,
             teacher_days: school.teachers.iter().map(|t| t.max_days).collect(),
             has_doubles: school.lessons.iter().any(|l| l.doubles.is_some()),
             doubles: school.lessons.iter().map(|l| l.doubles).collect(),
-            class_cap,
-            class_first,
-            class_max,
-            room_count,
-            teacher_off,
-            class_off,
-        })
+            class_cap: Vec::new(),
+            class_first: classes.first,
+            class_max: classes.max,
+            room_count: school.rooms.iter().map(|r| r.count.unwrap_or(1)).collect(),
+            teacher_off: teachers.off,
+            class_off: classes.off,
+        };
+        for (i, lesson) in school.lessons.iter().enumerate() {
+            check_lesson(school, i, lesson)?;
+            let pins = pinned_slots(school, i, lesson)?;
+            problem.add_hours(i, lesson, &pins)?;
+        }
+        problem.class_cap = class_caps(school, &problem, &classes.span)?;
+        Ok(problem)
     }
+
+    /// Adds the hours a week of lesson `i`, the pinned ones first.
+    fn add_hours(&mut self, i: usize, l: &Lesson, pins: &[u16]) -> Result<(), String> {
+        for k in 0..usize::from(l.per_week) {
+            if self.hours.len() == LIMITS.hours {
+                return Err(format!("at most {} lesson hours a week", LIMITS.hours));
+            }
+            let pin = pins.get(k).copied();
+            if pin.is_none() {
+                self.free.push(self.hours.len() as u32);
+                self.class_hours[usize::from(l.class)].push(self.hours.len() as u32);
+                self.teacher_hours[usize::from(l.teacher)].push(self.hours.len() as u32);
+                if let Some(r) = l.room {
+                    self.room_hours[usize::from(r)].push(self.hours.len() as u32);
+                }
+            }
+            self.hours.push(Hour {
+                lesson: i as u16,
+                class: l.class,
+                teacher: l.teacher,
+                room: l.room,
+                pin,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// What the school says about its teachers or its classes, one entry each.
+struct Rules {
+    /// Unavailable slots, a week's worth for each.
+    off: Vec<bool>,
+    /// Most periods a day; `u8::MAX` for no limit.
+    max: Vec<u8>,
+    /// The first period of the shift and how many it has; for classes only.
+    first: Vec<u8>,
+    span: Vec<usize>,
+}
+
+/// The slot's number in the week, or why there is none.
+fn slot_in_week(school: &School, what: &str, s: &Slot) -> Result<usize, String> {
+    if s.day >= school.days || s.period >= school.periods {
+        return Err(format!(
+            "{what} day {} period {} is outside the week",
+            s.day, s.period
+        ));
+    }
+    Ok(usize::from(s.day) * usize::from(school.periods) + usize::from(s.period))
+}
+
+fn check_size(school: &School) -> Result<(), String> {
+    check_name("the school", &school.name)?;
+    if !(1..=LIMITS.days).contains(&school.days) {
+        return Err(format!("days must be between 1 and {}", LIMITS.days));
+    }
+    if !(1..=LIMITS.periods).contains(&school.periods) {
+        return Err(format!("periods must be between 1 and {}", LIMITS.periods));
+    }
+    for (list, len, max) in [
+        ("teachers", school.teachers.len(), LIMITS.teachers),
+        ("classes", school.classes.len(), LIMITS.classes),
+        ("rooms", school.rooms.len(), LIMITS.rooms),
+        ("lessons", school.lessons.len(), LIMITS.lessons),
+    ] {
+        if len > max {
+            return Err(format!("at most {max} {list}"));
+        }
+    }
+    if school.lessons.is_empty() {
+        return Err("a school needs at least one lesson".into());
+    }
+    Ok(())
+}
+
+fn teacher_rules(school: &School) -> Result<Rules, String> {
+    let slots = usize::from(school.days) * usize::from(school.periods);
+    let mut teacher_off = vec![false; school.teachers.len() * slots];
+    let mut teacher_max = Vec::with_capacity(school.teachers.len());
+    for (i, t) in school.teachers.iter().enumerate() {
+        check_name(&format!("teacher {i}"), &t.name)?;
+        for s in &t.unavailable {
+            teacher_off
+                [i * slots + slot_in_week(school, &format!("teacher {i}: unavailable slot"), s)?] =
+                true;
+        }
+        match t.max_per_day {
+            Some(0) => return Err(format!("teacher {i}: max_per_day must be at least 1")),
+            Some(m) => teacher_max.push(m),
+            None => teacher_max.push(u8::MAX),
+        }
+        if t.max_days == Some(0) {
+            return Err(format!("teacher {i}: max_days must be at least 1"));
+        }
+    }
+    Ok(Rules {
+        off: teacher_off,
+        max: teacher_max,
+        first: Vec::new(),
+        span: Vec::new(),
+    })
+}
+
+fn class_rules(school: &School) -> Result<Rules, String> {
+    let periods = usize::from(school.periods);
+    let slots = usize::from(school.days) * periods;
+    let mut class_off = vec![false; school.classes.len() * slots];
+    let (mut class_first, mut class_span, mut class_max) = (vec![], vec![], vec![]);
+    for (i, c) in school.classes.iter().enumerate() {
+        check_name(&format!("class {i}"), &c.name)?;
+        for s in &c.unavailable {
+            class_off
+                [i * slots + slot_in_week(school, &format!("class {i}: unavailable slot"), s)?] =
+                true;
+        }
+        let (from, to) = (c.from.unwrap_or(0), c.to.unwrap_or(school.periods - 1));
+        if from > to || to >= school.periods {
+            return Err(format!(
+                "class {i}: a shift from period {from} to {to} is not in the day"
+            ));
+        }
+        for (s, off) in class_off[i * slots..(i + 1) * slots].iter_mut().enumerate() {
+            *off |= !(usize::from(from)..=usize::from(to)).contains(&(s % periods));
+        }
+        if c.max_per_day == Some(0) {
+            return Err(format!("class {i}: max_per_day must be at least 1"));
+        }
+        class_first.push(from);
+        class_span.push(usize::from(to - from) + 1);
+        class_max.push(c.max_per_day.unwrap_or(u8::MAX));
+    }
+    Ok(Rules {
+        off: class_off,
+        max: class_max,
+        first: class_first,
+        span: class_span,
+    })
+}
+
+fn check_lesson(school: &School, i: usize, l: &Lesson) -> Result<(), String> {
+    check_name(&format!("lesson {i}"), &l.subject)?;
+    if usize::from(l.class) >= school.classes.len() {
+        return Err(format!("lesson {i}: no class {}", l.class));
+    }
+    if usize::from(l.teacher) >= school.teachers.len() {
+        return Err(format!("lesson {i}: no teacher {}", l.teacher));
+    }
+    if let Some(r) = l.room
+        && usize::from(r) >= school.rooms.len()
+    {
+        return Err(format!("lesson {i}: no room {r}"));
+    }
+    if l.per_week == 0 {
+        return Err(format!("lesson {i}: per_week must be at least 1"));
+    }
+    if l.max_per_day == 0 {
+        return Err(format!("lesson {i}: max_per_day must be at least 1"));
+    }
+    if let Some(n) = l.doubles.filter(|&n| n > 0) {
+        if l.max_per_day < 2 {
+            return Err(format!(
+                "lesson {i}: double lessons need max_per_day of at least 2"
+            ));
+        }
+        if u16::from(n) * 2 > u16::from(l.per_week) || n > school.days {
+            return Err(format!(
+                "lesson {i}: {n} double lessons do not fit {} hours a week",
+                l.per_week
+            ));
+        }
+    }
+    if l.pinned.len() > usize::from(l.per_week) {
+        return Err(format!(
+            "lesson {i}: {} hours pinned but {} a week",
+            l.pinned.len(),
+            l.per_week
+        ));
+    }
+    Ok(())
+}
+
+/// The slots lesson `i` is pinned to, each once.
+fn pinned_slots(school: &School, i: usize, l: &Lesson) -> Result<Vec<u16>, String> {
+    let mut pins = Vec::with_capacity(l.pinned.len());
+    for s in &l.pinned {
+        let slot = slot_in_week(school, &format!("lesson {i}: pinned slot"), s)? as u16;
+        if pins.contains(&slot) {
+            return Err(format!(
+                "lesson {i}: slot day {} period {} is pinned twice",
+                s.day, s.period
+            ));
+        }
+        pins.push(slot);
+    }
+    Ok(pins)
+}
+
+/// Most periods each class's day should hold for an even week, if its hours fit at all.
+fn class_caps(school: &School, problem: &Problem, class_span: &[usize]) -> Result<Vec<u8>, String> {
+    let (days, class_max) = (problem.days, &problem.class_max);
+    let mut class_total = vec![0usize; problem.classes];
+    for hour in &problem.hours {
+        class_total[usize::from(hour.class)] += 1;
+    }
+    for (i, c) in school.classes.iter().enumerate() {
+        // Only where the rules of spec 0062 are used: a school of before is searched
+        // even when it cannot be solved, and its result says what is broken.
+        let longest = class_span[i].min(usize::from(class_max[i]));
+        let limited = c.from.is_some() || c.to.is_some() || c.max_per_day.is_some();
+        if limited && class_total[i] > longest * days {
+            return Err(format!(
+                "class {i}: {} hours a week do not fit {days} days of {longest}",
+                class_total[i]
+            ));
+        }
+    }
+    Ok(class_total
+        .iter()
+        .zip(class_span)
+        .map(|(&n, &span)| (n.div_ceil(days) + 1).min(span) as u8)
+        .collect())
 }
 
 #[cfg(test)]
@@ -367,6 +422,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "one table of cases")]
     fn bad_schools_are_refused_with_a_reason() {
         type Change = Box<dyn Fn(&mut School)>;
         let cases: Vec<(&str, Change)> = vec![

@@ -104,6 +104,7 @@ impl Completion {
 /// A lease that can still be completed, with what deciding its unit needs.
 #[derive(FromRow)]
 struct ActiveLease {
+    lease_id: Uuid,
     unit_id: Uuid,
     job_id: Uuid,
     network_id: Uuid,
@@ -113,6 +114,13 @@ struct ActiveLease {
     honeypot: bool,
     solo: bool,
     quorum: i32,
+}
+
+/// A well-formed answer to a lease, ready to be counted.
+struct Answer<'a> {
+    lease: ActiveLease,
+    template: &'static templates::Registered,
+    output: &'a Value,
 }
 
 /// Records a worker's result for a lease and, when enough results are in, decides the
@@ -127,10 +135,35 @@ pub async fn complete_lease(
     cfg: &Config,
 ) -> sqlx::Result<Completion> {
     let mut tx = db.begin().await?;
+    let Some(lease) = active_lease(&mut tx, worker_id, lease_id).await? else {
+        return Ok(Completion::StaleLease);
+    };
+    let client = client_of(&mut tx, worker_id).await?;
+    let completion = match check_output(&mut tx, &lease, output).await? {
+        Err(reason) => refuse(&mut tx, lease_id, client.id, reason, cfg).await?,
+        Ok(template) => {
+            let answer = Answer {
+                lease,
+                template,
+                output,
+            };
+            store_answer(&mut tx, &answer, elapsed_ms).await?;
+            count_answer(&mut tx, answer, cfg).await?
+        }
+    };
+    tx.commit().await?;
+    Ok(completion)
+}
 
-    let lease: Option<ActiveLease> = sqlx::query_as(
-        "SELECT u.id AS unit_id, u.job_id, j.network_id, j.template, j.params AS job_params, u.params,
-                l.honeypot, l.solo, j.quorum
+/// The lease, locked, if this worker still holds it and its job still wants results.
+async fn active_lease(
+    tx: &mut Transaction<'_, Postgres>,
+    worker_id: Uuid,
+    lease_id: Uuid,
+) -> sqlx::Result<Option<ActiveLease>> {
+    sqlx::query_as(
+        "SELECT l.id AS lease_id, u.id AS unit_id, u.job_id, j.network_id, j.template,
+                j.params AS job_params, u.params, l.honeypot, l.solo, j.quorum
          FROM leases l
          JOIN units u ON u.id = l.unit_id
          JOIN jobs j ON j.id = u.job_id
@@ -141,120 +174,149 @@ pub async fn complete_lease(
     )
     .bind(lease_id)
     .bind(worker_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(ActiveLease {
-        unit_id,
-        job_id,
-        network_id,
-        template: template_id,
-        job_params: Kept(job_params),
-        params: Kept(unit_params),
-        honeypot,
-        solo,
-        quorum,
-    }) = lease
-    else {
-        return Ok(Completion::StaleLease);
-    };
-    let client = client_of(&mut tx, worker_id).await?;
+    .fetch_optional(&mut **tx)
+    .await
+}
 
-    let template = templates::get(&template_id);
-    if let Some(t) = template {
-        load_template_blob(&mut tx, t.template, &job_params).await?;
-    }
-    let invalid = match template {
-        None => Some(format!("unknown template {template_id}")),
-        Some(t) => t
-            .template
-            .check_output(&job_params, &unit_params, output)
-            .err(),
+/// The lease's template, if `output` is something it could return; otherwise why not.
+async fn check_output(
+    tx: &mut Transaction<'_, Postgres>,
+    lease: &ActiveLease,
+    output: &Value,
+) -> sqlx::Result<Result<&'static templates::Registered, String>> {
+    let Some(template) = templates::get(&lease.template) else {
+        return Ok(Err(format!("unknown template {}", lease.template)));
     };
-    if let Some(reason) = invalid {
-        let released = release_leases(&mut tx, &[lease_id], ReleaseReason::Invalid, cfg).await?;
-        let change = Standing {
-            incorrect: 1,
-            ..Standing::default()
-        };
-        let bans = adjust_client(&mut tx, client.id, change, cfg).await?;
-        tx.commit().await?;
-        return Ok(Completion::InvalidOutput {
-            reason,
-            released,
-            bans,
-        });
-    }
-    let template = template.expect("checked above");
+    load_template_blob(tx, template.template, &lease.job_params.0).await?;
+    Ok(template
+        .template
+        .check_output(&lease.job_params.0, &lease.params.0, output)
+        .map(|()| template))
+}
 
+/// A malformed output: the unit goes back to the queue, and it counts against the client.
+async fn refuse(
+    tx: &mut Transaction<'_, Postgres>,
+    lease_id: Uuid,
+    client_id: Uuid,
+    reason: String,
+    cfg: &Config,
+) -> sqlx::Result<Completion> {
+    let released = release_leases(tx, &[lease_id], ReleaseReason::Invalid, cfg).await?;
+    let change = Standing {
+        incorrect: 1,
+        ..Standing::default()
+    };
+    let bans = adjust_client(tx, client_id, change, cfg).await?;
+    Ok(Completion::InvalidOutput {
+        reason,
+        released,
+        bans,
+    })
+}
+
+async fn store_answer(
+    tx: &mut Transaction<'_, Postgres>,
+    answer: &Answer<'_>,
+    elapsed_ms: u32,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE leases SET completed_at = now(), output = $2, elapsed_ms = $3 WHERE id = $1",
     )
-    .bind(lease_id)
-    .bind(Json(seal::json(network_id, output)))
+    .bind(answer.lease.lease_id)
+    .bind(Json(seal::json(answer.lease.network_id, answer.output)))
     .bind(elapsed_ms as i32)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
+    Ok(())
+}
 
+/// Locks the unit and sees what a stored answer does for it: a check of the client
+/// alone, a decision by itself, or a vote among others.
+async fn count_answer(
+    tx: &mut Transaction<'_, Postgres>,
+    answer: Answer<'_>,
+    cfg: &Config,
+) -> sqlx::Result<Completion> {
     let (status, accepted, target, seq): (String, Option<Kept>, i32, i32) =
         sqlx::query_as("SELECT status, output, target, seq FROM units WHERE id = $1 FOR UPDATE")
-            .bind(unit_id)
-            .fetch_one(&mut *tx)
+            .bind(answer.lease.unit_id)
+            .fetch_one(&mut **tx)
             .await?;
-
-    // A honeypot, or a result for a unit that others already decided: compare it with
-    // the known output, for reputation only.
-    if honeypot || status == "done" {
-        let Some(Kept(known)) = accepted else {
-            tx.commit().await?;
-            return Ok(Completion::StaleLease);
+    if answer.lease.honeypot || status == "done" {
+        return match accepted {
+            Some(Kept(known)) => compare_with_known(tx, &answer, &known, cfg).await,
+            None => Ok(Completion::StaleLease),
         };
-        let agreed = template.template.agree(&unit_params, output, &known);
-        let verdict = match (honeypot, agreed) {
-            (true, true) => "honeypot_ok",
-            (true, false) => "honeypot_bad",
-            // Where nothing is compared (a model's code, a chat), a late result is
-            // neither right nor wrong: another device was simply first (spec 0029).
-            (false, _) if template.template.fixed_quorum() == Some(1) => "superseded",
-            (false, true) => "agreed",
-            (false, false) => "disagreed",
-        };
-        let bans = record_verdicts(&mut tx, &[(lease_id, verdict)], cfg).await?;
-        tx.commit().await?;
-        return Ok(if honeypot {
-            Completion::Honeypot {
-                correct: agreed,
-                bans,
-            }
-        } else {
-            Completion::Late {
-                agreed: agreed || verdict == "superseded",
-                bans,
-            }
-        });
     }
     if status == "failed" {
-        tx.commit().await?;
         return Ok(Completion::StaleLease);
     }
-
     // A trusted client's solo unit, or no verification at all: one result decides.
-    if solo || quorum <= 1 {
-        let bans = record_verdicts(&mut tx, &[(lease_id, "trusted")], cfg).await?;
-        let decided = decide(
-            &mut tx,
-            template,
-            job_id,
-            unit_id,
-            unit_params,
-            output.clone(),
+    if answer.lease.solo || answer.lease.quorum <= 1 {
+        let verdict = [(answer.lease.lease_id, "trusted")];
+        let bans = record_verdicts(tx, &verdict, cfg).await?;
+        return decide(
+            tx,
+            answer.template,
+            answer.lease.job_id,
+            answer.lease.unit_id,
+            answer.lease.params.0,
+            answer.output.clone(),
             true,
             bans,
         )
-        .await?;
-        tx.commit().await?;
-        return Ok(decided);
+        .await;
     }
+    vote(tx, answer, target, seq, cfg).await
+}
 
+/// A honeypot, or a result for a unit that others already decided: compared with the
+/// known output, for reputation only.
+async fn compare_with_known(
+    tx: &mut Transaction<'_, Postgres>,
+    answer: &Answer<'_>,
+    known: &Value,
+    cfg: &Config,
+) -> sqlx::Result<Completion> {
+    let (lease, template) = (&answer.lease, answer.template.template);
+    let agreed = template.agree(&lease.params.0, answer.output, known);
+    let verdict = match (lease.honeypot, agreed) {
+        (true, true) => "honeypot_ok",
+        (true, false) => "honeypot_bad",
+        // Where nothing is compared (a model's code, a chat), a late result is
+        // neither right nor wrong: another device was simply first (spec 0029).
+        (false, _) if template.fixed_quorum() == Some(1) => "superseded",
+        (false, true) => "agreed",
+        (false, false) => "disagreed",
+    };
+    let bans = record_verdicts(tx, &[(lease.lease_id, verdict)], cfg).await?;
+    Ok(if lease.honeypot {
+        Completion::Honeypot {
+            correct: agreed,
+            bans,
+        }
+    } else {
+        Completion::Late {
+            agreed: agreed || verdict == "superseded",
+            bans,
+        }
+    })
+}
+
+/// Decides the unit if enough of its results agree. If they do not, asks one more
+/// client, or gives the unit up after too many.
+async fn vote(
+    tx: &mut Transaction<'_, Postgres>,
+    answer: Answer<'_>,
+    target: i32,
+    seq: i32,
+    cfg: &Config,
+) -> sqlx::Result<Completion> {
+    let Answer {
+        lease, template, ..
+    } = answer;
+    let quorum = lease.quorum as usize;
     // The last: whether it counts towards giving the unit up.
     let results: Vec<(Uuid, Kept, bool)> = sqlx::query_as(concat!(
         "SELECT l.id, l.output, NOT ",
@@ -270,89 +332,76 @@ pub async fn complete_lease(
            AND NOT l.honeypot AND c.banned_at IS NULL
          ORDER BY l.completed_at, l.id"
     ))
-    .bind(unit_id)
-    .fetch_all(&mut *tx)
+    .bind(lease.unit_id)
+    .fetch_all(&mut **tx)
     .await?;
-    let quorum = quorum as usize;
-
-    if results.len() >= quorum {
-        // The largest group of mutually agreeing results; the earliest wins ties.
-        let groups: Vec<Vec<usize>> = (0..results.len())
-            .map(|i| {
-                (0..results.len())
-                    .filter(|&j| {
-                        template
-                            .template
-                            .agree(&unit_params, &results[i].1.0, &results[j].1.0)
-                    })
-                    .collect()
-            })
-            .collect();
-        let best = (0..groups.len())
-            .max_by_key(|&i| (groups[i].len(), std::cmp::Reverse(i)))
-            .expect("at least one result");
-        if groups[best].len() >= quorum {
-            let verdicts: Vec<(Uuid, &str)> = results
-                .iter()
-                .enumerate()
-                .map(|(i, (id, _, _))| {
-                    (
-                        *id,
-                        if groups[best].contains(&i) {
-                            "agreed"
-                        } else {
-                            "disagreed"
-                        },
-                    )
-                })
-                .collect();
-            let agreed = verdicts
-                .iter()
-                .any(|(id, v)| *id == lease_id && *v == "agreed");
-            let bans = record_verdicts(&mut tx, &verdicts, cfg).await?;
-            let accepted = results[best].1.0.clone();
-            let decided = decide(
-                &mut tx,
-                template,
-                job_id,
-                unit_id,
-                unit_params,
-                accepted,
-                agreed,
-                bans,
-            )
-            .await?;
-            tx.commit().await?;
-            return Ok(decided);
-        }
-        let counted = results.iter().filter(|r| r.2).count();
-        if counted >= quorum + cfg.max_extra_results as usize || results.len() >= STRANGERS_RESULTS
-        {
-            let error = format!(
-                "results for unit {seq} never agreed ({} results)",
-                results.len()
-            );
-            let job = fail_job(&mut tx, job_id, &error).await?;
-            tx.commit().await?;
-            return Ok(Completion::Unresolved { job });
-        }
-        // No agreement yet: ask one more client.
-        let target = results.len() as i32 + 1;
-        sqlx::query("UPDATE units SET target = $2 WHERE id = $1")
-            .bind(unit_id)
-            .bind(target)
-            .execute(&mut *tx)
-            .await?;
-        update_assignment(&mut tx, unit_id, target).await?;
-        tx.commit().await?;
-        return Ok(Completion::Disputed {
-            bans: Bans::default(),
-        });
+    if results.len() < quorum {
+        update_assignment(tx, lease.unit_id, target).await?;
+        return Ok(Completion::Recorded);
     }
 
-    update_assignment(&mut tx, unit_id, target).await?;
-    tx.commit().await?;
-    Ok(Completion::Recorded)
+    let (best, group) = largest_agreement(results.len(), |i, j| {
+        template
+            .template
+            .agree(&lease.params.0, &results[i].1.0, &results[j].1.0)
+    });
+    if group.len() >= quorum {
+        let verdict = |i: usize| {
+            if group.contains(&i) {
+                "agreed"
+            } else {
+                "disagreed"
+            }
+        };
+        let verdicts: Vec<(Uuid, &str)> = results
+            .iter()
+            .enumerate()
+            .map(|(i, (id, _, _))| (*id, verdict(i)))
+            .collect();
+        let agreed = verdicts.contains(&(lease.lease_id, "agreed"));
+        let bans = record_verdicts(tx, &verdicts, cfg).await?;
+        return decide(
+            tx,
+            template,
+            lease.job_id,
+            lease.unit_id,
+            lease.params.0,
+            results[best].1.0.clone(),
+            agreed,
+            bans,
+        )
+        .await;
+    }
+
+    let counted = results.iter().filter(|r| r.2).count();
+    if counted >= quorum + cfg.max_extra_results as usize || results.len() >= STRANGERS_RESULTS {
+        let error = format!(
+            "results for unit {seq} never agreed ({} results)",
+            results.len()
+        );
+        let job = fail_job(tx, lease.job_id, &error).await?;
+        return Ok(Completion::Unresolved { job });
+    }
+    // No agreement yet: ask one more client.
+    let target = results.len() as i32 + 1;
+    sqlx::query("UPDATE units SET target = $2 WHERE id = $1")
+        .bind(lease.unit_id)
+        .bind(target)
+        .execute(&mut **tx)
+        .await?;
+    update_assignment(tx, lease.unit_id, target).await?;
+    Ok(Completion::Disputed {
+        bans: Bans::default(),
+    })
+}
+
+/// Among `n` results (at least one), the one most others agree with, and all that do.
+/// The earliest wins ties.
+fn largest_agreement(n: usize, agree: impl Fn(usize, usize) -> bool) -> (usize, Vec<usize>) {
+    (0..n)
+        .map(|i| (i, (0..n).filter(|&j| agree(i, j)).collect::<Vec<_>>()))
+        .max_by_key(|(i, group)| (group.len(), std::cmp::Reverse(*i)))
+        .expect("at least one result")
 }
 
 /// Marks an undecided unit `leased` when enough copies are out to reach `target`
@@ -735,6 +784,64 @@ async fn adjust_client(
 /// This is what limits colluding cheaters: what they got accepted before being caught
 /// is redone, also when the job had already finished.
 ///
+/// Reverses the verdicts of others than `client_id` on these units; their results count
+/// again, and their answers to them as known-answer units count neither way. A ban that
+/// no longer holds without those verdicts is lifted.
+async fn take_back_verdicts(
+    tx: &mut Transaction<'_, Postgres>,
+    client_id: Uuid,
+    units: &[Uuid],
+    cfg: &Config,
+) -> sqlx::Result<()> {
+    // RETURNING shows rows after the update, so the old verdicts are read first.
+    let reversed: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
+        "WITH old AS (
+             SELECT l.id, w.client_id, l.verdict
+             FROM leases l
+             JOIN workers w ON w.id = l.worker_id
+             JOIN clients c ON c.id = w.client_id
+             WHERE l.unit_id = ANY($1) AND c.id <> $2
+               AND l.verdict IN ('agreed', 'disagreed', 'honeypot_ok', 'honeypot_bad')
+             FOR UPDATE OF l
+         ), r AS (
+             UPDATE leases SET verdict = NULL FROM old WHERE leases.id = old.id
+             RETURNING old.client_id, old.verdict
+         )
+         SELECT client_id,
+                count(*) FILTER (WHERE verdict IN ('agreed', 'honeypot_ok')),
+                count(*) FILTER (WHERE verdict IN ('disagreed', 'honeypot_bad')),
+                count(*) FILTER (WHERE verdict = 'honeypot_bad')
+         FROM r GROUP BY client_id",
+    )
+    .bind(units)
+    .bind(client_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (client, correct, incorrect, honeypot_failures) in reversed {
+        let (correct, incorrect, honeypot_failures, banned): (i32, i32, i32, bool) =
+            sqlx::query_as(
+                "UPDATE clients SET correct = correct - $2, incorrect = incorrect - $3,
+                     honeypot_failures = honeypot_failures - $4
+                 WHERE id = $1
+                 RETURNING correct, incorrect, honeypot_failures, banned_at IS NOT NULL",
+            )
+            .bind(client)
+            .bind(correct as i32)
+            .bind(incorrect as i32)
+            .bind(honeypot_failures as i32)
+            .fetch_one(&mut **tx)
+            .await?;
+        if banned && !cfg.should_ban(correct, incorrect, honeypot_failures) {
+            sqlx::query("UPDATE clients SET banned_at = NULL WHERE id = $1")
+                .bind(client)
+                .execute(&mut **tx)
+                .await?;
+            tracing::warn!(client_id = %client, because_of = %client_id, "ban lifted");
+        }
+    }
+    Ok(())
+}
+
 /// The same goes for clients banned earlier: one that stays under the limits once those
 /// verdicts are taken back was banned for contradicting a cheater, and may work again
 /// (spec 0052).
@@ -764,54 +871,7 @@ async fn reopen_after_ban(
     }
     let unit_ids: Vec<Uuid> = units.iter().map(|(u, ..)| *u).collect();
 
-    // Reverse the other clients' verdicts on these units; their results count again,
-    // and their answers to them as known-answer units count neither way. RETURNING
-    // shows rows after the update, so the old verdicts are read first.
-    let reversed: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
-        "WITH old AS (
-             SELECT l.id, w.client_id, l.verdict
-             FROM leases l
-             JOIN workers w ON w.id = l.worker_id
-             JOIN clients c ON c.id = w.client_id
-             WHERE l.unit_id = ANY($1) AND c.id <> $2
-               AND l.verdict IN ('agreed', 'disagreed', 'honeypot_ok', 'honeypot_bad')
-             FOR UPDATE OF l
-         ), r AS (
-             UPDATE leases SET verdict = NULL FROM old WHERE leases.id = old.id
-             RETURNING old.client_id, old.verdict
-         )
-         SELECT client_id,
-                count(*) FILTER (WHERE verdict IN ('agreed', 'honeypot_ok')),
-                count(*) FILTER (WHERE verdict IN ('disagreed', 'honeypot_bad')),
-                count(*) FILTER (WHERE verdict = 'honeypot_bad')
-         FROM r GROUP BY client_id",
-    )
-    .bind(&unit_ids)
-    .bind(client_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    for (client, correct, incorrect, honeypot_failures) in reversed {
-        let (correct, incorrect, honeypot_failures, banned): (i32, i32, i32, bool) =
-            sqlx::query_as(
-                "UPDATE clients SET correct = correct - $2, incorrect = incorrect - $3,
-                     honeypot_failures = honeypot_failures - $4
-                 WHERE id = $1
-                 RETURNING correct, incorrect, honeypot_failures, banned_at IS NOT NULL",
-            )
-            .bind(client)
-            .bind(correct as i32)
-            .bind(incorrect as i32)
-            .bind(honeypot_failures as i32)
-            .fetch_one(&mut **tx)
-            .await?;
-        if banned && !cfg.should_ban(correct, incorrect, honeypot_failures) {
-            sqlx::query("UPDATE clients SET banned_at = NULL WHERE id = $1")
-                .bind(client)
-                .execute(&mut **tx)
-                .await?;
-            tracing::warn!(client_id = %client, because_of = %client_id, "ban lifted");
-        }
-    }
+    take_back_verdicts(tx, client_id, &unit_ids, cfg).await?;
 
     // A job whose other parts are deleted (spec 0039) cannot be put together again: its
     // result stays, and the parts kept as known answers go, since they may be wrong.
@@ -859,4 +919,19 @@ async fn reopen_after_ban(
         .await?;
     }
     Ok((per_job.into_keys().collect(), units.len() as u32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::largest_agreement;
+
+    #[test]
+    fn the_largest_group_wins_and_the_earliest_among_equals() {
+        let of =
+            |answers: &[u32]| largest_agreement(answers.len(), |i, j| answers[i] == answers[j]);
+        assert_eq!(of(&[7]), (0, vec![0]));
+        assert_eq!(of(&[1, 2, 2]), (1, vec![1, 2]));
+        assert_eq!(of(&[1, 2, 2, 1]), (0, vec![0, 3]));
+        assert_eq!(of(&[1, 2, 3]), (0, vec![0]));
+    }
 }

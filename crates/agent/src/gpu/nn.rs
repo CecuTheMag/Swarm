@@ -113,6 +113,185 @@ struct Pass {
     chunk: u32,
 }
 
+struct Buffers {
+    pixels: wgpu::Buffer,
+    labels: wgpu::Buffer,
+    weights: wgpu::Buffer,
+    acts: wgpu::Buffer,
+    deltas: wgpu::Buffer,
+    state: wgpu::Buffer,
+    run: wgpu::Buffer,
+    slots: wgpu::Buffer,
+}
+
+/// The dispatches of one part of the validation images.
+struct Evaluation {
+    forward: Vec<u32>,
+    evaluate: u32,
+    samples: u32,
+}
+
+/// Where a network's numbers lie in the buffers, and every dispatch's parameters.
+struct Plan {
+    /// Neurons of each layer, the input first.
+    sizes: Vec<u32>,
+    batch: u32,
+    /// Offsets of each layer's weights, and of its output activations and errors.
+    w_off: Vec<u32>,
+    act_off: Vec<u32>,
+    weight_words: u32,
+    acts: u32,
+    /// Every dispatch's parameters, one slot each, chosen with a dynamic offset.
+    passes: Vec<Pass>,
+    /// Slots of training, by layer, and of the evaluation after it.
+    train: Vec<u32>,
+    evaluations: Vec<Evaluation>,
+}
+
+impl Plan {
+    fn new(sizes: Vec<u32>, batch: u32, val_len: u32) -> Self {
+        let mut plan = Self {
+            sizes,
+            batch,
+            w_off: Vec::new(),
+            act_off: Vec::new(),
+            weight_words: 0,
+            acts: 0,
+            passes: Vec::new(),
+            train: Vec::new(),
+            evaluations: Vec::new(),
+        };
+        let layers = plan.layers();
+        for l in 0..layers {
+            plan.w_off.push(plan.weight_words);
+            plan.weight_words += plan.weights_of(l);
+            plan.act_off.push(plan.acts);
+            plan.acts += SLOTS * plan.sizes[l + 1];
+        }
+        plan.train = (0..layers)
+            .map(|l| {
+                let pass = plan.layer_pass(l);
+                plan.slot(pass)
+            })
+            .collect();
+        let mut chunk = 0;
+        while chunk < val_len {
+            let samples = SLOTS.min(val_len - chunk);
+            let eval_pass = |plan: &Self, l| Pass {
+                samples,
+                eval: 1,
+                chunk,
+                ..plan.layer_pass(l)
+            };
+            let forward = (0..layers)
+                .map(|l| {
+                    let pass = eval_pass(&plan, l);
+                    plan.slot(pass)
+                })
+                .collect();
+            let last = eval_pass(&plan, layers - 1);
+            let evaluate = plan.slot(last);
+            plan.evaluations.push(Evaluation {
+                forward,
+                evaluate,
+                samples,
+            });
+            chunk += SLOTS;
+        }
+        plan
+    }
+
+    fn layers(&self) -> usize {
+        self.sizes.len() - 1
+    }
+
+    fn weights_of(&self, l: usize) -> u32 {
+        self.sizes[l] * self.sizes[l + 1] + self.sizes[l + 1]
+    }
+
+    fn slot(&mut self, pass: Pass) -> u32 {
+        self.passes.push(pass);
+        (self.passes.len() - 1) as u32
+    }
+
+    fn layer_pass(&self, l: usize) -> Pass {
+        Pass {
+            fan_in: self.sizes[l],
+            fan_out: self.sizes[l + 1],
+            w_off: self.w_off[l],
+            in_off: if l == 0 { NO_ACTS } else { self.act_off[l - 1] },
+            out_off: self.act_off[l],
+            delta_off: self.act_off[l],
+            delta_in_off: if l == 0 { 0 } else { self.act_off[l - 1] },
+            hidden: u32::from(l + 1 < self.layers()),
+            samples: self.batch,
+            eval: 0,
+            chunk: 0,
+        }
+    }
+
+    fn slot_words(&self) -> Vec<u32> {
+        let mut slot_words = vec![0u32; self.passes.len() * (SLOT_BYTES as usize / 4)];
+        for (i, pass) in self.passes.iter().enumerate() {
+            let at = i * (SLOT_BYTES as usize / 4);
+            slot_words[at..at + 11].copy_from_slice(&[
+                pass.fan_in,
+                pass.fan_out,
+                pass.w_off,
+                pass.in_off,
+                pass.out_off,
+                pass.delta_off,
+                pass.delta_in_off,
+                pass.hidden,
+                pass.samples,
+                pass.eval,
+                pass.chunk,
+            ]);
+        }
+        slot_words
+    }
+
+    fn train_step(&self, k: &Nn, group: &wgpu::BindGroup, cp: &mut wgpu::ComputePass<'_>) {
+        let last = self.layers() - 1;
+        dispatch(cp, group, &k.pick, self.train[0], self.batch);
+        for (l, &slot) in self.train.iter().enumerate() {
+            let n = self.batch * self.sizes[l + 1];
+            dispatch(cp, group, &k.forward, slot, n);
+        }
+        dispatch(cp, group, &k.softmax, self.train[last], self.batch);
+        for (l, &slot) in self.train.iter().enumerate().skip(1).rev() {
+            dispatch(cp, group, &k.backward, slot, self.batch * self.sizes[l]);
+        }
+        for (l, &slot) in self.train.iter().enumerate() {
+            dispatch(cp, group, &k.update, slot, self.weights_of(l));
+        }
+        dispatch(cp, group, &k.finish, 0, 1);
+    }
+
+    fn evaluate(&self, k: &Nn, group: &wgpu::BindGroup, cp: &mut wgpu::ComputePass<'_>) {
+        for e in &self.evaluations {
+            for (l, &slot) in e.forward.iter().enumerate() {
+                let n = e.samples * self.sizes[l + 1];
+                dispatch(cp, group, &k.forward, slot, n);
+            }
+            dispatch(cp, group, &k.evaluate, e.evaluate, e.samples);
+        }
+    }
+}
+
+/// Runs `pipeline` with the parameters of `slot`, for at least `invocations` elements.
+fn dispatch(
+    cp: &mut wgpu::ComputePass<'_>,
+    group: &wgpu::BindGroup,
+    pipeline: &wgpu::ComputePipeline,
+    slot: u32,
+    invocations: u32,
+) {
+    cp.set_pipeline(pipeline);
+    cp.set_bind_group(0, group, &[(u64::from(slot) * SLOT_BYTES) as u32]);
+    cp.dispatch_workgroups(invocations.div_ceil(WORKGROUP_SIZE).max(1), 1, 1);
+}
+
 impl Gpu {
     /// Trains the unit's network as `kernels::nn::train` does, to the bit; None when the
     /// neural sweep does not run here.
@@ -145,22 +324,8 @@ impl Gpu {
         let cfg = worker_core::network::config(p);
         cfg.validate().map_err(anyhow::Error::msg)?;
         let data = worker_core::network::dataset(&p.dataset).map_err(anyhow::Error::msg)?;
-        let (pixels, labels) = self.dataset_buffers(k, &p.dataset)?;
         let sizes: Vec<u32> = cfg.sizes(data.dim).iter().map(|&s| s as u32).collect();
-        let layers = sizes.len() - 1;
-        let batch = 1u32 << p.batch_log2;
-        let train_len = data.train_y.len() as u32;
-        let val_len = data.val_y.len() as u32;
-
-        // Offsets of each layer's weights, and of its output activations and errors.
-        let (mut w_off, mut act_off) = (Vec::new(), Vec::new());
-        let (mut weight_words, mut acts) = (0u32, 0u32);
-        for l in 0..layers {
-            w_off.push(weight_words);
-            weight_words += sizes[l] * sizes[l + 1] + sizes[l + 1];
-            act_off.push(acts);
-            acts += SLOTS * sizes[l + 1];
-        }
+        let plan = Plan::new(sizes, 1 << p.batch_log2, data.val_y.len() as u32);
 
         // Every device starts from the same bytes: the reference's initial weights.
         let initial: Vec<u8> = kernels::nn::init_layers(&cfg, data.dim)
@@ -169,142 +334,40 @@ impl Gpu {
             .flat_map(|v| v.to_le_bytes())
             .collect();
         anyhow::ensure!(
-            initial.len() == weight_words as usize * 4,
+            initial.len() == plan.weight_words as usize * 4,
             "weights of the wrong size"
         );
+        let (pixels, labels) = self.dataset_buffers(k, &p.dataset)?;
         let rw = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
-        let weights = self.upload("nn weights", &initial, rw);
-        let act_buffer = self.upload(
-            "nn acts",
-            &vec![0; acts as usize * 4],
-            wgpu::BufferUsages::STORAGE,
-        );
-        let delta_buffer = self.upload(
-            "nn deltas",
-            &vec![0; acts as usize * 4],
-            wgpu::BufferUsages::STORAGE,
-        );
-        let state = self.upload("nn state", &[0; STATE_WORDS * 4], rw);
-        let run = self.upload(
-            "nn run",
-            &words(&[
-                p.steps,
-                batch,
-                p.batch_log2,
-                p.lr_q16,
-                p.seed,
-                train_len,
-                data.dim as u32,
-                layers as u32,
-            ]),
-            wgpu::BufferUsages::UNIFORM,
-        );
-
-        // Every dispatch's parameters, one slot each, chosen with a dynamic offset.
-        let mut passes: Vec<Pass> = Vec::new();
-        let mut slot = |pass: Pass| {
-            passes.push(pass);
-            (passes.len() - 1) as u32
+        let zeros = vec![0; plan.acts as usize * 4];
+        let buffers = Buffers {
+            pixels,
+            labels,
+            weights: self.upload("nn weights", &initial, rw),
+            acts: self.upload("nn acts", &zeros, wgpu::BufferUsages::STORAGE),
+            deltas: self.upload("nn deltas", &zeros, wgpu::BufferUsages::STORAGE),
+            state: self.upload("nn state", &[0; STATE_WORDS * 4], rw),
+            run: self.upload(
+                "nn run",
+                &words(&[
+                    p.steps,
+                    plan.batch,
+                    p.batch_log2,
+                    p.lr_q16,
+                    p.seed,
+                    data.train_y.len() as u32,
+                    data.dim as u32,
+                    plan.layers() as u32,
+                ]),
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            slots: self.upload(
+                "nn slots",
+                &words(&plan.slot_words()),
+                wgpu::BufferUsages::UNIFORM,
+            ),
         };
-        let layer_pass = |l: usize| Pass {
-            fan_in: sizes[l],
-            fan_out: sizes[l + 1],
-            w_off: w_off[l],
-            in_off: if l == 0 { NO_ACTS } else { act_off[l - 1] },
-            out_off: act_off[l],
-            delta_off: act_off[l],
-            delta_in_off: if l == 0 { 0 } else { act_off[l - 1] },
-            hidden: u32::from(l + 1 < layers),
-            samples: batch,
-            eval: 0,
-            chunk: 0,
-        };
-        let train: Vec<u32> = (0..layers).map(|l| slot(layer_pass(l))).collect();
-        let mut eval_chunks = Vec::new();
-        let mut chunk = 0;
-        while chunk < val_len {
-            let samples = SLOTS.min(val_len - chunk);
-            let eval_pass = |l| Pass {
-                samples,
-                eval: 1,
-                chunk,
-                ..layer_pass(l)
-            };
-            let forward: Vec<u32> = (0..layers).map(|l| slot(eval_pass(l))).collect();
-            let evaluate = slot(eval_pass(layers - 1));
-            eval_chunks.push((forward, evaluate, samples));
-            chunk += SLOTS;
-        }
-        let mut slot_words = vec![0u32; passes.len() * (SLOT_BYTES as usize / 4)];
-        for (i, pass) in passes.iter().enumerate() {
-            let at = i * (SLOT_BYTES as usize / 4);
-            slot_words[at..at + 11].copy_from_slice(&[
-                pass.fan_in,
-                pass.fan_out,
-                pass.w_off,
-                pass.in_off,
-                pass.out_off,
-                pass.delta_off,
-                pass.delta_in_off,
-                pass.hidden,
-                pass.samples,
-                pass.eval,
-                pass.chunk,
-            ]);
-        }
-        let slots = self.upload("nn slots", &words(&slot_words), wgpu::BufferUsages::UNIFORM);
-
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("nn"),
-            layout: &k.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: run.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slots,
-                        offset: 0,
-                        size: NonZeroU64::new(SLOT_BYTES),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: pixels.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: labels.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: weights.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: act_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: delta_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: state.as_entire_binding(),
-                },
-            ],
-        });
-        let groups = |n: u32| n.div_ceil(WORKGROUP_SIZE).max(1);
-        let dispatch = |cp: &mut wgpu::ComputePass<'_>,
-                        pipeline: &wgpu::ComputePipeline,
-                        slot: u32,
-                        invocations: u32| {
-            cp.set_pipeline(pipeline);
-            cp.set_bind_group(0, &bind_group, &[(u64::from(slot) * SLOT_BYTES) as u32]);
-            cp.dispatch_workgroups(groups(invocations), 1, 1);
-        };
+        let bind_group = self.bind_nn(k, &buffers);
 
         // A rejected command buffer runs nothing and would hand back the initial
         // weights: fail the unit instead of reporting a wrong answer.
@@ -312,54 +375,80 @@ impl Gpu {
         let mut step = 0;
         while step < p.steps {
             check_stop(stop)?;
-            let mut encoder = self.device.create_command_encoder(&Default::default());
-            {
-                let mut cp = encoder.begin_compute_pass(&Default::default());
-                for _ in step..(step + STEPS_PER_SUBMIT).min(p.steps) {
-                    dispatch(&mut cp, &k.pick, train[0], batch);
-                    for l in 0..layers {
-                        dispatch(&mut cp, &k.forward, train[l], batch * sizes[l + 1]);
-                    }
-                    dispatch(&mut cp, &k.softmax, train[layers - 1], batch);
-                    for l in (1..layers).rev() {
-                        dispatch(&mut cp, &k.backward, train[l], batch * sizes[l]);
-                    }
-                    for l in 0..layers {
-                        dispatch(
-                            &mut cp,
-                            &k.update,
-                            train[l],
-                            sizes[l] * sizes[l + 1] + sizes[l + 1],
-                        );
-                    }
-                    cp.set_pipeline(&k.finish);
-                    cp.set_bind_group(0, &bind_group, &[0]);
-                    cp.dispatch_workgroups(1, 1, 1);
-                }
-            }
-            self.queue.submit([encoder.finish()]);
+            let steps = step..(step + STEPS_PER_SUBMIT).min(p.steps);
             // One submission in flight keeps the GPU available to the rest of the system.
-            self.wait()?;
+            self.submit(|cp| {
+                for _ in steps {
+                    plan.train_step(k, &bind_group, cp);
+                }
+            })?;
             step += STEPS_PER_SUBMIT;
         }
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut cp = encoder.begin_compute_pass(&Default::default());
-            for (forward, evaluate, samples) in &eval_chunks {
-                for l in 0..layers {
-                    dispatch(&mut cp, &k.forward, forward[l], samples * sizes[l + 1]);
-                }
-                dispatch(&mut cp, &k.evaluate, *evaluate, *samples);
-            }
-        }
-        self.queue.submit([encoder.finish()]);
-        self.wait()?;
+        self.submit(|cp| plan.evaluate(k, &bind_group, cp))?;
         if let Some(error) = pollster::block_on(scope.pop()) {
             bail!("network kernel rejected: {error}");
         }
-        let final_weights = self.read_back(&weights, u64::from(weight_words) * 4)?;
+        self.nn_output(&buffers, plan.weight_words)
+    }
+
+    /// Runs one compute pass and waits for it.
+    fn submit(&self, record: impl FnOnce(&mut wgpu::ComputePass<'_>)) -> anyhow::Result<()> {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        record(&mut encoder.begin_compute_pass(&Default::default()));
+        self.queue.submit([encoder.finish()]);
+        self.wait()?;
+        Ok(())
+    }
+
+    fn bind_nn(&self, k: &Nn, buffers: &Buffers) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("nn"),
+            layout: &k.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffers.run.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &buffers.slots,
+                        offset: 0,
+                        size: NonZeroU64::new(SLOT_BYTES),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: buffers.pixels.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: buffers.labels.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: buffers.weights.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: buffers.acts.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: buffers.deltas.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: buffers.state.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    fn nn_output(&self, buffers: &Buffers, weight_words: u32) -> anyhow::Result<UnitOutput> {
+        let final_weights = self.read_back(&buffers.weights, u64::from(weight_words) * 4)?;
         let s: Vec<u32> = self
-            .read_back(&state, (STATE_WORDS * 4) as u64)
+            .read_back(&buffers.state, (STATE_WORDS * 4) as u64)
             .context("reading the training state")?
             .chunks_exact(4)
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))

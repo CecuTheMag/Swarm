@@ -26,6 +26,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::pending,
     net::SocketAddr,
+    ops::ControlFlow,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -762,21 +763,44 @@ enum Event {
     Frame(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
 }
 
-/// Ends with the session: tells the units still computing, and the status page.
-struct Session {
-    /// Each unit's stop flag, by lease, from its assignment until it is computed: set
-    /// when the coordinator calls the unit off (spec 0029) or the session ends.
-    units: HashMap<Uuid, Arc<AtomicBool>>,
-    progress: Arc<Progress>,
-}
+/// Each unit's stop flag, by lease, from its assignment until it is computed: set when
+/// the coordinator calls the unit off (spec 0029), or here, however the session ends.
+#[derive(Default)]
+struct StopFlags(HashMap<Uuid, Arc<AtomicBool>>);
 
-impl Drop for Session {
+impl Drop for StopFlags {
     fn drop(&mut self) {
-        for stopped in self.units.values() {
+        for stopped in self.0.values() {
             stopped.store(true, Ordering::Relaxed);
         }
-        self.progress.connected.store(false, Ordering::Relaxed);
-        self.progress.computing.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Tells the status page that the worker is connected, until dropped.
+struct Online(Arc<Progress>);
+
+impl Online {
+    fn new(progress: Arc<Progress>) -> Self {
+        progress.connected.store(true, Ordering::Relaxed);
+        Self(progress)
+    }
+}
+
+impl Drop for Online {
+    fn drop(&mut self) {
+        self.0.connected.store(false, Ordering::Relaxed);
+        self.0.computing.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Tells self-healing that its messages cannot go out any more, when dropped.
+struct HealClosing<'a>(Option<&'a heal::HealDesk>);
+
+impl Drop for HealClosing<'_> {
+    fn drop(&mut self) {
+        if let Some(d) = self.0 {
+            d.opened(false);
+        }
     }
 }
 
@@ -901,34 +925,77 @@ fn answered(owed: &mut u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The next tick of a heartbeat; never without one.
+async fn beat(heartbeat: &mut Option<tokio::time::Interval>) {
+    match heartbeat {
+        Some(h) => {
+            h.tick().await;
+        }
+        None => pending().await,
+    }
+}
+
 /// Connects, then computes units with `engine` until the deadline, `max_units`, an
 /// empty queue (`exit_when_idle`), removal from the network or the end of the connection.
 pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats> {
-    let mut stop = opts.stop.clone();
-    if stop.as_ref().is_some_and(|s| *s.borrow()) {
+    if opts.stop.as_ref().is_some_and(|s| *s.borrow()) {
         return Ok(Stats::default());
     }
-    let mut ws = connect(&opts, CONNECT_WAIT)
-        .await
-        .with_context(|| format!("connecting to {}", opts.url))?;
-    let progress = opts.progress.clone().unwrap_or_default();
-    // However the session ends, units still computing are told, and the status says so.
-    let mut session = Session {
-        units: HashMap::new(),
-        progress: progress.clone(),
-    };
-    progress.connected.store(true, Ordering::Relaxed);
+    let mut line = Line::open(&opts).await?;
+    line.introduce().await?;
+    if opts.resting {
+        line.wait_for_welcome().await?;
+        return Ok(line.close().await);
+    }
+    let mut session = Session::new(line, engine)?;
+    for _ in 0..session.asked_first {
+        session.request_work().await?;
+    }
+    while !session.finished() {
+        let event = session.next_event().await?;
+        if session.handle(event).await?.is_break() {
+            break;
+        }
+    }
+    Ok(session.line.close().await)
+}
 
-    let mut stats = Stats::default();
-    let send = async |ws: &mut Socket, stats: &mut Stats, msg: WorkerMessage| {
+/// A connection to the coordinator, and what went over it.
+struct Line<'a> {
+    opts: &'a Options,
+    ws: Socket,
+    stats: Stats,
+    online: Online,
+}
+
+impl<'a> Line<'a> {
+    async fn open(opts: &'a Options) -> anyhow::Result<Self> {
+        let ws = connect(opts, CONNECT_WAIT)
+            .await
+            .with_context(|| format!("connecting to {}", opts.url))?;
+        Ok(Self {
+            opts,
+            ws,
+            stats: Stats::default(),
+            online: Online::new(opts.progress.clone().unwrap_or_default()),
+        })
+    }
+
+    async fn send(&mut self, msg: WorkerMessage) -> anyhow::Result<()> {
         let text = serde_json::to_string(&msg).expect("messages serialise");
-        stats.bytes_sent += text.len() as u64;
-        ws.send(Message::text(text)).await
-    };
-    send(
-        &mut ws,
-        &mut stats,
-        WorkerMessage::Hello {
+        self.stats.bytes_sent += text.len() as u64;
+        Ok(self.ws.send(Message::text(text)).await?)
+    }
+
+    async fn close(mut self) -> Stats {
+        let _ = self.ws.close(None).await;
+        self.stats
+    }
+
+    /// Says what this device is and, with a key, proves it.
+    async fn introduce(&mut self) -> anyhow::Result<()> {
+        let opts = self.opts;
+        self.send(WorkerMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             client_version: opts.client_version.clone(),
             device: opts.device.clone(),
@@ -948,20 +1015,25 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
             cancels: true,
             device_name: opts.device_name.clone(),
             resting: opts.resting,
-        },
-    )
-    .await?;
-    // Prove the key before anything else (spec 0023, L4).
-    if let Some(key) = &opts.device_key {
+        })
+        .await?;
+        match &opts.device_key {
+            Some(key) => self.prove(key).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Proves the key before anything else (spec 0023, L4).
+    async fn prove(&mut self, key: &DeviceKey) -> anyhow::Result<()> {
         let nonce = loop {
-            let frame = tokio::time::timeout(PROOF_WAIT, ws.next())
+            let frame = tokio::time::timeout(PROOF_WAIT, self.ws.next())
                 .await
                 .context("no challenge from the coordinator")?
                 .context("the coordinator closed the connection")??;
             let Message::Text(text) = frame else {
                 continue;
             };
-            stats.bytes_received += text.len() as u64;
+            self.stats.bytes_received += text.len() as u64;
             match serde_json::from_str::<CoordinatorMessage>(&text)? {
                 CoordinatorMessage::Challenge { nonce } => break nonce,
                 CoordinatorMessage::Error { message } => {
@@ -970,21 +1042,18 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 other => bail!("expected a challenge, got {other:?}"),
             }
         };
-        let host = connected_host(&opts.url)?;
+        let host = connected_host(&self.opts.url)?;
         let signature = key.sign(&protocol::device_proof_message(&host, &nonce))?;
-        send(
-            &mut ws,
-            &mut stats,
-            WorkerMessage::Proof {
-                signature: URL_SAFE_NO_PAD.encode(signature),
-            },
-        )
-        .await?;
+        self.send(WorkerMessage::Proof {
+            signature: URL_SAFE_NO_PAD.encode(signature),
+        })
+        .await
     }
 
-    if opts.resting {
+    /// For a device that only says it is there: until the coordinator has noted it.
+    async fn wait_for_welcome(&mut self) -> anyhow::Result<()> {
         let greeted = async {
-            while let Some(frame) = ws.next().await {
+            while let Some(frame) = self.ws.next().await {
                 let Message::Text(text) = frame? else {
                     continue;
                 };
@@ -1000,216 +1069,251 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
         };
         tokio::time::timeout(PROOF_WAIT, greeted)
             .await
-            .context("no greeting from the coordinator")??;
-        let _ = ws.close(None).await;
-        return Ok(stats);
+            .context("no greeting from the coordinator")?
+    }
+}
+
+/// An introduced connection computing units.
+struct Session<'a> {
+    line: Line<'a>,
+    engine: Arc<dyn Engine>,
+    stop: Option<tokio::sync::watch::Receiver<bool>>,
+    deadline: Option<tokio::time::Instant>,
+    downloads: Downloads,
+
+    /// Replies the coordinator still owes: an assign or no_work per request, an ack per
+    /// result. Draining stops new requests; the worker leaves once nothing is owed and
+    /// nothing is left to compute.
+    owed: u32,
+    draining: bool,
+    /// Units asked for before `welcome`: up to what any coordinator allows. It may allow
+    /// more (a device computing several units at once), and the rest are asked for then.
+    asked_first: u32,
+    retry_at: Option<tokio::time::Instant>,
+    retries: u32,
+    idle_answers: u32,
+    heartbeat: Option<tokio::time::Interval>,
+    /// The first tick comes right after `welcome`.
+    telemetry_at: Option<tokio::time::Instant>,
+
+    queue: VecDeque<(Uuid, Unit)>,
+    /// Units assigned and not yet computed: kept alive by heartbeats as well.
+    computing: HashSet<Uuid>,
+    /// Units called off while computing (spec 0029): their outcome is dropped.
+    cancelled: HashSet<Uuid>,
+    /// Results sent and not yet acknowledged, with when they were sent.
+    sent: HashMap<Uuid, Instant>,
+    /// Each unit's template and, once computed, how long it took: for `progress.recent`.
+    about: HashMap<Uuid, (String, u64)>,
+    slots: JoinSet<Computed>,
+    resting: JoinSet<()>,
+    network_power: u32,
+
+    /// Pieces of answers being written (spec 0033), once `welcome` says they are wanted.
+    partial_tx: tokio::sync::mpsc::UnboundedSender<(Uuid, Value)>,
+    partial_rx: tokio::sync::mpsc::UnboundedReceiver<(Uuid, Value)>,
+    partials_wanted: bool,
+    /// Self-healing's outgoing messages, once `welcome` says the coordinator takes them.
+    heal_rx:
+        Option<tokio::sync::MutexGuard<'a, tokio::sync::mpsc::UnboundedReceiver<WorkerMessage>>>,
+    heal_open: bool,
+    _heal_closing: HealClosing<'a>,
+    stop_flags: StopFlags,
+}
+
+impl<'a> Session<'a> {
+    fn new(line: Line<'a>, engine: Arc<dyn Engine>) -> anyhow::Result<Self> {
+        let opts = line.opts;
+        let (partial_tx, partial_rx) = tokio::sync::mpsc::unbounded_channel();
+        Ok(Self {
+            engine,
+            stop: opts.stop.clone(),
+            deadline: opts.deadline.map(tokio::time::Instant::from_std),
+            downloads: Downloads::new(opts)?,
+            owed: 0,
+            draining: false,
+            asked_first: opts.in_flight.clamp(1, MAX_LEASES_PER_WORKER),
+            retry_at: None,
+            retries: 0,
+            idle_answers: 0,
+            heartbeat: None,
+            telemetry_at: None,
+            queue: VecDeque::new(),
+            computing: HashSet::new(),
+            cancelled: HashSet::new(),
+            sent: HashMap::new(),
+            about: HashMap::new(),
+            slots: JoinSet::new(),
+            resting: JoinSet::new(),
+            network_power: 100,
+            partial_tx,
+            partial_rx,
+            partials_wanted: false,
+            heal_rx: opts.heal.as_ref().and_then(|d| d.rx.try_lock().ok()),
+            heal_open: false,
+            _heal_closing: HealClosing(opts.heal.as_deref()),
+            stop_flags: StopFlags::default(),
+            line,
+        })
     }
 
-    // Replies the coordinator still owes: an assign or no_work per request, an ack per
-    // result. Draining stops new requests; the worker leaves once nothing is owed and
-    // nothing is left to compute.
-    let mut owed = 0u32;
-    let mut draining = false;
-    // Up to what any coordinator allows; `welcome` may allow more (a device computing
-    // several units at once), and the rest are asked for then.
-    let first = opts.in_flight.clamp(1, MAX_LEASES_PER_WORKER);
-    for _ in 0..first {
-        send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
-        owed += 1;
+    fn progress(&self) -> &Progress {
+        &self.line.online.0
     }
 
-    let deadline = opts.deadline.map(tokio::time::Instant::from_std);
-    let mut downloads = Downloads::new(&opts)?;
-    let mut retry_at = None;
-    let mut retries = 0u32;
-    let mut heartbeat = None::<tokio::time::Interval>;
-    // Results sent and not yet acknowledged, with when they were sent.
-    let mut sent: HashMap<Uuid, Instant> = HashMap::new();
-    // Units assigned and not yet computed: kept alive by heartbeats as well.
-    let mut computing: HashSet<Uuid> = HashSet::new();
-    // Each unit's template and, once computed, how long it took: for `progress.recent`.
-    let mut about: HashMap<Uuid, (String, u64)> = HashMap::new();
-    let mut queue: VecDeque<(Uuid, Unit)> = VecDeque::new();
-    // Units called off while computing (spec 0029): their outcome is dropped.
-    let mut cancelled: HashSet<Uuid> = HashSet::new();
-    // Pieces of answers being written (spec 0033), once `welcome` says they are wanted.
-    let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel::<(Uuid, Value)>();
-    let mut partials_wanted = false;
-    // Self-healing's outgoing messages, once `welcome` says the coordinator takes them.
-    let mut heal_rx = opts.heal.as_ref().and_then(|d| d.rx.try_lock().ok());
-    let mut heal_open = false;
-    struct Closing<'a>(Option<&'a heal::HealDesk>);
-    impl Drop for Closing<'_> {
-        fn drop(&mut self) {
-            if let Some(d) = self.0 {
-                d.opened(false);
-            }
-        }
+    async fn request_work(&mut self) -> anyhow::Result<()> {
+        self.line.send(WorkerMessage::RequestWork).await?;
+        self.owed += 1;
+        Ok(())
     }
-    let _closing = Closing(opts.heal.as_deref());
-    let mut slots: JoinSet<Computed> = JoinSet::new();
-    let mut resting: JoinSet<()> = JoinSet::new();
-    let parallel = opts.parallel.max(1) as usize;
-    let mut network_power = 100u32;
-    // The first tick comes right after `welcome`.
-    let mut telemetry_at = None::<tokio::time::Instant>;
-    let mut idle_answers = 0u32;
 
-    loop {
-        // Fill the free slots from the queue.
-        while slots.len() + resting.len() < parallel
-            && let Some((lease_id, unit)) = queue.pop_front()
+    /// Sends a unit's result or failure, which the coordinator will acknowledge.
+    async fn send_outcome(&mut self, lease_id: Uuid, msg: WorkerMessage) -> anyhow::Result<()> {
+        self.sent.insert(lease_id, Instant::now());
+        self.line.send(msg).await?;
+        self.owed += 1;
+        Ok(())
+    }
+
+    /// Fills the free slots from the queue; true once nothing is left to do or wait for.
+    fn finished(&mut self) -> bool {
+        let parallel = self.line.opts.parallel.max(1) as usize;
+        while self.slots.len() + self.resting.len() < parallel
+            && let Some((lease_id, unit)) = self.queue.pop_front()
         {
-            let (engine, delay) = (engine.clone(), opts.delay);
-            let stopped = unit.stopped.clone();
-            slots.spawn(async move {
-                let started = Instant::now();
-                let outcome = tokio::task::spawn_blocking(move || engine.compute(unit))
-                    .await
-                    .unwrap_or_else(|e| Outcome::failed(format!("the computation failed: {e}")));
-                // A simulated slow device stops waiting as soon as its unit is called off.
-                let until = tokio::time::Instant::now() + delay;
-                while !stopped.load(Ordering::Relaxed) && tokio::time::Instant::now() < until {
-                    tokio::time::sleep_until(
-                        until.min(tokio::time::Instant::now() + Duration::from_millis(20)),
-                    )
-                    .await;
-                }
-                Computed {
-                    lease_id,
-                    outcome,
-                    elapsed: started.elapsed(),
-                }
-            });
+            let (engine, delay) = (self.engine.clone(), self.line.opts.delay);
+            self.slots
+                .spawn(compute_in_slot(engine, lease_id, unit, delay));
         }
-        if draining && owed == 0 && queue.is_empty() && slots.is_empty() {
-            break;
-        }
+        self.draining && self.owed == 0 && self.queue.is_empty() && self.slots.is_empty()
+    }
 
-        let beat = async {
-            match heartbeat.as_mut() {
-                Some(h) => h.tick().await,
-                None => pending().await,
-            }
-        };
-        progress
+    async fn next_event(&mut self) -> anyhow::Result<Event> {
+        self.progress()
             .computing
-            .store(computing.len() as u32, Ordering::Relaxed);
-        let event = tokio::select! {
-            () = stop_requested(&mut stop) => Event::Stop,
-            _ = sleep_until_opt(deadline) => Event::Stop,
-            _ = sleep_until_opt(retry_at) => Event::Retry,
-            _ = sleep_until_opt(telemetry_at) => Event::Telemetry,
-            _ = beat => Event::Beat,
-            Some(done) = slots.join_next(), if !slots.is_empty() => match done {
+            .store(self.computing.len() as u32, Ordering::Relaxed);
+        Ok(tokio::select! {
+            () = stop_requested(&mut self.stop) => Event::Stop,
+            () = sleep_until_opt(self.deadline) => Event::Stop,
+            () = sleep_until_opt(self.retry_at) => Event::Retry,
+            () = sleep_until_opt(self.telemetry_at) => Event::Telemetry,
+            () = beat(&mut self.heartbeat) => Event::Beat,
+            Some(done) = self.slots.join_next(), if !self.slots.is_empty() => match done {
                 Ok(computed) => Event::Computed(computed),
                 Err(e) => bail!("a unit's task failed: {e}"),
             },
-            Some(_) = resting.join_next(), if !resting.is_empty() => Event::Rested,
-            Some((lease_id, delta)) = partial_rx.recv() => Event::Partial(lease_id, delta),
-            Some(msg) = async { heal_rx.as_mut()?.recv().await }, if heal_open => Event::Heal(msg),
-            frame = ws.next() => Event::Frame(frame),
-        };
-        let frame = match event {
-            Event::Stop => break,
-            Event::Rested => continue,
+            Some(_) = self.resting.join_next(), if !self.resting.is_empty() => Event::Rested,
+            Some((lease_id, delta)) = self.partial_rx.recv() => Event::Partial(lease_id, delta),
+            Some(msg) = async { self.heal_rx.as_mut()?.recv().await }, if self.heal_open => {
+                Event::Heal(msg)
+            }
+            frame = self.line.ws.next() => Event::Frame(frame),
+        })
+    }
+
+    /// Breaks when the session is over.
+    async fn handle(&mut self, event: Event) -> anyhow::Result<ControlFlow<()>> {
+        match event {
+            Event::Stop | Event::Frame(None) => return Ok(ControlFlow::Break(())),
+            Event::Rested => {}
             Event::Partial(lease_id, delta) => {
                 // Only for a unit still being computed: a late piece is no use.
-                if computing.contains(&lease_id) {
-                    send(
-                        &mut ws,
-                        &mut stats,
-                        WorkerMessage::Partial { lease_id, delta },
-                    )
-                    .await?;
+                if self.computing.contains(&lease_id) {
+                    self.line
+                        .send(WorkerMessage::Partial { lease_id, delta })
+                        .await?;
                 }
-                continue;
             }
             Event::Heal(msg) => {
-                if let Some(d) = &opts.heal {
+                if let Some(d) = &self.line.opts.heal {
                     d.sent(&msg);
                 }
-                send(&mut ws, &mut stats, msg).await?;
-                continue;
+                self.line.send(msg).await?;
             }
-            Event::Telemetry => {
-                telemetry_at = Some(tokio::time::Instant::now() + opts.telemetry_every);
-                if let Some(source) = &opts.telemetry {
-                    let mut hours = source.pending();
-                    // The latest hours, if a long time offline left more than fit.
-                    let skip = hours.len().saturating_sub(MAX_TELEMETRY_HOURS);
-                    hours.drain(..skip);
-                    if !hours.is_empty() {
-                        send(&mut ws, &mut stats, WorkerMessage::Telemetry { hours }).await?;
-                    }
-                }
-                continue;
-            }
+            Event::Telemetry => self.send_telemetry().await?,
             Event::Retry => {
-                retry_at = None;
-                for _ in 0..std::mem::take(&mut retries) {
-                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
-                    owed += 1;
+                self.retry_at = None;
+                for _ in 0..std::mem::take(&mut self.retries) {
+                    self.request_work().await?;
                 }
-                continue;
             }
             Event::Beat => {
-                let lease_ids = sent.keys().chain(computing.iter()).copied().collect();
-                send(&mut ws, &mut stats, WorkerMessage::Heartbeat { lease_ids }).await?;
-                continue;
+                let lease_ids = self.sent.keys().chain(&self.computing).copied().collect();
+                self.line
+                    .send(WorkerMessage::Heartbeat { lease_ids })
+                    .await?;
             }
-            Event::Computed(Computed {
-                lease_id,
-                outcome,
-                elapsed,
-            }) => {
-                session.units.remove(&lease_id);
-                if cancelled.remove(&lease_id) {
-                    // Called off while it computed: nobody wants the outcome, and its
-                    // slot was asked to be filled when the `cancel` came.
-                    about.remove(&lease_id);
-                    continue;
-                }
-                computing.remove(&lease_id);
-                if let Some(a) = about.get_mut(&lease_id) {
-                    a.1 = elapsed.as_millis() as u64;
-                }
-                let msg = match outcome {
-                    Outcome::Done(output) => WorkerMessage::Result {
-                        lease_id,
-                        output,
-                        elapsed_ms: elapsed.as_millis() as u32,
-                    },
-                    Outcome::Failed { reason, unfit } => WorkerMessage::Failed {
-                        lease_id,
-                        reason,
-                        unfit,
-                    },
-                };
-                sent.insert(lease_id, Instant::now());
-                send(&mut ws, &mut stats, msg).await?;
-                owed += 1;
-                if let Some(own) = &opts.power {
-                    let own = own.load(Ordering::Relaxed);
-                    let rest = rest_after(elapsed, own.min(network_power));
-                    if !rest.is_zero() {
-                        resting.spawn(tokio::time::sleep(rest));
-                    }
-                }
-                continue;
-            }
-            Event::Frame(frame) => frame,
+            Event::Computed(computed) => self.computed(computed).await?,
+            Event::Frame(Some(frame)) => match frame? {
+                Message::Text(text) => return self.hear(&text).await,
+                Message::Close(_) => return Ok(ControlFlow::Break(())),
+                _ => {}
+            },
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    async fn send_telemetry(&mut self) -> anyhow::Result<()> {
+        let opts = self.line.opts;
+        self.telemetry_at = Some(tokio::time::Instant::now() + opts.telemetry_every);
+        let Some(source) = &opts.telemetry else {
+            return Ok(());
         };
-        let text = match frame {
-            None => break,
-            Some(frame) => match frame? {
-                Message::Text(t) => t,
-                Message::Close(_) => break,
-                _ => continue,
+        let mut hours = source.pending();
+        // The latest hours, if a long time offline left more than fit.
+        let skip = hours.len().saturating_sub(MAX_TELEMETRY_HOURS);
+        hours.drain(..skip);
+        if !hours.is_empty() {
+            self.line.send(WorkerMessage::Telemetry { hours }).await?;
+        }
+        Ok(())
+    }
+
+    async fn computed(&mut self, computed: Computed) -> anyhow::Result<()> {
+        let Computed {
+            lease_id,
+            outcome,
+            elapsed,
+        } = computed;
+        self.stop_flags.0.remove(&lease_id);
+        if self.cancelled.remove(&lease_id) {
+            // Called off while it computed: nobody wants the outcome, and its slot was
+            // asked to be filled when the `cancel` came.
+            self.about.remove(&lease_id);
+            return Ok(());
+        }
+        self.computing.remove(&lease_id);
+        if let Some(a) = self.about.get_mut(&lease_id) {
+            a.1 = elapsed.as_millis() as u64;
+        }
+        let msg = match outcome {
+            Outcome::Done(output) => WorkerMessage::Result {
+                lease_id,
+                output,
+                elapsed_ms: elapsed.as_millis() as u32,
+            },
+            Outcome::Failed { reason, unfit } => WorkerMessage::Failed {
+                lease_id,
+                reason,
+                unfit,
             },
         };
-        stats.bytes_received += text.len() as u64;
-        match serde_json::from_str::<CoordinatorMessage>(&text)? {
+        self.send_outcome(lease_id, msg).await?;
+        if let Some(own) = &self.line.opts.power {
+            let own = own.load(Ordering::Relaxed);
+            let rest = rest_after(elapsed, own.min(self.network_power));
+            if !rest.is_zero() {
+                self.resting.spawn(tokio::time::sleep(rest));
+            }
+        }
+        Ok(())
+    }
+
+    /// Handles one message of the coordinator; breaks when the session is over.
+    async fn hear(&mut self, text: &str) -> anyhow::Result<ControlFlow<()>> {
+        self.line.stats.bytes_received += text.len() as u64;
+        let opts = self.line.opts;
+        match serde_json::from_str::<CoordinatorMessage>(text)? {
             CoordinatorMessage::Welcome {
                 heartbeat_interval_ms,
                 max_leases,
@@ -1219,148 +1323,40 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 name,
                 ..
             } => {
-                if let Ok(mut called) = progress.called.lock() {
+                if let Ok(mut called) = self.progress().called.lock() {
                     *called = (number, name);
                 }
-                partials_wanted = partials;
-                heal_open = heal && heal_rx.is_some();
+                self.partials_wanted = partials;
+                self.heal_open = heal && self.heal_rx.is_some();
                 if let Some(d) = &opts.heal {
-                    d.opened(heal_open);
+                    d.opened(self.heal_open);
                 }
-                let allowed = max_leases.unwrap_or(MAX_LEASES_PER_WORKER);
-                for _ in first..opts.in_flight.min(allowed) {
-                    if draining {
-                        break;
-                    }
-                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
-                    owed += 1;
-                }
-                let period = Duration::from_millis(heartbeat_interval_ms.into());
-                let mut h = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-                h.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                heartbeat = Some(h);
-                if opts.telemetry.is_some() {
-                    telemetry_at = Some(tokio::time::Instant::now());
-                }
+                self.welcomed(heartbeat_interval_ms, max_leases).await?;
             }
             CoordinatorMessage::Assign {
                 lease_id,
                 template,
                 params,
                 ..
-            } => {
-                answered(&mut owed)?;
-                idle_answers = 0;
-                computing.insert(lease_id);
-                about.insert(lease_id, (template.id.clone(), 0));
-                let input = match within_limits(&template.id, &params) {
-                    Err(e) => Err(e),
-                    Ok(()) => match needs_input(&template, &params) {
-                        None => Ok(None),
-                        Some((dir, sha256, ext)) => downloads.get(dir, sha256, ext).await.map(Some),
-                    },
-                };
-                let input = match input {
-                    Ok(input) => input,
-                    Err(e) => {
-                        tracing::warn!(template = template.id, "refused a unit: {e:#}");
-                        computing.remove(&lease_id);
-                        let msg = WorkerMessage::Failed {
-                            lease_id,
-                            reason: format!("{e:#}"),
-                            unfit: false,
-                        };
-                        sent.insert(lease_id, Instant::now());
-                        send(&mut ws, &mut stats, msg).await?;
-                        owed += 1;
-                        continue;
-                    }
-                };
-                let mut unit = Unit::new(template, params, input);
-                session.units.insert(lease_id, unit.stopped.clone());
-                if partials_wanted {
-                    unit.partials = Some(Partials {
-                        lease_id,
-                        tx: partial_tx.clone(),
-                    });
-                }
-                queue.push_back((lease_id, unit));
-            }
+            } => self.assigned(lease_id, template, params).await?,
             CoordinatorMessage::Ack {
                 lease_id, accepted, ..
-            } => {
-                answered(&mut owed)?;
-                if let Some(at) = sent.remove(&lease_id) {
-                    stats.round_trips_ms.push(at.elapsed().as_millis() as u32);
-                }
-                stats.completed += 1;
-                stats.accepted += u32::from(accepted);
-                let (template, compute_ms) = about.remove(&lease_id).unwrap_or_default();
-                progress.finished(Finished {
-                    template,
-                    at_ms: unix_ms(),
-                    compute_ms,
-                    accepted,
-                });
-                if opts.max_units.is_some_and(|max| stats.completed >= max) {
-                    draining = true;
-                }
-                if !draining {
-                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
-                    owed += 1;
-                }
-            }
-            // Not an answer to a request (spec 0029): a unit nobody needs any more. One
-            // not started leaves the queue; one computing is told to stop. Either way
-            // its result is never sent, and its place goes to the next unit. One whose
-            // result already went out is acknowledged as usual.
-            CoordinatorMessage::Cancel { lease_id } => {
-                let queued = queue.iter().position(|(id, _)| *id == lease_id);
-                if let Some(at) = queued {
-                    queue.remove(at);
-                    session.units.remove(&lease_id);
-                    about.remove(&lease_id);
-                } else if computing.contains(&lease_id) {
-                    if let Some(stopped) = session.units.get(&lease_id) {
-                        stopped.store(true, Ordering::Relaxed);
-                    }
-                    cancelled.insert(lease_id);
-                } else {
-                    continue;
-                }
-                computing.remove(&lease_id);
-                stats.cancelled += 1;
-                tracing::debug!(%lease_id, "a unit was called off");
-                if !draining {
-                    send(&mut ws, &mut stats, WorkerMessage::RequestWork).await?;
-                    owed += 1;
-                }
-            }
-            CoordinatorMessage::NoWork { retry_after_ms } => {
-                answered(&mut owed)?;
-                idle_answers += 1;
-                let mut wait = Duration::from_millis(retry_after_ms.into());
-                if opts.exit_when_idle {
-                    draining |= idle_answers >= IDLE_ANSWERS;
-                    wait = wait.min(IDLE_RETRY);
-                }
-                if !draining {
-                    retries += 1;
-                    retry_at.get_or_insert_with(|| tokio::time::Instant::now() + wait);
-                }
-            }
+            } => self.acknowledged(lease_id, accepted).await?,
+            CoordinatorMessage::Cancel { lease_id } => self.called_off(lease_id).await?,
+            CoordinatorMessage::NoWork { retry_after_ms } => self.nothing_to_do(retry_after_ms)?,
             // Paused, outside working hours or awaiting approval: work requests get
             // `no_work` meanwhile, which already paces the worker. The power cap applies
             // from the next unit on.
             CoordinatorMessage::Control { control, max_power } => {
-                network_power = max_power;
+                self.network_power = max_power;
+                let progress = self.progress();
                 progress.network_power.store(max_power, Ordering::Relaxed);
                 let removed = control == DeviceControl::Removed;
                 if let Ok(mut c) = progress.control.lock() {
                     *c = Some(control);
                 }
                 if removed {
-                    break;
+                    return Ok(ControlFlow::Break(()));
                 }
             }
             CoordinatorMessage::Advice {
@@ -1381,12 +1377,173 @@ pub async fn run(opts: Options, engine: Arc<dyn Engine>) -> anyhow::Result<Stats
                 }
             }
             CoordinatorMessage::Error { message } => bail!("coordinator error: {message}"),
-            // Only right after hello, answered above.
+            // Only right after hello, answered then.
             CoordinatorMessage::Challenge { .. } => bail!("an unexpected challenge"),
         }
+        Ok(ControlFlow::Continue(()))
     }
-    let _ = ws.close(None).await;
-    Ok(stats)
+
+    /// Asks for the rest of what this coordinator allows, and starts the clocks.
+    async fn welcomed(
+        &mut self,
+        heartbeat_interval_ms: u32,
+        max_leases: Option<u32>,
+    ) -> anyhow::Result<()> {
+        let allowed = max_leases.unwrap_or(MAX_LEASES_PER_WORKER);
+        for _ in self.asked_first..self.line.opts.in_flight.min(allowed) {
+            if self.draining {
+                break;
+            }
+            self.request_work().await?;
+        }
+        let period = Duration::from_millis(heartbeat_interval_ms.into());
+        let mut h = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        h.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        self.heartbeat = Some(h);
+        if self.line.opts.telemetry.is_some() {
+            self.telemetry_at = Some(tokio::time::Instant::now());
+        }
+        Ok(())
+    }
+
+    /// Queues a unit, with the file it needs; one that cannot be computed is refused.
+    async fn assigned(
+        &mut self,
+        lease_id: Uuid,
+        template: TemplateRef,
+        params: Value,
+    ) -> anyhow::Result<()> {
+        answered(&mut self.owed)?;
+        self.idle_answers = 0;
+        self.computing.insert(lease_id);
+        self.about.insert(lease_id, (template.id.clone(), 0));
+        let input = match within_limits(&template.id, &params) {
+            Err(e) => Err(e),
+            Ok(()) => match needs_input(&template, &params) {
+                None => Ok(None),
+                Some((dir, sha256, ext)) => self.downloads.get(dir, sha256, ext).await.map(Some),
+            },
+        };
+        let input = match input {
+            Ok(input) => input,
+            Err(e) => {
+                tracing::warn!(template = template.id, "refused a unit: {e:#}");
+                self.computing.remove(&lease_id);
+                let msg = WorkerMessage::Failed {
+                    lease_id,
+                    reason: format!("{e:#}"),
+                    unfit: false,
+                };
+                return self.send_outcome(lease_id, msg).await;
+            }
+        };
+        let mut unit = Unit::new(template, params, input);
+        self.stop_flags.0.insert(lease_id, unit.stopped.clone());
+        if self.partials_wanted {
+            unit.partials = Some(Partials {
+                lease_id,
+                tx: self.partial_tx.clone(),
+            });
+        }
+        self.queue.push_back((lease_id, unit));
+        Ok(())
+    }
+
+    async fn acknowledged(&mut self, lease_id: Uuid, accepted: bool) -> anyhow::Result<()> {
+        answered(&mut self.owed)?;
+        let stats = &mut self.line.stats;
+        if let Some(at) = self.sent.remove(&lease_id) {
+            stats.round_trips_ms.push(at.elapsed().as_millis() as u32);
+        }
+        stats.completed += 1;
+        stats.accepted += u32::from(accepted);
+        let completed = stats.completed;
+        let (template, compute_ms) = self.about.remove(&lease_id).unwrap_or_default();
+        self.progress().finished(Finished {
+            template,
+            at_ms: unix_ms(),
+            compute_ms,
+            accepted,
+        });
+        if self.line.opts.max_units.is_some_and(|max| completed >= max) {
+            self.draining = true;
+        }
+        if !self.draining {
+            self.request_work().await?;
+        }
+        Ok(())
+    }
+
+    /// Not an answer to a request (spec 0029): a unit nobody needs any more. One not
+    /// started leaves the queue; one computing is told to stop. Either way its result is
+    /// never sent, and its place goes to the next unit. One whose result already went out
+    /// is acknowledged as usual.
+    async fn called_off(&mut self, lease_id: Uuid) -> anyhow::Result<()> {
+        let queued = self.queue.iter().position(|(id, _)| *id == lease_id);
+        if let Some(at) = queued {
+            self.queue.remove(at);
+            self.stop_flags.0.remove(&lease_id);
+            self.about.remove(&lease_id);
+        } else if self.computing.contains(&lease_id) {
+            if let Some(stopped) = self.stop_flags.0.get(&lease_id) {
+                stopped.store(true, Ordering::Relaxed);
+            }
+            self.cancelled.insert(lease_id);
+        } else {
+            return Ok(());
+        }
+        self.computing.remove(&lease_id);
+        self.line.stats.cancelled += 1;
+        tracing::debug!(%lease_id, "a unit was called off");
+        if !self.draining {
+            self.request_work().await?;
+        }
+        Ok(())
+    }
+
+    /// The queue is empty: asks again later, or leaves (`exit_when_idle`).
+    fn nothing_to_do(&mut self, retry_after_ms: u32) -> anyhow::Result<()> {
+        answered(&mut self.owed)?;
+        self.idle_answers += 1;
+        let mut wait = Duration::from_millis(retry_after_ms.into());
+        if self.line.opts.exit_when_idle {
+            self.draining |= self.idle_answers >= IDLE_ANSWERS;
+            wait = wait.min(IDLE_RETRY);
+        }
+        if !self.draining {
+            self.retries += 1;
+            self.retry_at
+                .get_or_insert_with(|| tokio::time::Instant::now() + wait);
+        }
+        Ok(())
+    }
+}
+
+/// Computes one unit away from the connection, then waits `delay`.
+async fn compute_in_slot(
+    engine: Arc<dyn Engine>,
+    lease_id: Uuid,
+    unit: Unit,
+    delay: Duration,
+) -> Computed {
+    let stopped = unit.stopped.clone();
+    let started = Instant::now();
+    let outcome = tokio::task::spawn_blocking(move || engine.compute(unit))
+        .await
+        .unwrap_or_else(|e| Outcome::failed(format!("the computation failed: {e}")));
+    // A simulated slow device stops waiting as soon as its unit is called off.
+    let until = tokio::time::Instant::now() + delay;
+    while !stopped.load(Ordering::Relaxed) && tokio::time::Instant::now() < until {
+        tokio::time::sleep_until(
+            until.min(tokio::time::Instant::now() + Duration::from_millis(20)),
+        )
+        .await;
+    }
+    Computed {
+        lease_id,
+        outcome,
+        elapsed: started.elapsed(),
+    }
 }
 
 #[cfg(test)]
