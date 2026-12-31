@@ -152,6 +152,7 @@ docs/         спецификации, измервания, тестове, д
 | | |
 |---|---|
 | [Презентация](docs/competition/presentation/%D0%A0%D0%BE%D1%8F%D0%BA.pdf) | защитата: 13 слайда и 12 резервни за въпросите; [сценарий](docs/competition/presentation/%D1%81%D1%86%D0%B5%D0%BD%D0%B0%D1%80%D0%B8%D0%B9.md) по минути |
+| [Ръководство в PDF](docs/user-guide.pdf) · [инсталиране](docs/installation.md) · [архитектура](docs/architecture.md) · [тестване](docs/testing.md) | за потребителя и за проверяващия |
 | [Ръководство](https://swarmrelay.duckdns.org/guide) · [REST API](https://swarmrelay.duckdns.org/docs/api) | как се използва за всяка роля; описание на API с възможност за проба |
 | [Регистрация](docs/competition/registration.md) · [Модел на заплахите](docs/competition/threat-model.md) · [Пътна карта](docs/roadmap.md) · [Спецификации](docs/specs/) | анотацията към формуляра, какво следва, всяка функция със своя спецификация |
 

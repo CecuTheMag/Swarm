@@ -1,6 +1,6 @@
 # 0054 — Private data sealed in the database
 
-Status: built (27 December 2026). Builds layer L5 of [0023](0023-secure-connections.md).
+Status: built (27 December 2026). Builds layer L5 of [0023](0023-encrypted-traffic.md).
 
 ## Problem
 

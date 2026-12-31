@@ -183,6 +183,14 @@ documentation:
 documentation-public:
     PUBLIC=1 OUT_DIR="$(mktemp -d)" bash scripts/build-documentation.sh
 
+# docs/user-guide.pdf from the site's /guide page.
+user-guide:
+    bash scripts/build-user-guide.sh
+
+# The competition's archive, named by the project's registration number.
+archive number video="":
+    python3 scripts/build-archive.py {{number}} {{video}}
+
 # Public HTTPS for the deployed server through Tailscale Funnel. The first run prints a
 # login link that adds the server to your tailnet; run it again to get the address.
 public server=env_var_or_default("SWARM_SERVER", ""):
