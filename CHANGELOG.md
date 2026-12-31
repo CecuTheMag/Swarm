@@ -7,6 +7,11 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ## [Unreleased]
 
+### Fixed
+
+- An invitation link ends when the member who made it is removed, loses the right to give
+  that role, or deletes their account.
+
 ## [0.1.2] - 2026-12-31
 
 The server, the agent and the desktop app after stage 1 of the competition. Specs in brackets.

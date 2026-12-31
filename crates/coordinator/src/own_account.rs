@@ -669,6 +669,11 @@ pub async fn delete(
             .execute(&mut *tx)
             .await?;
     }
+    // Invitations it gave and nobody used end with it: nobody is left to answer for them.
+    sqlx::query("DELETE FROM invites WHERE created_by = $1 AND used_at IS NULL")
+        .bind(account.id)
+        .execute(&mut *tx)
+        .await?;
     // Memberships, sessions and links go with it; what it made stays, without its name.
     sqlx::query("DELETE FROM accounts WHERE id = $1")
         .bind(account.id)

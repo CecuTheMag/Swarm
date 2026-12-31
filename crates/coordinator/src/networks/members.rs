@@ -51,6 +51,32 @@ async fn owners(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: Uuid) -> Res
     .await?)
 }
 
+/// Takes back the links a member made that they could no longer make with `role` (None:
+/// they are out). A link is as good as its maker's right to give it, or a removed admin
+/// could keep one and come back.
+async fn end_invites(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    network: Uuid,
+    maker: Uuid,
+    role: Option<Role>,
+) -> sqlx::Result<()> {
+    let still: Vec<&str> = [Role::Viewer, Role::Admin, Role::Owner]
+        .into_iter()
+        .filter(|r| role.is_some_and(|own| own >= Role::Admin && *r <= own))
+        .map(Role::as_str)
+        .collect();
+    sqlx::query(
+        "DELETE FROM invites
+         WHERE network_id = $1 AND created_by = $2 AND used_at IS NULL AND NOT role = ANY($3)",
+    )
+    .bind(network)
+    .bind(maker)
+    .bind(still)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// `PATCH /api/networks/{id}/members/{account}` (owner). A network keeps an owner.
 #[utoipa::path(
     operation_id = "networks_update_member",
@@ -89,6 +115,7 @@ pub async fn update_member(
         .bind(body.role.as_str())
         .execute(&mut *tx)
         .await?;
+    end_invites(&mut tx, id, account_id, Some(body.role)).await?;
     tx.commit().await?;
     if current != body.role.as_str() {
         journal::by(&access, Did::RoleChanged)
@@ -139,6 +166,7 @@ pub async fn remove_member(
         .bind(account_id)
         .execute(&mut *tx)
         .await?;
+    end_invites(&mut tx, id, account_id, None).await?;
     tx.commit().await?;
     let line = if me == Some(account_id) {
         journal::by(&access, Did::MemberLeft)

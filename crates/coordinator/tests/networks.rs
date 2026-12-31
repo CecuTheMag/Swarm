@@ -4312,3 +4312,62 @@ async fn many_texts_go_to_the_larger_model_one_by_one(db: PgPool) {
         );
     }
 }
+
+/// A link somebody made is only as good as their right to make it: else an admin keeps
+/// one for themselves and comes back with it after being removed.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn an_invitation_ends_with_its_makers_right_to_give_it(db: PgPool) {
+    let addr = serve(db, config()).await;
+    let owner = Browser::admin(&addr).await;
+    let network = owner.create_network("Кабинет 12").await.id;
+    let path = format!("/api/networks/{network}");
+    let second = owner.invite_member(network, "owner", "o2@school.bg").await;
+    let admin = owner.invite_member(network, "admin", "a@school.bg").await;
+    let other = owner.invite_member(network, "admin", "b@school.bg").await;
+
+    async fn link(by: &Browser, path: &str, role: &str) -> String {
+        let res = by
+            .post(&format!("{path}/invites"), json!({ "role": role }))
+            .await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let invite: CreatedInvite = res.json().await.unwrap();
+        format!("/api/invites/{}", invite.token)
+    }
+    async fn id(of: &Browser) -> Uuid {
+        of.get("/api/me").await.json::<Me>().await.unwrap().id
+    }
+    let as_owner = link(&second, &path, "owner").await;
+    let as_admin = link(&second, &path, "admin").await;
+    let by_admin = link(&admin, &path, "viewer").await;
+    let by_other = link(&other, &path, "admin").await;
+
+    // An owner made an admin may still invite admins, not owners.
+    let res = owner
+        .patch(
+            &format!("{path}/members/{}", id(&second).await),
+            json!({ "role": "admin" }),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(owner.get(&as_owner).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(owner.get(&as_admin).await.status(), StatusCode::OK);
+
+    // A removed member's links are gone.
+    let res = owner
+        .send(
+            reqwest::Method::DELETE,
+            &format!("{path}/members/{}", id(&admin).await),
+            json!({}),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(owner.get(&by_admin).await.status(), StatusCode::NOT_FOUND);
+
+    // So are a deleted account's.
+    assert_eq!(owner.get(&by_other).await.status(), StatusCode::OK);
+    let res = other
+        .post("/api/me/delete", json!({ "password": "member password" }))
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(owner.get(&by_other).await.status(), StatusCode::NOT_FOUND);
+}
