@@ -3,12 +3,14 @@
 # One custom-format dump a day in /backups, encrypted with age to the owner's public key
 # (BACKUP_AGE_RECIPIENT) as it is written, so no plain copy ever touches the disk
 # (spec 0023); the private key stays with the owner, off the server. Each is written to a
-# temporary name first so a dump cut off half-way never looks finished; dumps older than
-# BACKUP_KEEP_DAYS go. Beside each lies the key its private data is sealed with
+# temporary name first so a dump cut off half-way never looks finished. The newest
+# BACKUP_KEEP_COUNT stay, and none longer than BACKUP_KEEP_DAYS, which the privacy page
+# promises. Beside each lies the key its private data is sealed with
 # (SWARM_DATA_KEY, spec 0054), encrypted the same way: without it the dump is of no use.
 set -eu
 set -o pipefail
 KEEP="${BACKUP_KEEP_DAYS:-7}"
+COUNT="${BACKUP_KEEP_COUNT:-4}"
 HOUR="${BACKUP_HOUR:-3}"
 RECIPIENT="${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT: the owner's age public key}"
 
@@ -42,8 +44,14 @@ dump() {
     ln -sf "$(basename "$name")" /backups/latest.dump.age
     if [ -n "${SWARM_DATA_KEY:-}" ]; then ln -sf "$(basename "$key")" /backups/latest.key.age; fi
     echo "backup: $name ($(du -h "$name" | cut -f1))"
+    # Only after a good dump: a night that fails never costs an older one.
+    ls -t /backups/swarm-*.dump.age | tail -n +"$((COUNT + 1))" | while read -r old; do
+      rm -f "$old" "${old%.dump.age}.key.age"
+    done
   else
-    rm -f "$name.part" "$key"
+    rm -f "$name.part"
+    # The key may belong to a good dump of the same minute.
+    [ -e "$name" ] || rm -f "$key"
     echo "backup: pg_dump or age failed" >&2
   fi
   # Unencrypted dumps from before spec 0023 age out the same way.

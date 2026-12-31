@@ -30,6 +30,8 @@ never sends it anywhere.
 
 With a throwaway key and a real coordinator's database, dumped by the real nightly script:
 
+- after a dump the newest four stay and the rest go with their keys, and a dump that fails
+  removes none (`BACKUP_KEEP_COUNT`; none stays longer than `BACKUP_KEEP_DAYS` either);
 - the drill brings back the account, the finished job and its units, and the job is served;
 - another key, a dump cut short and a dump that is not encrypted are refused, and no
   database is left behind;

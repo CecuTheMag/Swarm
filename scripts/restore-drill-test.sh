@@ -12,7 +12,7 @@ coordinator=""
 cleanup() {
 	status=$?
 	[ -z "$coordinator" ] || kill "$coordinator" 2>/dev/null || true
-	docker rm -fv "$NET-db" "$NET-backup" >/dev/null 2>&1 || true
+	docker rm -fv "$NET-db" "$NET-backup" "$NET-failing" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	# The dump belongs to the container's root on Linux.
 	docker run --rm -v "$WORK:/work" swarm-restore-drill sh -c 'rm -rf /work/backups' >/dev/null 2>&1 || true
@@ -55,11 +55,31 @@ mkdir "$WORK/backups"
 docker run --rm swarm-restore-drill age-keygen >"$WORK/key" 2>/dev/null
 docker run --rm swarm-restore-drill age-keygen >"$WORK/other-key" 2>/dev/null
 chmod 600 "$WORK/key" "$WORK/other-key"
+for days in 1 2 3 4 5 9; do
+	touch -d "$days days ago" "$WORK/backups/swarm-old$days.dump.age" "$WORK/backups/swarm-old$days.key.age"
+done
 docker run -d --name "$NET-backup" --network "$NET" -e BACKUP_WAIT=0 -v "$WORK/backups:/backups" \
 	-v "$ROOT/deploy/backup:/scripts:ro" -e PGHOST="$NET-db" -e PGUSER=swarm -e PGPASSWORD=swarm \
 	-e PGDATABASE=swarm -e SWARM_DATA_KEY="$DATA_KEY" -e BACKUP_AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key")" \
 	--entrypoint sh swarm-restore-drill /scripts/backup.sh >/dev/null
 for _ in $(seq 60); do [ -L "$WORK/backups/latest.dump.age" ] && break; sleep 1; done
+kept() { (cd "$WORK/backups" && ls swarm-old*."$1".age 2>/dev/null | tr -dc '0-9\n' | tr '\n' ' '); }
+for _ in $(seq 20); do [ "$(kept dump)$(kept key)" = "1 2 3 1 2 3 " ] && break; sleep 1; done
+[ "$(kept dump)$(kept key)" = "1 2 3 1 2 3 " ] || { echo "not the newest four stay: $(kept dump)/ $(kept key)"; exit 1; }
+touch "$WORK/backups/swarm-old4.dump.age" "$WORK/backups/swarm-old5.dump.age"
+docker run -d --name "$NET-failing" --network "$NET" -e BACKUP_WAIT=0 -v "$WORK/backups:/backups" \
+	-v "$ROOT/deploy/backup:/scripts:ro" -e PGHOST="$NET-db" -e PGUSER=swarm -e PGPASSWORD=wrong \
+	-e PGDATABASE=swarm -e BACKUP_AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key")" \
+	--entrypoint sh swarm-restore-drill /scripts/backup.sh >/dev/null
+for _ in $(seq 30); do
+	docker logs "$NET-failing" >"$WORK/failed" 2>&1
+	grep -q "pg_dump or age failed" "$WORK/failed" && break
+	sleep 1
+done
+sleep 1
+docker rm -fv "$NET-failing" >/dev/null
+grep -q "pg_dump or age failed" "$WORK/failed" || { echo "the failing dump did not fail"; cat "$WORK/failed"; exit 1; }
+[ "$(kept dump)" = "1 2 3 4 5 " ] || { echo "a failed dump cost an older one: $(kept dump)"; exit 1; }
 cp -L "$WORK/backups/latest.dump.age" "$WORK/good.dump.age"
 cp -L "$WORK/backups/latest.key.age" "$WORK/good.key.age"
 ! grep -aqF "$DATA_KEY" "$WORK/good.key.age" || { echo "the data key lies open"; exit 1; }

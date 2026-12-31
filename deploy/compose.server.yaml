@@ -205,6 +205,8 @@ services:
       PGDATABASE: swarm
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /tls/ca.pem
+      # The newest 4, and none older than a week.
+      BACKUP_KEEP_COUNT: "4"
       BACKUP_KEEP_DAYS: "7"
       BACKUP_HOUR: "3"
       # The owner's age public key; the private key never comes to the server.
