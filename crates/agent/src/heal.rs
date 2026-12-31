@@ -113,6 +113,9 @@ pub struct Signals {
     pub python_error: Mutex<Option<String>>,
     /// Connect again now.
     pub reconnect: tokio::sync::Notify,
+    /// Healed, the computer can do again what the network was told it cannot: a new
+    /// connection says so.
+    pub able_again: tokio::sync::Notify,
 }
 
 fn get<T: Clone>(m: &Mutex<T>) -> T {
@@ -549,7 +552,12 @@ impl Healer {
         incident.seconds = started.elapsed().as_secs() as u32;
         tracing::info!(check = fault.check.as_str(), healed = incident.healed, by = ?incident.by, seconds = incident.seconds, "self-healing: done");
         self.ledger.add(incident.clone());
-        self.report_pending();
+        if incident.healed && matches!(fault.check, Check::Model | Check::Python) {
+            // The new connection reports the incident: this one is about to end.
+            self.signals.able_again.notify_one();
+        } else {
+            self.report_pending();
+        }
         incident
     }
 
@@ -1042,6 +1050,30 @@ mod tests {
             !h.round().await.iter().any(|i| i.check == Check::Disk),
             "not tried again within the cooldown"
         );
+    }
+
+    #[tokio::test]
+    async fn a_healed_model_is_offered_to_the_network_again() {
+        let d = tempdir("able");
+        let h = healer(&d);
+        let told = |h: &Healer| {
+            let signals = h.signals.clone();
+            async move {
+                tokio::time::timeout(Duration::from_millis(50), signals.able_again.notified())
+                    .await
+                    .is_ok()
+            }
+        };
+        let fault = |check| Fault {
+            check,
+            symptom: "llama-server ended (exit status: 1) while loading the model".into(),
+            log: "ggml_vulkan: ErrorOutOfDeviceMemory".into(),
+        };
+        // No model here, so nothing is left to fail: the fault counts as healed.
+        assert!(h.heal(fault(Check::Model)).await.healed);
+        assert!(told(&h).await, "the old connection still says it cannot");
+        assert!(h.heal(fault(Check::Disk)).await.healed);
+        assert!(!told(&h).await, "nothing new to offer: the work goes on");
     }
 
     #[tokio::test]

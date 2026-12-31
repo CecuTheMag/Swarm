@@ -32,6 +32,10 @@ Four layers, each working without the next.
    After every action the same check runs again: an incident is *healed* only if it then
    passes.
 
+   A device that says it cannot compute a job (`unfit`, spec 0017) gets none of its units
+   on that connection. So once the model or Python is healed the agent connects again, and
+   the job it gave up comes back to it.
+
 2. **Local model as the diagnostician.** When no rule recognises the symptom, or the
    rule's action did not heal it, and this computer has a working model, the agent
    writes a report and asks it. The report holds the check, the symptom, the actions

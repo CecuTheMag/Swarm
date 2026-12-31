@@ -1028,7 +1028,12 @@ impl Link {
             let session = worker_core::run(opts.clone(), engine.clone());
             let ended = tokio::select! {
                 r = session => r,
-                () = able.notified() => {
+                () = async {
+                    tokio::select! {
+                        () = able.notified() => {}
+                        () = signals.able_again.notified() => {}
+                    }
+                } => {
                     tracing::info!("reconnecting to offer what this computer can now do");
                     wait = FIRST_WAIT;
                     continue;
