@@ -28,6 +28,10 @@ use uuid::Uuid;
 
 /// Incidents are kept this long.
 pub const KEEP_DAYS: i64 = 30;
+
+/// The most faults kept of one device: it chooses their ids, and without a limit a
+/// broken or hostile one could fill the disk.
+pub const PER_DEVICE: i64 = 200;
 /// How long a diagnosis may take.
 pub const DIAGNOSE_WAIT: Duration = Duration::from_secs(120);
 /// Diagnoses one device may ask for within an hour.
@@ -148,6 +152,16 @@ pub async fn store(
         .bind(KEEP_DAYS as i32)
         .execute(db)
         .await?;
+    sqlx::query(
+        "DELETE FROM incidents WHERE id IN (
+             SELECT id FROM incidents WHERE network_id = $1 AND device_id = $2
+             ORDER BY at DESC OFFSET $3)",
+    )
+    .bind(network_id)
+    .bind(device_id)
+    .bind(PER_DEVICE)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

@@ -2384,3 +2384,52 @@ async fn only_copies_nobody_needs_are_cancelled(db: PgPool) {
             .is_empty()
     );
 }
+
+#[sqlx::test]
+async fn one_device_keeps_only_its_newest_incidents(db: PgPool) {
+    use coordinator::heal;
+    use protocol::heal::{By, Check, Incident};
+
+    let device_id: Uuid = {
+        let connection = worker(&db).await;
+        sqlx::query_scalar("SELECT device_id FROM workers WHERE id = $1")
+            .bind(connection)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let network = Uuid::now_v7();
+    sqlx::query("INSERT INTO networks (id, name, join_code) VALUES ($1, 'lab', 'incidents')")
+        .bind(network)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let start = time::OffsetDateTime::now_utc().unix_timestamp() * 1000 - 60_000;
+    for n in 0..heal::PER_DEVICE + 5 {
+        let incident = Incident {
+            id: Uuid::now_v7(),
+            at: start + n,
+            check: Check::ALL[0],
+            symptom: format!("fault {n}"),
+            actions: Vec::new(),
+            by: By::Rule,
+            cause: None,
+            explanation: None,
+            healed: true,
+            seconds: 1,
+        };
+        heal::store(&db, network, device_id, incident)
+            .await
+            .unwrap();
+    }
+
+    let (kept, oldest): (i64, String) = sqlx::query_as(
+        "SELECT count(*), (array_agg(symptom ORDER BY at))[1] FROM incidents WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((kept, oldest.as_str()), (heal::PER_DEVICE, "fault 5"));
+}
