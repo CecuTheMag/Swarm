@@ -4,7 +4,7 @@ They run on every change (`just check`, `just e2e`, `just e2e-webkit`; CI runs t
 
 ## Rust (`cargo test --workspace`)
 
-About 280 tests across the crates, many against a real PostgreSQL (`sqlx::test`). `cargo
+About 700 tests across the crates, many against a real PostgreSQL (`sqlx::test`). `cargo
 test` runs four at a time per test binary (`.cargo/config.toml`): sqlx shares 20
 connections among a binary's database tests. `cargo nextest run` runs each in its own
 process.

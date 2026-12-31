@@ -120,9 +120,9 @@ just sim 4                # four simulated devices
 
 ## Tests
 
-Over 420 Rust tests (many against a real PostgreSQL: concurrent queue access, property tests
+About 700 Rust tests (many against a real PostgreSQL: concurrent queue access, property tests
 of the timetable search, full scenarios with simulated devices and cheaters, attempts to
-escape the sandbox; the GPU kernels are checked against the CPU in CI), 166 browser unit tests, and end-to-end tests in Chromium with and without WebGPU,
+escape the sandbox; the GPU kernels are checked against the CPU in CI), over 300 browser unit tests, and end-to-end tests in Chromium with and without WebGPU,
 Firefox and WebKit. CI runs on every push and a nightly job checks the public site as a
 visitor would use it.
 

@@ -229,8 +229,8 @@ for (const lang of ['bg', 'en'] as const) {
 			await page.getByTestId('transcript').waitFor();
 			await r.say(
 				say(
-					'Два ваши компютъра слушат записа. Той не напуска мрежата ви.',
-					'Two of your computers listen to it. It does not leave your network.'
+					'Два ваши компютъра слушат записа. След това звукът се изтрива.',
+					'Two of your computers listen to it. Then the sound is deleted.'
 				)
 			);
 			await r.faster(() =>

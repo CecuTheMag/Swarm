@@ -5,7 +5,7 @@
 | Какво | Команда | Брой към 31.12.2026 |
 |---|---|---|
 | Rust: модулни, свойствени и пълни сценарии със симулирани устройства и измамници | `cargo nextest run --workspace` | около 700 |
-| Уеб: модулни тестове (Vitest) | `cd web && pnpm test:unit --run` | 307 |
+| Уеб: модулни тестове (Vitest) | `cd web && pnpm test:unit --run` | 310 |
 | Браузър, от край до край (Playwright: Chromium с и без WebGPU, Firefox, WebKit) | `just e2e` | 280 |
 | Статични проверки | `just check` | — |
 

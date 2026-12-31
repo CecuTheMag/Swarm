@@ -97,28 +97,33 @@ the lab's PCs is still to be done.
 
 ## Test coverage (Rust)
 
-2026-11-28, MacBook Pro (Apple M1 Max), `cargo llvm-cov nextest --workspace --summary-only
---ignore-filename-regex '(/tests/|/examples/|main\.rs|sim-worker)'`: the 303 Rust tests
-run against a real PostgreSQL, instrumented, and every source file of the workspace is
-counted except the tests themselves, the examples, the binaries' `main.rs` and the
+2027-01-01, King (Intel Core i5-14600KF, Arch Linux, a real GPU), `cargo llvm-cov nextest
+--workspace --all-features --summary-only --ignore-filename-regex
+'(/tests/|/examples/|main\.rs|sim-worker)'`: the 699 Rust tests run against a real
+PostgreSQL and with the Python sandbox, instrumented, and every source file of the workspace
+is counted except the tests themselves, the examples, the binaries' `main.rs` and the
 simulated worker.
 
-| Measure | Covered |
-|---|---|
-| Lines | **92.4 %** (9 003 of 9 744) |
-| Regions | 91.5 % |
-| Functions | 90.3 % |
+| Measure | 2026-11-28 (303 tests) | 2027-01-01 (699 tests) |
+|---|---|---|
+| Lines | 92.4 % (9 003 of 9 744) | **90.1 %** (26 365 of 29 276) |
+| Regions | 91.5 % | 88.2 % |
+| Functions | 90.3 % | 87.2 % |
 
-`crates/kernels-wasm` (224 lines) shows 0 %: it is the WebAssembly build of the kernels,
-which only the browser tests load. Without it the line coverage is 94.6 %. The files that
-decide results are the best covered: the reference kernels 99–100 %, the timetable search
-99–100 %, the templates 96–100 %, the queue and verification in `db.rs` 97 % of lines,
-`auth.rs` 99 %. The least covered are `chaos.rs` (78 %, the panel's failure paths) and
-`networks.rs` (84 %).
+There is three times as much code, and the share went down by two points. What decides
+results and who may do what stays the best covered: voting and bans (`db/results.rs`) 98 % of
+lines, handing out units (`db/claims.rs`, `db/leases.rs`) 98–99 %, signing in (`auth.rs`,
+`second_step.rs`) 99 %, the timetable crate 98–100 %, the kernels 91–100 %, the GPU kernels
+98–99 %. The least covered needs what a test machine does not have: a language or picture
+model of many gigabytes (`writer.rs` 50 %, `painter.rs` 46 %), the download of the Python
+runtime (`python.rs` 38 %), the operating system's services (`service.rs` 57 %). These are
+tried on real computers ([below](#school-lab-idle-time), [docs/tests](tests/)).
+`crates/kernels-wasm` (342 lines) shows 0 %: it is the WebAssembly build of the kernels,
+which only the browser tests load.
 
-This measures what the Rust tests execute, not that every behaviour is asserted. The
-web interface is covered by 151 unit tests and the Playwright runs in four engines, which
-are not part of this figure.
+This measures what the Rust tests execute, not that every behaviour is asserted. The web
+interface is covered by 310 unit tests and the Playwright runs in four engines, which are not
+part of this figure.
 
 ## School lab idle time
 
