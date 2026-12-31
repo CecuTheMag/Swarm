@@ -1,0 +1,97 @@
+/* What the sections of the home page share; each section styles the rest itself. */
+.home {
+	padding-top: var(--s-5);
+	/* The turning hexagons behind the last call to action never widen the page. */
+	overflow-x: clip;
+}
+/* ================= Sections ================= */
+.home .section {
+	padding-top: var(--s-10);
+}
+.home .section-head {
+	max-width: 680px;
+	margin-bottom: var(--s-7);
+}
+.home .section-head h2,
+.home .split h2,
+.home .cta h2,
+.home .schools h2 {
+	font-size: clamp(2rem, 1.2rem + 3vw, 3.4rem);
+	letter-spacing: -0.045em;
+	line-height: 1.02;
+	margin-bottom: var(--s-4);
+}
+.home .section-head h2 .serif,
+.home .split h2 .serif {
+	color: var(--brand-ink);
+	font-weight: 480;
+}
+.home .section-head p {
+	font-size: var(--text-lg);
+	line-height: 1.5;
+	margin: 0;
+}
+.home .more-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: var(--s-2);
+	font-weight: 520;
+	text-decoration: none;
+}
+.home .more-link svg {
+	transition: transform var(--base) var(--ease);
+}
+@media (hover: hover) {
+	main.home .more-link:hover svg {
+		transform: translateX(4px);
+	}
+}
+@media (max-width: 760px) {
+	main.home {
+		padding-top: 0;
+	}
+	/* Rails: swipe sideways, the next card peeking; the page itself never scrolls
+	sideways. */
+	main.home .proof,
+	main.home .steps,
+	main.home .uses {
+		display: flex;
+		gap: var(--s-3);
+		margin-inline: calc(-1 * var(--gutter));
+		padding-inline: var(--gutter);
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scroll-snap-type: x mandatory;
+		scroll-padding-inline: var(--gutter);
+		scrollbar-width: none;
+	}
+	main.home .proof::-webkit-scrollbar,
+	main.home .steps::-webkit-scrollbar,
+	main.home .uses::-webkit-scrollbar {
+		display: none;
+	}
+	main.home .proof > *,
+	main.home .steps > *,
+	main.home .uses > * {
+		flex: 0 0 auto;
+		scroll-snap-align: start;
+	}
+	main.home .section {
+		padding-top: var(--s-7);
+	}
+	main.home .section-head {
+		margin-bottom: var(--s-4);
+	}
+	main.home .section-head h2,
+	main.home .split h2,
+	main.home .cta h2,
+	main.home .schools h2 {
+		font-size: 1.85rem;
+		margin-bottom: var(--s-2);
+	}
+	main.home .section-head p,
+	main.home .split p {
+		font-size: var(--text-md);
+	}
+}
