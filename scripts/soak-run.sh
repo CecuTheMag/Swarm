@@ -9,6 +9,7 @@
 # (`--model FILE`), RUNTIMES the folder with the Python runtime agents fetch. FRONT_HOST, this
 # machine's address, opens an encrypted way in on port 7743 for other computers' agents
 # (`--url wss://FRONT_HOST:7743/ws/worker --ca OUT/tls/ca.crt`).
+# DEVICES names the computers whose memory and heat are sampled: `local` and SSH hosts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:?usage: soak-run.sh OUT}")
@@ -75,4 +76,4 @@ fi
 
 python3 scripts/soak.py --url "http://127.0.0.1:$API" --db swarm_soak --postgres "$NAME" \
   --coordinator-pid "$coordinator" --jobs "$JOBS" --hours "$HOURS" --every "${EVERY:-120}" \
-  --cheaters 8 --devices local --out "$OUT/out"
+  --cheaters 8 --devices "${DEVICES:-local}" --out "$OUT/out"
