@@ -138,7 +138,9 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
     }
     let full = root.join(p);
     let mut existing = full.as_path();
-    while !existing.exists() {
+    // A link to something that is not there counts as there: writing to it would make
+    // the file it names, wherever that is, so canonicalizing it has to fail.
+    while existing.symlink_metadata().is_err() {
         existing = existing
             .parent()
             .ok_or_else(|| format!("{rel}: only paths inside the project"))?;
@@ -225,6 +227,23 @@ pub struct Before {
     pub text: Option<String>,
 }
 
+/// Git's own folder is not written: a hook or a setting there runs a program later, which
+/// the mode that lets edits through without asking does not ask about.
+fn writable(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let full = inside(root, path)?;
+    let real = full.canonicalize().unwrap_or_else(|_| full.clone());
+    let git = |p: &Path| {
+        p.strip_prefix(root).is_ok_and(|rel| {
+            rel.components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        })
+    };
+    if git(&full) || git(&real) {
+        return Err(format!("{path}: git's own files are not written"));
+    }
+    Ok(full)
+}
+
 fn current(full: &Path) -> Result<Option<String>, String> {
     match std::fs::read(full) {
         Ok(b) => String::from_utf8(b)
@@ -236,7 +255,7 @@ fn current(full: &Path) -> Result<Option<String>, String> {
 }
 
 pub fn write(root: &Path, path: &str, content: &str) -> Result<Before, String> {
-    let full = inside(root, path)?;
+    let full = writable(root, path)?;
     if full.is_dir() {
         return Err(format!("{path}: is a folder"));
     }
@@ -253,7 +272,7 @@ pub fn write(root: &Path, path: &str, content: &str) -> Result<Before, String> {
 
 /// Replaces the one place `old` stands in the file with `new`.
 pub fn edit(root: &Path, path: &str, old: &str, new: &str) -> Result<Before, String> {
-    let full = inside(root, path)?;
+    let full = writable(root, path)?;
     let text = current(&full)?.ok_or_else(|| format!("{path}: no such file"))?;
     if old.is_empty() {
         return Err("old_text is empty".into());
@@ -605,9 +624,15 @@ mod tests {
         {
             std::os::unix::fs::symlink("/tmp", root.join("out")).unwrap();
             assert!(inside(&root, "out/x").is_err(), "a link leading out");
+            let gone = std::env::temp_dir().join(format!("swarm-gone-{}", uuid::Uuid::new_v4()));
+            std::os::unix::fs::symlink(&gone, root.join("dangling")).unwrap();
+            assert!(write(&root, "dangling", "x").is_err(), "a link to nothing");
+            assert!(!gone.exists());
         }
         assert!(read(&root, "../../etc/passwd", None, None).is_err());
         assert!(write(&root, "../escape.txt", "x").is_err());
+        assert!(write(&root, ".git/hooks/pre-commit", "x").is_err());
+        assert!(write(&root, "src/.GIT/config", "x").is_err());
     }
 
     #[test]

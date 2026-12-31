@@ -17,6 +17,8 @@ the worker protocol (`PROTOCOL_VERSION`).
   it: what it writes is limited to 64 MiB and 256 files.
 - An image prompt can no longer carry settings of the image server that pass the job's
   limits.
+- The desktop app's coding agent cannot write outside the project through a link to a
+  file that is not there, or into git's own folder.
 - Retraining a model and drawing an alignment on the server run two at a time.
 
 ## [0.1.2] - 2026-12-31
