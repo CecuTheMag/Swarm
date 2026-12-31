@@ -13,6 +13,8 @@ the worker protocol (`PROTOCOL_VERSION`).
   that role, or deletes their account.
 - A job on the public network can no longer have its owner take a single device's result
   without the second check.
+- A Python test run for the network can no longer fill the disk of the computer running
+  it: what it writes is limited to 64 MiB and 256 files.
 - Retraining a model and drawing an alignment on the server run two at a time.
 
 ## [0.1.2] - 2026-12-31

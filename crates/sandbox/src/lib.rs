@@ -17,7 +17,7 @@ use anyhow::bail;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wasmtime::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{CallHook, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::p1::{self, WasiP1Ctx};
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::{FsPerms, HostMonotonicClock, HostWallClock, I32Exit, WasiCtxBuilder};
@@ -101,6 +101,34 @@ impl HostMonotonicClock for FixedMonotonicClock {
     fn now(&self) -> u64 {
         0
     }
+}
+
+/// What a program may leave in its folder, checked as it returns from each call to the
+/// host: memory, instructions and output are limited, the disk would not be.
+const MAX_WORK_BYTES: u64 = 64 << 20;
+const MAX_WORK_ENTRIES: usize = 256;
+
+#[derive(Debug, thiserror::Error)]
+#[error("the program's folder is over its limit")]
+struct FolderFull;
+
+/// Whether the folder and what is under it are within the limits. Links are not followed.
+fn within(dir: &Path, bytes: &mut u64, entries: &mut usize) -> bool {
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    for entry in list.flatten() {
+        *entries += 1;
+        let Ok(meta) = entry.metadata() else { continue };
+        *bytes = bytes.saturating_add(meta.len());
+        if *entries > MAX_WORK_ENTRIES
+            || *bytes > MAX_WORK_BYTES
+            || (meta.is_dir() && !within(&entry.path(), bytes, entries))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 struct State {
@@ -255,6 +283,13 @@ impl Python {
             },
         );
         store.limiter(|s| &mut s.limits);
+        let folder = work.path.clone();
+        store.call_hook(move |_, hook| {
+            if matches!(hook, CallHook::ReturningFromHost) && !within(&folder, &mut 0, &mut 0) {
+                return Err(FolderFull.into());
+            }
+            Ok(())
+        });
         store.set_fuel(limits.fuel)?;
         let mut linker: Linker<State> = Linker::new(&self.engine);
         p1::add_to_linker_sync(&mut linker, |s| &mut s.wasi)?;
@@ -263,7 +298,11 @@ impl Python {
         let ended = match start.call(&mut store, ()) {
             Ok(()) => Ended::Exited { code: 0 },
             Err(e) => {
-                if let Some(exit) = e.downcast_ref::<I32Exit>() {
+                if e.downcast_ref::<FolderFull>().is_some() {
+                    Ended::Trapped {
+                        message: FolderFull.to_string(),
+                    }
+                } else if let Some(exit) = e.downcast_ref::<I32Exit>() {
                     Ended::Exited { code: exit.0 }
                 } else if let Some(trap) = e.downcast_ref::<wasmtime::Trap>() {
                     match trap {
@@ -483,6 +522,23 @@ mod tests {
 
     fn out(r: &Run) -> String {
         String::from_utf8_lossy(&r.stdout).trim().to_owned()
+    }
+
+    #[test]
+    fn what_a_program_writes_is_limited() {
+        if python().is_none() {
+            return;
+        }
+        let full = Ended::Trapped {
+            message: FolderFull.to_string(),
+        };
+        let r = run_py("f = open('/work/big', 'wb')\nwhile True:\n    f.write(bytes(1 << 20))\n");
+        assert_eq!(r.ended, full);
+        let written: usize = r.files.iter().map(|(_, b)| b.len()).sum();
+        assert!(written < 2 * MAX_WORK_BYTES as usize, "{written}");
+        let r = run_py("i = 0\nwhile True:\n    open(f'/work/{i}', 'w').close()\n    i += 1\n");
+        assert_eq!(r.ended, full);
+        assert!(r.files.len() <= MAX_WORK_ENTRIES + 1, "{}", r.files.len());
     }
 
     #[test]
