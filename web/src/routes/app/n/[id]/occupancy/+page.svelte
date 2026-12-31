@@ -91,8 +91,8 @@
 {:else if report.devices.length === 0}
 	<section class="card">
 		<p class="muted" data-testid="no-telemetry">
-			Още няма данни за тези дни и часове. На всеки компютър от кабинета агентът се инсталира с
-			<code>swarm-agent install --join {network.view?.join_code ?? 'КОД'} --telemetry</code>.
+			Още няма данни за тези дни и часове. На всеки компютър от кабинета отворете приложението Рояк
+			и в настройките включете „Статистика за мрежата“.
 		</p>
 	</section>
 {:else}

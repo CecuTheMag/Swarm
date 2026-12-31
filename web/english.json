@@ -1882,8 +1882,6 @@
 		"само делнични дни": "weekdays only",
 		"Покажи": "Show",
 		"Зареждане…": "Loading…",
-		"Още няма данни за тези дни и часове. На всеки компютър от кабинета агентът се инсталира с": "No data yet for these days and hours. On each computer in the lab the agent is installed with",
-		"КОД": "CODE",
 		"свободно от {0} ч включени компютри, {1} {2}:00–{3}:00 ({4})": "free, out of {0} h of computers switched on, {1} {2}:00–{3}:00 ({4})",
 		"в делнични дни": "on weekdays",
 		"всички дни": "every day",
@@ -1893,7 +1891,8 @@
 		"Свободно": "Free",
 		"Ползвано": "Used",
 		"Изчислявал (ч)": "Computed (h)",
-		"Устройство …{0}": "Device …{0}"
+		"Устройство …{0}": "Device …{0}",
+		"Още няма данни за тези дни и часове. На всеки компютър от кабинета отворете приложението Рояк и в настройките включете „Статистика за мрежата“.": "No data yet for these days and hours. On each computer in the lab, open the Royak app and turn on “Statistics for the network” in its settings."
 	},
 	"routes/app/n/[id]/poster/+page.svelte": {
 		"Плакат · {0} · Рояк": "Poster · {0} · Royak",
