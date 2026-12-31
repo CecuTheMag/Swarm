@@ -282,10 +282,18 @@ impl Painter {
             self.model.id,
             p.model
         );
+        let negative = p.negative.unwrap_or_default();
+        // The server would take its own settings from under this tag, past the job's limits.
+        ensure!(
+            ![&p.prompt, &negative]
+                .iter()
+                .any(|t| t.contains("<sd_cpp_extra_args>")),
+            "a prompt with the image server's own settings"
+        );
         let base = self.base()?;
         let body = json!({
             "prompt": p.prompt,
-            "negative_prompt": p.negative.unwrap_or_default(),
+            "negative_prompt": negative,
             "width": p.width,
             "height": p.height,
             "steps": p.steps,

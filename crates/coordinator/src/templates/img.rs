@@ -28,6 +28,8 @@ pub fn job_model(params: &Value) -> Option<&'static Model> {
     params.get("model")?.as_str().and_then(model)
 }
 
+const EXTRA_ARGS: &str = "<sd_cpp_extra_args>";
+
 fn check_side(what: &str, side: u32) -> Result<(), String> {
     if !(MIN_SIDE..=MAX_SIDE).contains(&side) || !side.is_multiple_of(64) {
         return Err(format!(
@@ -149,6 +151,15 @@ impl Template for Img {
             return Err(format!(
                 "the negative prompt is over {MAX_PROMPT_BYTES} bytes"
             ));
+        }
+        // The image server reads settings written into a prompt under this tag, which
+        // would pass the limits below (and MAX_STEPS).
+        if p.prompts
+            .iter()
+            .chain(p.negative.iter())
+            .any(|t| t.contains(EXTRA_ARGS))
+        {
+            return Err(format!("a prompt may not hold {EXTRA_ARGS:?}"));
         }
         let (width, height) = (p.width.unwrap_or(m.width), p.height.unwrap_or(m.height));
         check_side("the width", width)?;
@@ -295,6 +306,17 @@ pub mod tests {
             json!({"model": "test-sketch", "prompts": ["x"], "extra": 1}),
         ] {
             assert!(Img.split(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_cannot_carry_the_servers_own_settings() {
+        let hidden = "a cat <sd_cpp_extra_args>{\"steps\": 9999}</sd_cpp_extra_args>";
+        for params in [
+            json!({"model": "test-sketch", "prompts": [hidden]}),
+            json!({"model": "test-sketch", "prompts": ["a cat"], "negative": hidden}),
+        ] {
+            assert!(Img.split(&params).is_err());
         }
     }
 
