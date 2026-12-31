@@ -57,6 +57,13 @@ pub async fn worker(
         .on_upgrade(move |socket| worker_session(socket, state, host))
 }
 
+/// The channels that only tell have nothing to hear: a message larger than this ends one.
+const MAX_LISTENER_MESSAGE_BYTES: usize = 4 * 1024;
+
+fn listen_only(ws: WebSocketUpgrade) -> WebSocketUpgrade {
+    ws.max_message_size(MAX_LISTENER_MESSAGE_BYTES)
+}
+
 /// The public network's live events, open to anyone (the home page shows them).
 #[utoipa::path(
     operation_id = "ws_dashboard",
@@ -67,7 +74,7 @@ pub async fn worker(
     security(())
 )]
 pub async fn dashboard(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| dashboard_session(socket, state, PUBLIC_NETWORK))
+    listen_only(ws).on_upgrade(move |socket| dashboard_session(socket, state, PUBLIC_NETWORK))
 }
 
 /// A network's live events, for its members (spec 0010).
@@ -95,7 +102,7 @@ pub async fn network_live(
         return Err(AppError::Forbidden);
     }
     auth::network_access(&state, &method, &headers, network_id, Role::Viewer).await?;
-    Ok(ws.on_upgrade(move |socket| dashboard_session(socket, state, network_id)))
+    Ok(listen_only(ws).on_upgrade(move |socket| dashboard_session(socket, state, network_id)))
 }
 
 /// What a device that joined a network sees of it, once a second (spec 0010).
@@ -116,7 +123,7 @@ pub async fn join_summary(
     let rules = networks::by_join_code(&state.db, &code)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(ws
+    Ok(listen_only(ws)
         .on_upgrade(move |socket| summary_session(socket, state, rules.id, rules.name))
         .into_response())
 }

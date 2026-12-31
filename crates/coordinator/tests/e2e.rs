@@ -2162,3 +2162,24 @@ async fn a_departure_the_database_missed_is_recorded_later(db: PgPool) {
     }
     panic!("the device still counts as connected");
 }
+
+/// The channels that only tell take nothing to speak of: anyone can open them.
+#[sqlx::test]
+async fn a_listener_that_sends_much_is_cut_off(db: PgPool) {
+    let addr = serve(db, Config::default()).await;
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/dashboard"))
+        .await
+        .unwrap();
+    ws.next().await.unwrap().unwrap(); // the snapshot
+
+    let _ = ws.send(Message::Text("x".repeat(64 * 1024).into())).await;
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(Ok(message)) = ws.next().await {
+            if message.is_close() {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the connection stayed open");
+}
