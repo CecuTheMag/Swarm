@@ -119,7 +119,11 @@ fn within(dir: &Path, bytes: &mut u64, entries: &mut usize) -> bool {
     };
     for entry in list.flatten() {
         *entries += 1;
-        let Ok(meta) = entry.metadata() else { continue };
+        // Asked of the file itself: on Windows the listing's size of a file still open
+        // is stale, often zero.
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
         *bytes = bytes.saturating_add(meta.len());
         if *entries > MAX_WORK_ENTRIES
             || *bytes > MAX_WORK_BYTES
@@ -532,11 +536,13 @@ mod tests {
         let full = Ended::Trapped {
             message: FolderFull.to_string(),
         };
-        let r = run_py("f = open('/work/big', 'wb')\nwhile True:\n    f.write(bytes(1 << 20))\n");
+        let r = run_py(
+            "f = open('/work/big', 'wb')\nfor i in range(160):\n    f.write(bytes(1 << 20))\n",
+        );
         assert_eq!(r.ended, full);
         let written: usize = r.files.iter().map(|(_, b)| b.len()).sum();
         assert!(written < 2 * MAX_WORK_BYTES as usize, "{written}");
-        let r = run_py("i = 0\nwhile True:\n    open(f'/work/{i}', 'w').close()\n    i += 1\n");
+        let r = run_py("for i in range(1000):\n    open(f'/work/{i}', 'w').close()\n");
         assert_eq!(r.ended, full);
         assert!(r.files.len() <= MAX_WORK_ENTRIES + 1, "{}", r.files.len());
     }
