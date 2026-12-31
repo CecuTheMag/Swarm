@@ -9,12 +9,13 @@
 # (`--model FILE`), RUNTIMES the folder with the Python runtime agents fetch. FRONT_HOST, this
 # machine's address, opens an encrypted way in on port 7743 for other computers' agents
 # (`--url wss://FRONT_HOST:7743/ws/worker --ca OUT/tls/ca.crt`).
+# DB_PORT moves the database from 7732, where the development one may be running.
 # DEVICES names the computers whose memory and heat are sampled: `local` and SSH hosts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:?usage: soak-run.sh OUT}")
 : "${JOBS:?}" "${HOURS:=12}" "${AGENT_ARGS:=}" "${FRONT_HOST:=}" "${RUNTIMES:=}"
-API=7700 SITE=7701 DB=7732 NAME=swarm-soak-pg BIN=$PWD/target/release
+API=7700 SITE=7701 DB=${DB_PORT:-7732} NAME=swarm-soak-pg BIN=$PWD/target/release
 [ -e "$OUT" ] && { echo "$OUT exists already"; exit 1; }
 mkdir -p "$OUT/tls"
 
