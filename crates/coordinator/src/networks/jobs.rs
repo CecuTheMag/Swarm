@@ -228,7 +228,13 @@ pub async fn accept_unchecked(
     Path((id, job_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<JobSummary>, AppError> {
     let access = auth::network_access(&state, &method, &headers, id, Role::Admin).await?;
-    job_in(&state, id, job_id).await?;
+    // On the public network the answers are strangers', and the owner of a job there has
+    // no say in how they are checked.
+    if job_in(&state, id, job_id).await?.network_id != id {
+        return Err(AppError::Conflict(
+            "results on the public network are always checked".into(),
+        ));
+    }
     let decided = db::accept_unchecked(&state.db, job_id, &state.config).await?;
     tracing::info!(%job_id, units = decided.len(), "owner accepted results without a second check");
     for (worker_id, completion) in decided {

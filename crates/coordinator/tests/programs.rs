@@ -605,6 +605,14 @@ async fn reviewed_programs_reach_the_public_network_with_consent(db: PgPool) {
         .unwrap();
     assert!(listed.iter().any(|j| j.id == job.id));
 
+    // Nor may it take a stranger's answer unchecked there: that is a quorum of one.
+    let accept = format!(
+        "/api/networks/{}/jobs/{}/accept-unchecked",
+        science.id, job.id
+    );
+    let status = owner.post(&accept, json!({})).await.status();
+    assert_eq!(status, StatusCode::CONFLICT);
+
     // A device that did not allow community programs leaves it alone.
     let refusing = sim_worker::run(sim_worker::Options {
         community: false,

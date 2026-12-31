@@ -1,5 +1,13 @@
 use super::*;
 
+/// Holds one of the two places for work the server computes itself when somebody asks (a
+/// model trained again, an alignment), so that asking often cannot take all its
+/// processors. Kept until the work ends, also when the caller has left.
+async fn own_work() -> tokio::sync::SemaphorePermit<'static> {
+    static PLACES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    PLACES.acquire().await.expect("never closed")
+}
+
 /// The network sweep job `job_id` of network `id` (spec 0011), and its parameters.
 async fn sweep_in(
     state: &AppState,
@@ -137,7 +145,9 @@ pub async fn alignment(
     let bytes = db::blob(&state.db, &params.database)
         .await?
         .ok_or(AppError::NotFound)?;
+    let permit = own_work().await;
     let view = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let db = crate::templates::sw::database(&params.database, &bytes)?;
         crate::templates::sw::alignment(&params, &db, at.query, target)
     })
@@ -188,11 +198,14 @@ pub async fn model(
         .ok_or(AppError::NotFound)?;
     let learning_rate = best.learning_rate;
     // Seconds of CPU: off the async runtime.
-    let (output, trained) =
-        tokio::task::spawn_blocking(move || crate::templates::nn::train_unit(&unit))
-            .await
-            .map_err(|e| AppError::BadRequest(e.to_string()))?
-            .map_err(AppError::BadRequest)?;
+    let permit = own_work().await;
+    let (output, trained) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        crate::templates::nn::train_unit(&unit)
+    })
+    .await
+    .map_err(|e| AppError::BadRequest(e.to_string()))?
+    .map_err(AppError::BadRequest)?;
     let n = trained.layers.len();
     let real = |v: &i32| f64::from(*v) / f64::from(1 << 24);
     let model = Model {

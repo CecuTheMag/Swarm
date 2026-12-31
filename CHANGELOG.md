@@ -11,6 +11,9 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 - An invitation link ends when the member who made it is removed, loses the right to give
   that role, or deletes their account.
+- A job on the public network can no longer have its owner take a single device's result
+  without the second check.
+- Retraining a model and drawing an alignment on the server run two at a time.
 
 ## [0.1.2] - 2026-12-31
 
