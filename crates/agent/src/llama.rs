@@ -57,6 +57,10 @@ pub async fn prepare(
 /// from where the project publishes it. GitHub sends its downloads on to another host; the
 /// coordinator never does, and one taken over could send this computer to look at an
 /// address inside the owner's home (spec 0057).
+///
+/// A network's own authority (`ca_pem`) is trusted beside the public ones, not instead of
+/// them as on the connection for work: its coordinator is signed by the one and GitHub by the
+/// others, and the hash decides whatever comes.
 pub(crate) fn client(ca_pem: Option<&[u8]>) -> anyhow::Result<reqwest::Client> {
     let policy = reqwest::redirect::Policy::custom(|next| {
         let ours = next.previous()[0].path().starts_with(RUNTIMES);
@@ -70,7 +74,7 @@ pub(crate) fn client(ca_pem: Option<&[u8]>) -> anyhow::Result<reqwest::Client> {
         .timeout(std::time::Duration::from_secs(900))
         .redirect(policy);
     if let Some(pem) = ca_pem {
-        http = http.tls_certs_only(reqwest::Certificate::from_pem_bundle(pem)?);
+        http = http.tls_certs_merge(reqwest::Certificate::from_pem_bundle(pem)?);
     }
     Ok(http.build()?)
 }
