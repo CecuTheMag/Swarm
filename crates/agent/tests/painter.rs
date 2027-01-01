@@ -162,3 +162,42 @@ async fn the_real_pinned_sd_server_runs_here() {
     println!("{}: runs", program.display());
     std::fs::remove_dir_all(state).unwrap();
 }
+
+/// An sd-server that neither loads nor ends: a unit called off does not wait for it, and
+/// neither does an agent that leaves.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_ends_with_its_unit_or_the_agent() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("swarm-sd-hang-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("sd-server");
+    std::fs::write(&program, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let model = &protocol::templates::img::catalog().models[0];
+    let painter = std::sync::Arc::new(
+        agent::painter::Painter::new(model, program, Vec::new(), dir.join("log")).unwrap(),
+    );
+
+    let started = std::time::Instant::now();
+    let error = tokio::task::spawn_blocking({
+        let p = painter.clone();
+        move || p.start(&|| started.elapsed() > std::time::Duration::from_millis(300))
+    })
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert!(error.to_string().contains("stopped before"), "{error:#}");
+
+    let loading = tokio::task::spawn_blocking({
+        let p = painter.clone();
+        move || p.start(&|| false)
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::task::spawn_blocking(move || painter.shutdown())
+        .await
+        .unwrap();
+    assert!(loading.await.unwrap().is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(dir);
+}

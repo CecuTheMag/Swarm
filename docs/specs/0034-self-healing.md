@@ -32,6 +32,11 @@ Four layers, each working without the next.
    After every action the same check runs again: an incident is *healed* only if it then
    passes.
 
+   A model's server that hangs in the graphics driver cannot be killed. A load takes four
+   minutes at most; the killed server gets five seconds to end. If it does not, the agent
+   starts no other while it is there, every unit for the model goes to another device at
+   once, and the symptom asks the person to restart the computer: no rule applies.
+
    A device that says it cannot compute a job (`unfit`, spec 0017) gets none of its units
    on that connection. So once the model or Python is healed the agent connects again, and
    the job it gave up comes back to it.

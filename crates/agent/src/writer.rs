@@ -3,19 +3,18 @@
 //! round asks for the whole `solution.py`, runs the visible tests in the sandbox and
 //! sends back the failures, until they pass or the rounds run out.
 
+use crate::child::{self, LOAD_TIMEOUT, Stuck};
 use crate::model::Verified;
 use anyhow::{Context, bail};
 use protocol::templates::code::{Catalog, UnitOutput, UnitParams};
 use protocol::templates::pytest::Outcome;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// How long llama-server may take to load the model.
-const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// A write unit's own deadline: leases last at most ten minutes.
 const UNIT_BUDGET: Duration = Duration::from_secs(8 * 60);
 /// llama-server stops after this long without a request.
@@ -41,18 +40,15 @@ pub struct Writer {
     server: Arc<Mutex<Option<Server>>>,
     busy: Arc<AtomicUsize>,
     last_used: Arc<Mutex<Instant>>,
+    /// A llama-server that could not be stopped.
+    stuck: Stuck,
+    /// How many times the server was told to stop: a load in progress then ends.
+    stops: AtomicU64,
 }
 
 struct Server {
-    child: Child,
+    process: child::Server,
     port: u16,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 impl Writer {
@@ -71,6 +67,8 @@ impl Writer {
             server: Arc::default(),
             busy: Arc::default(),
             last_used: Arc::new(Mutex::new(Instant::now())),
+            stuck: Stuck::default(),
+            stops: AtomicU64::new(0),
         };
         // Stops the server once nobody has written for a while: the model's memory is
         // the owner's again.
@@ -158,7 +156,7 @@ impl Writer {
     ) -> anyhow::Result<Value> {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
-        let port = self.port()?;
+        let port = self.port(stopped)?;
         let mut body = request.clone();
         if let Some(object) = body.as_object_mut() {
             object.remove("stream");
@@ -234,21 +232,34 @@ impl Writer {
 
     /// Stops llama-server now (the agent is leaving).
     pub fn shutdown(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
         let mut s = self.server.lock().unwrap_or_else(|e| e.into_inner());
         s.take();
     }
 
-    /// Starts llama-server if it is not running, and waits until the model is loaded.
-    pub fn start(&self) -> anyhow::Result<()> {
+    /// Starts llama-server if it is not running, and waits until the model is loaded, or
+    /// until `stopped`.
+    pub fn start(&self, stopped: &dyn Fn() -> bool) -> anyhow::Result<()> {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
-        self.port().map(|_| ())
+        self.port(stopped).map(|_| ())
     }
 
     /// The port of a running llama-server, started if need be; a failure to start is
-    /// kept for self-healing.
-    fn port(&self) -> anyhow::Result<u16> {
-        let started = self.start_server();
+    /// kept for self-healing, one that was called off is none.
+    fn port(&self, stopped: &dyn Fn() -> bool) -> anyhow::Result<u16> {
+        let stops = self.stops.load(Ordering::SeqCst);
+        let called_off = || stopped() || self.stops.load(Ordering::SeqCst) != stops;
+        let mut started = self.start_server(&called_off);
+        if started.is_err() && called_off() {
+            return started;
+        }
+        // Worse than not loading: what did not load cannot be stopped either.
+        if started.is_err()
+            && let Err(stuck) = self.stuck.check()
+        {
+            started = Err(stuck);
+        }
         let mut last = self.last_error.lock().unwrap_or_else(|e| e.into_inner());
         match &started {
             Ok(_) => *last = None,
@@ -257,10 +268,10 @@ impl Writer {
         started
     }
 
-    fn start_server(&self) -> anyhow::Result<u16> {
+    fn start_server(&self, called_off: &dyn Fn() -> bool) -> anyhow::Result<u16> {
         let mut s = self.server.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(server) = s.as_mut() {
-            match server.child.try_wait()? {
+            match server.process.ended()? {
                 None => return Ok(server.port),
                 Some(status) => {
                     tracing::warn!(%status, "llama-server had stopped; starting it again");
@@ -268,6 +279,7 @@ impl Writer {
                 }
             }
         }
+        self.stuck.check()?;
         let port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
@@ -296,12 +308,15 @@ impl Writer {
             .stderr(log)
             .spawn()
             .with_context(|| format!("starting {}", self.program.display()))?;
-        let mut server = Server { child, port };
+        let mut server = Server {
+            process: child::Server::new(child, self.stuck.clone()),
+            port,
+        };
         let started = Instant::now();
         let http = reqwest::Client::new();
         let handle = tokio::runtime::Handle::current();
         loop {
-            if let Some(status) = server.child.try_wait()? {
+            if let Some(status) = server.process.ended()? {
                 bail!(
                     "llama-server ended ({status}) while loading the model; see {}",
                     self.log.display()
@@ -316,6 +331,9 @@ impl Writer {
             });
             if ok {
                 break;
+            }
+            if called_off() {
+                bail!("stopped before the model was loaded");
             }
             if started.elapsed() > LOAD_TIMEOUT {
                 bail!("llama-server did not load the model in {LOAD_TIMEOUT:?}");
@@ -386,7 +404,7 @@ impl Writer {
         self.busy.fetch_add(1, Ordering::SeqCst);
         let _busy = Busy(self.busy.clone(), self.last_used.clone());
         let started = Instant::now();
-        let port = self.port()?;
+        let port = self.port(stopped)?;
         // Each round sends the task, the last solution and its failures: never the whole
         // conversation, which would outgrow the context.
         let task_messages = vec![
@@ -743,12 +761,59 @@ mod tests {
         };
         let log = std::env::temp_dir().join(format!("swarm-llama-{}.log", uuid::Uuid::new_v4()));
         let w = Writer::new(model, PathBuf::from("false"), Vec::new(), log.clone());
-        let err = tokio::task::spawn_blocking(move || w.start())
+        let err = tokio::task::spawn_blocking(move || w.start(&|| false))
             .await
             .unwrap()
             .unwrap_err();
         assert!(err.to_string().contains("ended"), "{err:#}");
         let _ = std::fs::remove_file(log);
+    }
+
+    /// A llama-server that neither loads nor ends, as one that hangs in the graphics
+    /// driver.
+    #[cfg(unix)]
+    fn hanging(dir: &std::path::Path) -> Writer {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let program = dir.join("llama-server");
+        std::fs::write(&program, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let model = Verified {
+            model: crate::model::catalog().models[0].clone(),
+            path: PathBuf::from("/nonexistent.gguf"),
+        };
+        Writer::new(model, program, Vec::new(), dir.join("log"))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_unit_called_off_ends_the_load_and_is_no_fault() {
+        let dir = std::env::temp_dir().join(format!("swarm-hang-{}", uuid::Uuid::new_v4()));
+        let w = Arc::new(hanging(&dir));
+        let started = Instant::now();
+        let (error, w) = tokio::task::spawn_blocking(move || {
+            let error = w.start(&|| started.elapsed() > Duration::from_millis(300));
+            (error.unwrap_err().to_string(), w)
+        })
+        .await
+        .unwrap();
+        assert!(error.contains("stopped before"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(w.last_error(), None);
+
+        // The agent leaves while the model loads: it does not wait for the load.
+        let loading = tokio::task::spawn_blocking({
+            let w = w.clone();
+            move || w.start(&|| false)
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let leaving = Instant::now();
+        tokio::task::spawn_blocking(move || w.shutdown())
+            .await
+            .unwrap();
+        assert!(loading.await.unwrap().is_err());
+        assert!(leaving.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

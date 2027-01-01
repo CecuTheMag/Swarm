@@ -22,6 +22,10 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ### Fixed
 
+- A computer whose graphics driver hangs while it loads a model gives the work to another computer
+  after four minutes at most and says what is wrong; before, it kept the work for ten and
+  noticed nothing. Work that is called off no longer waits for the load, nor does an agent that
+  is closed.
 - Each connected device holds far less of the coordinator's memory: what a connection reads at
   once is 8 KiB instead of 128.
 - A browser tab that computes for days no longer keeps every sequence database, school and

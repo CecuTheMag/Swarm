@@ -153,7 +153,10 @@ pub fn rule(fault: &Fault) -> Option<Action> {
         Check::Gpu => Some(Action::GpuOff),
         Check::Model => {
             let text = format!("{}\n{}", fault.symptom, fault.log).to_lowercase();
-            if OUT_OF_MEMORY.iter().any(|m| text.contains(m)) {
+            if text.contains(crate::child::RESTART) {
+                // The last llama-server hangs in the graphics driver: only a person helps.
+                None
+            } else if OUT_OF_MEMORY.iter().any(|m| text.contains(m)) {
                 Some(Action::ModelLessMemory)
             } else if text.contains("no such file") || text.contains("not found") {
                 // llama-server itself is missing: restarting will not help.
@@ -574,7 +577,7 @@ impl Healer {
         let request = heal::prompt(&writer.model.model.id, report);
         let check = report.check;
         let answer = tokio::task::spawn_blocking(move || {
-            writer.start()?;
+            writer.start(&|| false)?;
             writer.answer(&request, None, &|| false)
         })
         .await
@@ -673,7 +676,7 @@ impl Healer {
                 };
                 // Loading the model is the only proof; llama-server stops again after two
                 // idle minutes.
-                tokio::task::spawn_blocking(move || w.start().is_ok())
+                tokio::task::spawn_blocking(move || w.start(&|| false).is_ok())
                     .await
                     .unwrap_or(false)
             }
@@ -858,6 +861,14 @@ mod tests {
                 Check::Model,
                 "starting llama-server: No such file or directory",
                 ""
+            )),
+            None
+        );
+        assert_eq!(
+            rule(&fault(
+                Check::Model,
+                "the last model server (process 7) cannot be stopped: the graphics driver does not answer; restart the computer",
+                "ggml_vulkan: ErrorOutOfDeviceMemory"
             )),
             None
         );

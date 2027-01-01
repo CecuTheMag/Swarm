@@ -1589,8 +1589,8 @@ The old and the new speed tests are the same service; the new one also used seve
 
 ## The coordinator's memory per device (2027-01-01)
 
-During the twelve-hour test with 1,000 simulated devices the coordinator held 600–990 MB and
-was climbing. Every WebSocket had the library's default read buffer, 128 KiB, filled whole
+During the long test of that day (below), with 1,000 simulated devices, the coordinator held
+600–990 MB and was climbing. Every WebSocket had the library's default read buffer, 128 KiB, filled whole
 and kept for as long as the connection lasted, while most messages are under a kilobyte. A
 connection now reads 8 KiB at once; a larger message still gets the room it needs
 (`large_messages_arrive_whole`, 3 MB).
@@ -1607,4 +1607,73 @@ memory:
 | 8 KiB, glibc's default pools | 54 MB | 83 MB | 105 MB | 124 MB |
 | **8 KiB, two pools** | 53 MB | 63 MB | 67 MB | **68 MB** |
 
-Six minutes show the size, not whether anything grows over hours.
+Six minutes show the size, not whether anything grows over hours. So the two with two pools ran
+again for 4 h 57 min, 600 devices that stay and 30 that leave every 30 s, limited to a share of the
+processor:
+
+| | 6 min | 30 min | 1 h | 2 h | 3 h | 4 h | end |
+|---|---|---|---|---|---|---|---|
+| before | 221 MB | 227 MB | 225 MB | 225 MB | 224 MB | 226 MB | 225 MB |
+| **8 KiB** | 93 MB | 124 MB | 145 MB | 157 MB | 158 MB | 159 MB | **160 MB** |
+
+The new one does climb, more than twofold from its first minutes, and is level after about two hours,
+30 % below the old one. The 68 MB above is therefore not what it holds in the long run.
+
+## Every kind of work for eight and a half hours (spec 0026, 2027-01-01)
+
+Planned for twelve hours, **ended after 8 h 30 min**: measured from 09:42 to 18:04 local time. King ran
+the coordinator (release build of `7bd35ca`), its database, 1,000 simulated devices of which 100 come
+and go, 8 cheaters, and its own agent with Qwen4. Beside the public network a private one, as a
+school's, did sixteen kinds of work and used the desktop app's own code for sign-in, chat and the
+coding agent.
+
+| Device | What it ran |
+|---|---|
+| King, i5-14600KF + RTX 4060 | all of the above; one browser window on the card |
+| ThinkPad, Ryzen 7 7730U, Radeon Vega | agent, Qwen4 on the processor (on half its cores from 10:42); one browser window on the card |
+| Home server | agent, processor, half power, beside the live site |
+| MacBook, M1 Max, from 10:06 | agent, Qwen4 from 10:27; one Chrome window |
+| Office PC, i3-4170 (2014), Windows 11, from 12:12 | agent 0.1.2, processor, from another network |
+
+**Work.** 2,577 jobs done, **none failed**, 2 unfinished when it was ended (below); 46,081 units from
+3,823 device identities. Of the 255 timed public jobs and the 1,705 pieces of work in the school, **no
+answer was wrong**. Median times in the school: speech 25 s, code 56 s, a team of agents 50 s, a chat
+answer 2 s, a sequence search 10 s, the rest under 5 s. The app's work was right 93 times of 94: once the
+model said that a tool it had been given did not exist.
+
+| Criterion | Result |
+|---|---|
+| Twelve hours | **Fail**: ended after 8 h 30 min |
+| Every job done, known answers right | **Pass** for all that ran to the end |
+| Cheaters banned, nobody else | **Pass**: all 8; 76,874 honeypot checks answered right, 16 wrong |
+| No overdue lease, no unit waiting 30 min | **Pass** |
+| Coordinator's memory after the first hour | **Fail, about +70 %**: 612 MB after an hour, 1,013 MB at 13:40, 1,050 MB at the end. The script had said −7.6 %: it counted only resident memory, and King had swapped the rest out |
+| Agents' memory after the first hour | no growth seen: King −12 %, ThinkPad −7 %, server +1 %, MacBook +1 %, resident memory only; office PC 116–120 MB |
+| Job time, last hour against the second (p95) | **Pass**: 5.3 s against 4.9 s |
+| Database bytes per unit | **Pass**: 36.3 KB against 36.2 KB |
+
+Hottest sensors: King's processor 89 °C and card 58 °C, the ThinkPad's processor 101 °C and graphics
+90 °C, the server's processor 55 °C.
+
+**Why it ended early.** At 18:02:58 a game was started on King. Its card was then nearly full, and 43 s
+later its graphics driver stopped answering (it fits a fault reported against NVIDIA's 620
+series when the card's memory runs out). Nothing that used the card could go on or be stopped, and King had to be restarted.
+The coordinator, the database and the other computers kept working; jobs were done until the test was
+ended.
+
+**What it showed, and what was fixed.**
+
+- The model's server on King hung while loading. The agent waited ten minutes for it, kept a chat answer
+  all that time and did not notice that anything was wrong. An agent now waits four minutes at most,
+  stops waiting as soon as the work is called off, gives the work to another computer, and when the
+  server cannot even be stopped says so and gives all work for the model back at once. Pictures too,
+  but for the saying so.
+- The other unfinished job waited for a second device to check one of its parts; the only other one with
+  a graphics card was King. That is as meant (spec 0018): the console says so, and the owner may take the
+  result without the check.
+- The script lost its readings with the driver, since it waited for `nvidia-smi`. It now counts swapped
+  memory, gives each reading a time limit, and does not pass a run that was stopped early.
+
+**What disturbed it.** From 13:04 to 13:08 a side test without a processor limit overloaded King; one code
+job took 167 s and nothing failed. The coordinator ran with glibc's default pools, not the two it has in
+production, and without the smaller read buffer above.

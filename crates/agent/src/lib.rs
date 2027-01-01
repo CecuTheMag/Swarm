@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod check;
+pub mod child;
 pub mod gpu;
 pub mod heal;
 pub mod llama;
@@ -208,7 +209,7 @@ impl Engine for Agent {
             let Some(writer) = self.writer.get() else {
                 return Outcome::failed("no model on this computer");
             };
-            if let Err(e) = writer.start() {
+            if let Err(e) = writer.start(&|| unit.is_stopped()) {
                 return Outcome::Failed {
                     reason: format!("{e:#}"),
                     unfit: true,
@@ -222,6 +223,13 @@ impl Engine for Agent {
             let Some(painter) = self.painter.get() else {
                 return Outcome::failed("no image model on this computer");
             };
+            // Its graphics memory taken, or its driver hanging: another device draws it.
+            if let Err(e) = painter.start(&|| unit.is_stopped()) {
+                return Outcome::Failed {
+                    reason: format!("{e:#}"),
+                    unfit: true,
+                };
+            }
             return painter.paint(&unit.params, &|| unit.is_stopped()).into();
         }
         if id == code::ID {
@@ -231,7 +239,7 @@ impl Engine for Agent {
             // A model that does not load here (its graphics memory taken by a game, say)
             // makes this device unfit for the job: its units go to other writers rather
             // than coming back here until the job fails.
-            if let Err(e) = writer.start() {
+            if let Err(e) = writer.start(&|| unit.is_stopped()) {
                 return Outcome::Failed {
                     reason: format!("{e:#}"),
                     unfit: true,

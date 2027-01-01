@@ -13,11 +13,12 @@
 # SCHOOL, a folder of jobs like JOBS, adds a private network in which this machine's agent, the
 # agents that join by its code (OUT/school.json) and WINDOWS browser windows on the graphics card
 # (2) do every kind of work (scripts/soak-school.py); MODELS is the folder `just models` filled.
+# STEADY is how many simulated devices stay (900), for a smaller machine.
 # DEVICES names the computers whose memory and heat are sampled: `local` and SSH hosts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "${1:?usage: soak-run.sh OUT}")
-: "${JOBS:?}" "${HOURS:=12}" "${AGENT_ARGS:=}" "${FRONT_HOST:=}" "${RUNTIMES:=}" "${SCHOOL:=}" "${MODELS:=}"
+: "${JOBS:?}" "${HOURS:=12}" "${AGENT_ARGS:=}" "${FRONT_HOST:=}" "${RUNTIMES:=}" "${SCHOOL:=}" "${MODELS:=}" "${STEADY:=900}"
 API=7700 SITE=7701 DB=${DB_PORT:-7732} NAME=swarm-soak-pg BIN=$PWD/target/release
 [ -e "$OUT" ] && { echo "$OUT exists already"; exit 1; }
 mkdir -p "$OUT/tls"
@@ -75,7 +76,7 @@ if [ -n "$SCHOOL" ]; then
   # 0028): the path of a picture is tried with simulated devices that sketch.
   start painters "$BIN/sim-worker" --url "$url" -w 3 --keyed --reconnect --image-model test-sketch "${join[@]}"
 fi
-start steady "$BIN/sim-worker" --url "$url" -w 900 --keyed --reconnect --delay-ms 300 --ramp 30
+start steady "$BIN/sim-worker" --url "$url" -w "$STEADY" --keyed --reconnect --delay-ms 300 --ramp 30
 for i in $(seq 10); do
   # Ten at a time stay for 5 to 30 minutes and come back as new devices.
   start "visitors-$i" bash -c "trap 'kill \$!; exit' TERM; while :; do '$BIN/sim-worker' --url '$url' -w 10 --delay-ms 300 --duration \$((RANDOM % 1500 + 300)) & wait \$!; sleep 5; done"
@@ -107,8 +108,10 @@ fi
 verdict=0
 python3 scripts/soak.py --url "http://127.0.0.1:$API" --db swarm_soak --postgres "$NAME" \
   --coordinator-pid "$coordinator" --jobs "$JOBS" --hours "$HOURS" --every "${EVERY:-120}" \
-  --cheaters 8 --devices "${DEVICES:-local}" --out "$OUT/out" || verdict=1
+  --cheaters 8 --devices "${DEVICES:-local}" --out "$OUT/out" || verdict=$?
 if [ -n "$SCHOOL" ]; then
+  # Stopped early: the school's work would go on for the hours that were left.
+  [ "$verdict" != 130 ] || kill "$school"
   wait "$school" || verdict=1
   cat "$OUT/school.txt"
 fi

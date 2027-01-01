@@ -11,17 +11,20 @@ DIR holds the jobs to cycle through, one JSON file each (`{"template": …, "par
 in name order; a file NAME.json may come with NAME.expect.json, the parts of the result
 it must have (a JSON object whose keys must be equal in the job's result). `--devices`
 are SSH hosts whose `swarm-agent` memory and hottest CPU and GPU sensor are sampled (`local`:
-this machine). `--cheaters` is how many simulated
+this machine). Memory counts what the system has swapped out too, except on macOS and Windows,
+which only say what is resident. `--cheaters` is how many simulated
 cheaters were started: that many clients must end up banned, and no other.
 
 Writes OUT/metrics.csv (one row a minute), OUT/jobs.csv (one row a job) and
-OUT/summary.txt, the verdict on each criterion of the spec.
+OUT/summary.txt, the verdict on each criterion of the spec; a run stopped early (Ctrl-C, TERM)
+is judged too, and does not pass.
 """
 
 import argparse
 import csv
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -54,10 +57,19 @@ def psql(container, db, sql):
     return out.stdout.strip()
 
 
-def rss_kib(pid):
-    out = subprocess.run(["ps", "-o", "rss=,%cpu=", "-p", str(pid)], capture_output=True, text=True)
-    parts = out.stdout.split()
-    return (int(parts[0]), float(parts[1])) if len(parts) == 2 else (0, 0.0)
+def memory_kib(pid):
+    """What the process holds, resident or swapped out: a machine short of memory swaps, and the
+    resident part alone then falls while the process grows."""
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            return sum(int(line.split()[1]) for line in f if line.startswith(("VmRSS:", "VmSwap:")))
+    except OSError:
+        return 0
+
+
+def cpu_percent(pid):
+    out = subprocess.run(["ps", "-o", "%cpu=", "-p", str(pid)], capture_output=True, text=True)
+    return float(out.stdout.strip() or 0)
 
 
 def open_files(pid):
@@ -78,10 +90,17 @@ def shell(host):
     return ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host]
 
 
-def remote_agent_rss(host):
+# Each swarm-agent's memory in KiB: resident and swapped on Linux, resident on macOS.
+AGENT_MEMORY = r"""
+if [ -r /proc/self/status ]; then
+  for p in $(pgrep -x swarm-agent); do awk '/^Vm(RSS|Swap):/ {s += $2} END {print s + 0}' /proc/$p/status; done
+else ps -axo rss=,comm= | awk '/swarm-agent$/ {print $1}'; fi
+"""
+
+
+def agent_memory_kib(host):
     out = subprocess.run(
-        [*shell(host),
-         "ps -o rss= -C swarm-agent 2>/dev/null || ps -axo rss=,comm= | awk '/swarm-agent$/ {print $1}'"],
+        [*shell(host), AGENT_MEMORY],
         capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL,
     )
     values = [int(x) for x in out.stdout.split() if x.isdigit()]
@@ -104,12 +123,18 @@ def remote_agent_rss(host):
 
 # The hottest CPU and GPU sensor of a Linux machine, in °C: hwmon's temperatures by
 # driver (coretemp for Intel, k10temp/zenpower for AMD; amdgpu, radeon, nouveau for
-# graphics), and nvidia-smi for NVIDIA's own driver, which hwmon does not show.
+# graphics), and nvidia-smi for NVIDIA's own driver, which hwmon does not show. When that
+# driver hangs, nvidia-smi can be neither waited for nor killed: it gets five seconds, on its
+# own, and no second one is started beside it.
 TEMPS = r"""
 for h in /sys/class/hwmon/hwmon*; do n=$(cat $h/name 2>/dev/null)
   for t in $h/temp*_input; do [ -e "$t" ] && echo "$n $(cat $t)"; done; done
-command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits \
-  | awk '{printf "nvidia-smi %d\n", $1 * 1000}'
+if command -v nvidia-smi >/dev/null && ! ps -eo stat=,comm= | grep -q '^D.*nvidia-smi'; then
+  f=$(mktemp); nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits >"$f" 2>/dev/null </dev/null &
+  n=0; while kill -0 $! 2>/dev/null && [ $n -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+  if kill -0 $! 2>/dev/null; then kill -9 $!; else awk '/^[0-9.]+$/ {printf "nvidia-smi %d\n", $1 * 1000}' "$f"; fi
+  rm -f "$f"
+fi
 """
 CPU_SENSORS = {"coretemp", "k10temp", "zenpower", "cpu_thermal"}
 GPU_SENSORS = {"amdgpu", "radeon", "nouveau", "nvidia-smi"}
@@ -192,15 +217,23 @@ def follow(args, rows, stop):
         time.sleep(10)
 
 
-METRICS = ["time", "coordinator_rss_kib", "coordinator_cpu", "db_bytes", "db_connections",
+METRICS = ["time", "coordinator_kib", "coordinator_cpu", "db_bytes", "db_connections",
            "leases_active", "leases_overdue", "units_decided", "units_waiting_long",
            "jobs_queued", "jobs_running", "jobs_done", "jobs_failed", "clients_banned",
            "agents_banned"]
 
 
+def reading(missing, read, host):
+    try:
+        return read(host)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"no {read.__name__} from {host}: {type(e).__name__}", file=sys.stderr)
+        return missing
+
+
 def sample(args, container, pid):
     row = {"time": round(time.time())}
-    row["coordinator_rss_kib"], row["coordinator_cpu"] = rss_kib(pid)
+    row["coordinator_kib"], row["coordinator_cpu"] = memory_kib(pid), cpu_percent(pid)
     q = psql(container, args.db, f"""
         SELECT pg_database_size('{args.db}'),
           (SELECT count(*) FROM pg_stat_activity WHERE datname = '{args.db}'),
@@ -223,8 +256,9 @@ def sample(args, container, pid):
         row[key] = int(value)
     row["open_files"], row["open_files_most"] = open_files(pid)
     for host in args.devices.split():
-        row[f"agent_rss_kib@{host}"] = remote_agent_rss(host)
-        row[f"cpu_c@{host}"], row[f"gpu_c@{host}"] = remote_temps(host)
+        # A device that does not answer costs its own readings, not the coordinator's.
+        row[f"agent_kib@{host}"] = reading(-1, agent_memory_kib, host)
+        row[f"cpu_c@{host}"], row[f"gpu_c@{host}"] = reading((-1.0, -1.0), remote_temps, host)
     return row
 
 
@@ -237,7 +271,7 @@ def growth(series, start, end):
     return None if not a or b is None else (b - a) / a
 
 
-def judge(args, metrics, rows, started):
+def judge(args, metrics, rows, started, stopped_at=None):
     lines, ok = [], True
 
     def verdict(name, passed, detail):
@@ -251,6 +285,14 @@ def judge(args, metrics, rows, started):
 
     end = metrics[-1]["time"]
     hour = 3600
+    planned = started + args.hours * hour
+    verdict("the whole time was run", stopped_at is None,
+            f"{args.hours:g} h" if stopped_at is None
+            else f"stopped after {(stopped_at - started) / hour:.1f} of {args.hours:g} h")
+    until = min(planned, stopped_at or planned)
+    times = [started, *(m["time"] for m in metrics if m["time"] < until), until]
+    gap = max(b - a for a, b in zip(times, times[1:]))
+    verdict("no more than ten minutes without a reading", gap <= 600, f"longest {gap / 60:.0f} min")
     jobs = [r for r, _ in rows]
     unfinished = [r for r in jobs if r["status"] != "done"]
     wrong = [r for r in jobs if r["correct"] == "no"]
@@ -260,7 +302,7 @@ def judge(args, metrics, rows, started):
     agents = metrics[-1]["agents_banned"]
     verdict("cheaters banned, nobody else", banned == args.cheaters and agents == 0,
             f"{banned} clients banned (cheaters started: {args.cheaters}), {agents} of them agents")
-    series = [(m["time"], m["coordinator_rss_kib"]) for m in metrics]
+    series = [(m["time"], m["coordinator_kib"]) for m in metrics]
     long_enough = end - started >= 2 * hour
     g = growth(series, started + hour, end) if long_enough else None
     verdict("coordinator memory grows < 10 % after the first hour", None if g is None else g < 0.10,
@@ -269,13 +311,21 @@ def judge(args, metrics, rows, started):
     files, allowed = max(m["open_files"] for m in metrics), metrics[-1]["open_files_most"]
     verdict("the coordinator holds at most half the files it may", None if not allowed else files <= allowed / 2,
             f"most at once {files} of {allowed}")
-    for key in [k for k in metrics[0] if k.startswith("agent_rss_kib@")]:
-        host = key[len("agent_rss_kib@"):]
-        seen = any(m[key] > 0 for m in metrics)
-        g = growth([(m["time"], m[key]) for m in metrics], started + hour, end) if long_enough and seen else None
-        verdict(f"{host} agent memory grows < 10 %", None if g is None else g < 0.10,
-                ("no swarm-agent running there" if not seen else "the run is shorter than two hours")
-                if g is None else f"{g:+.1%}")
+    for key in [k for k in metrics[0] if k.startswith("agent_kib@")]:
+        host = key[len("agent_kib@"):]
+        held = [(m["time"], m[key]) for m in metrics]
+        g = growth(held, started + hour, end) if long_enough else None
+        if g is not None:
+            verdict(f"{host} agent memory grows < 10 %", g < 0.10, f"{g:+.1%}")
+            continue
+        # There after the first hour and silent at the end: it stopped, or its computer did.
+        gone = long_enough and any(v > 0 for t, v in held if t >= started + hour - 300) \
+            and not any(v > 0 for t, v in held if t >= end - 300)
+        verdict(f"{host} agent memory grows < 10 %", False if gone else None,
+                "no readings at the end" if gone
+                else "no swarm-agent running there" if not any(v > 0 for _, v in held)
+                else "no readings around the first hour" if long_enough
+                else "the run is shorter than two hours")
     overdue = max(m["leases_overdue"] for m in metrics)
     waiting = max(m["units_waiting_long"] for m in metrics)
     verdict("no lease past its maximum, no unit waits 30 min", overdue == 0 and waiting == 0,
@@ -335,7 +385,8 @@ def main():
     started = time.time()
     stop = threading.Event()
     stop.deadline = started + args.hours * 3600 + 1800  # half an hour to finish the last jobs
-    rows, metrics = [], []
+    rows, metrics, stopped_at = [], [], None
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     threads = [threading.Thread(target=submitter, args=(args, jobs, rows, stop), daemon=True),
                threading.Thread(target=follow, args=(args, rows, stop), daemon=True)]
     for t in threads:
@@ -362,9 +413,11 @@ def main():
             writer.writerow(row)
             metrics_file.flush()
             print(f"{time.strftime('%H:%M')}  jobs done {row['jobs_done']} failed {row['jobs_failed']}  "
-                  f"rss {row['coordinator_rss_kib'] // 1024} MiB  db {row['db_bytes'] // 2**20} MiB  "
+                  f"memory {row['coordinator_kib'] // 1024} MiB  db {row['db_bytes'] // 2**20} MiB  "
                   f"files {row['open_files']}  banned {row['clients_banned']}", flush=True)
             time.sleep(max(0, 60 - (time.time() - now)))
+    except KeyboardInterrupt:
+        stopped_at = time.time()
     finally:
         stop.set()
         metrics_file.close()
@@ -374,9 +427,11 @@ def main():
             with LOCK:
                 for r, _ in rows:
                     w.writerow(r)
-    summary = judge(args, metrics, rows, started) if len(metrics) >= 2 else "too short to judge"
+    summary = judge(args, metrics, rows, started, stopped_at) if len(metrics) >= 2 else "too short to judge"
     open(os.path.join(args.out, "summary.txt"), "w").write(summary + "\n")
     print(summary)
+    if not summary.endswith("PASS"):
+        sys.exit(1 if stopped_at is None else 130)
 
 
 if __name__ == "__main__":

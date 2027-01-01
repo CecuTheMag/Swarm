@@ -4,17 +4,16 @@
 //! starts at the first unit and stops after a while without work, so the graphics
 //! card's memory is the owner's again.
 
+use crate::child::{self, LOAD_TIMEOUT, Stuck};
 use anyhow::{Context, bail, ensure};
 use protocol::templates::img::{self, Model};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// How long sd-server may take to load a model.
-const LOAD_TIMEOUT: Duration = Duration::from_secs(900);
 /// How long one picture may take.
 const PICTURE_BUDGET: Duration = Duration::from_secs(600);
 /// sd-server stops after this long without a picture.
@@ -100,14 +99,19 @@ enum Where {
 }
 
 struct Server {
-    child: Child,
+    process: child::Server,
     base: String,
 }
 
-impl Drop for Server {
+/// Counts a use of the server; when it ends, the idle clock starts again.
+struct Busy<'a>(&'a AtomicUsize, &'a Mutex<Instant>);
+
+impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Ok(mut t) = self.1.lock() {
+            *t = Instant::now();
+        }
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -118,6 +122,10 @@ pub struct Painter {
     server: Arc<Mutex<Option<Server>>>,
     busy: Arc<AtomicUsize>,
     last_used: Arc<Mutex<Instant>>,
+    /// An sd-server that could not be stopped.
+    stuck: Stuck,
+    /// The agent is leaving: a load in progress ends.
+    leaving: AtomicBool,
 }
 
 impl Painter {
@@ -141,6 +149,8 @@ impl Painter {
             server: Arc::default(),
             busy: Arc::default(),
             last_used: Arc::new(Mutex::new(Instant::now())),
+            stuck: Stuck::default(),
+            leaving: AtomicBool::new(false),
         };
         let (server, busy, last) = (
             Arc::downgrade(&p.server),
@@ -173,16 +183,31 @@ impl Painter {
             server: Arc::default(),
             busy: Arc::default(),
             last_used: Arc::new(Mutex::new(Instant::now())),
+            stuck: Stuck::default(),
+            leaving: AtomicBool::new(false),
         }
+    }
+
+    fn busy(&self) -> Busy<'_> {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        Busy(&self.busy, &self.last_used)
     }
 
     /// Stops sd-server now (the agent is leaving).
     pub fn shutdown(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
         self.server.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
+    /// Starts sd-server if it is not running, and waits until the model is loaded, or
+    /// until `stopped`.
+    pub fn start(&self, stopped: &dyn Fn() -> bool) -> anyhow::Result<()> {
+        let _busy = self.busy();
+        self.base(stopped).map(|_| ())
+    }
+
     /// The server's address, started if need be, waiting until the model is configured.
-    fn base(&self) -> anyhow::Result<String> {
+    fn base(&self, stopped: &dyn Fn() -> bool) -> anyhow::Result<String> {
         let (program, files, log) = match &self.place {
             Where::At(base) => return Ok(base.clone()),
             Where::Spawned {
@@ -193,7 +218,7 @@ impl Painter {
         };
         let mut s = self.server.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(server) = s.as_mut() {
-            match server.child.try_wait()? {
+            match server.process.ended()? {
                 None => return Ok(server.base.clone()),
                 Some(status) => {
                     tracing::warn!(%status, "sd-server had stopped; starting it again");
@@ -201,6 +226,7 @@ impl Painter {
                 }
             }
         }
+        self.stuck.check()?;
         let port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
@@ -223,14 +249,14 @@ impl Painter {
             .spawn()
             .with_context(|| format!("starting {}", program.display()))?;
         let mut server = Server {
-            child,
+            process: child::Server::new(child, self.stuck.clone()),
             base: format!("http://127.0.0.1:{port}"),
         };
         let started = Instant::now();
         let handle = tokio::runtime::Handle::current();
         let http = reqwest::Client::new();
         loop {
-            if let Some(status) = server.child.try_wait()? {
+            if let Some(status) = server.process.ended()? {
                 bail!(
                     "sd-server ended ({status}) while loading the model; see {}",
                     log.display()
@@ -246,6 +272,10 @@ impl Painter {
             if ready {
                 break;
             }
+            ensure!(
+                !stopped() && !self.leaving.load(Ordering::SeqCst),
+                "stopped before the model was loaded"
+            );
             ensure!(
                 started.elapsed() < LOAD_TIMEOUT,
                 "sd-server did not load the model in {LOAD_TIMEOUT:?}"
@@ -264,17 +294,7 @@ impl Painter {
     /// One unit's picture: `{"png": base64}`. Stops waiting once `stopped` (the unit was
     /// called off, spec 0029), which drops the request.
     pub fn paint(&self, params: &Value, stopped: &dyn Fn() -> bool) -> anyhow::Result<Value> {
-        self.busy.fetch_add(1, Ordering::SeqCst);
-        struct Busy<'a>(&'a AtomicUsize, &'a Mutex<Instant>);
-        impl Drop for Busy<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-                if let Ok(mut t) = self.1.lock() {
-                    *t = Instant::now();
-                }
-            }
-        }
-        let _busy = Busy(&self.busy, &self.last_used);
+        let _busy = self.busy();
         let p: img::UnitParams = serde_json::from_value(params.clone())?;
         ensure!(
             p.model == self.model.id,
@@ -290,7 +310,7 @@ impl Painter {
                 .any(|t| t.contains("<sd_cpp_extra_args>")),
             "a prompt with the image server's own settings"
         );
-        let base = self.base()?;
+        let base = self.base(stopped)?;
         let body = json!({
             "prompt": p.prompt,
             "negative_prompt": negative,

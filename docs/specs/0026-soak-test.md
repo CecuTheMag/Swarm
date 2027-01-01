@@ -85,8 +85,9 @@ also records each device's hottest CPU and GPU sensor (Linux), for the heat of a
 
 ## How it is verified
 
-The run itself: `scripts/soak.py` prints a pass or fail per criterion at the end, and the
-CSV files and the summary go into `docs/measurements.md`. A two-minute dry run on one
+The run itself: `scripts/soak.py` prints a pass or fail per criterion at the end. Memory counts
+what the system swapped out; a run stopped early, or with more than ten minutes without readings,
+does not pass (`scripts/soak_test.py`). The CSV files and the summary go into `docs/measurements.md`. A two-minute dry run on one
 machine checks the script before the real one.
 
 ## Not in this spec
