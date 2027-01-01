@@ -74,6 +74,8 @@ browsers' models (speech with a correction, short texts) and the rest (a program
 pictures, an agent's tool call, the console's pages). What can be known is checked: π, the
 program's outputs, the tests solved, a sum, the capital of France. The pictures come from
 simulated devices that sketch (spec 0028). Its criterion: every piece of work done and right.
+Beside it, `scripts/soak-app.mjs` uses the desktop app's own code: its sign-in and streamed chat,
+and its coding agent, which has to repair a small project until the project's tests pass.
 
 **Tools.** `scripts/soak-jobs.py DIR` writes the jobs, with the known answers (π's exact
 count from `kernels`' `pi-expect`, the Python tests' solved count); `scripts/soak-browsers.mjs`

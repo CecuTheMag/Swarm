@@ -424,7 +424,7 @@ mod tests {
         let model = listed["data"][0]["id"].as_str().unwrap().to_owned();
         let body = serde_json::json!({
             "model": model,
-            "messages": [{"role": "user", "content": "hello"}],
+            "messages": [{"role": "user", "content": "Call the list_files tool to see the files of this project."}],
             "tools": [{"type": "function", "function": {"name": "list_files", "parameters": {}}}]
         });
         let first = stream_chat("t1".into(), net.clone(), body, |_| {})
