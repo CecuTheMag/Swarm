@@ -36,6 +36,7 @@ pub const PER_DEVICE: i64 = 200;
 pub const DIAGNOSE_WAIT: Duration = Duration::from_secs(120);
 /// Diagnoses one device may ask for within an hour.
 pub const ASKS_PER_HOUR: usize = 6;
+const ASKS_WINDOW: Duration = Duration::from_secs(3600);
 /// Devices with the same kind of fault within this long make a pattern.
 pub const PATTERN_WINDOW: Duration = Duration::from_secs(3600);
 /// ... when there are at least this many.
@@ -49,11 +50,14 @@ impl Asks {
     /// Whether `device` may ask now; if so, it is counted and marked as asking.
     pub fn begin(&self, device: Uuid) -> bool {
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        // Bounded memory, however many devices come, ask and never return.
+        if map.len() > 10_000 {
+            map.retain(|_, (times, asking)| {
+                *asking || times.back().is_some_and(|t| t.elapsed() < ASKS_WINDOW)
+            });
+        }
         let (times, asking) = map.entry(device).or_default();
-        while times
-            .front()
-            .is_some_and(|t| t.elapsed() > Duration::from_secs(3600))
-        {
+        while times.front().is_some_and(|t| t.elapsed() > ASKS_WINDOW) {
             times.pop_front();
         }
         if *asking || times.len() >= ASKS_PER_HOUR {
@@ -560,6 +564,31 @@ mod tests {
             input("gpu: a", 3, "PC3", 140),
         ];
         assert!(patterns(&list).is_empty());
+    }
+
+    #[test]
+    fn devices_that_asked_long_ago_are_forgotten() {
+        let Some(long_ago) = Instant::now().checked_sub(ASKS_WINDOW * 2) else {
+            return; // A computer started less than two hours ago has no such time.
+        };
+        let asks = Asks::default();
+        let (waiting, recent) = (Uuid::now_v7(), Uuid::now_v7());
+        {
+            let mut map = asks.0.lock().unwrap();
+            for _ in 0..10_000 {
+                map.insert(Uuid::now_v7(), (VecDeque::from([long_ago]), false));
+            }
+            map.insert(waiting, (VecDeque::from([long_ago]), true));
+            map.insert(recent, (VecDeque::from([Instant::now()]), false));
+        }
+        assert!(asks.begin(Uuid::now_v7()));
+        let map = asks.0.lock().unwrap();
+        assert_eq!(
+            map.len(),
+            3,
+            "the one asking now, the one waiting, the recent one"
+        );
+        assert!(map.contains_key(&waiting) && map.contains_key(&recent));
     }
 
     #[test]

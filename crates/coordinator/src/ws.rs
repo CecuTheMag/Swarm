@@ -53,15 +53,22 @@ pub async fn worker(
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
         .map(protocol::normal_host);
-    ws.max_message_size(MAX_WORKER_MESSAGE_BYTES)
+    ws.read_buffer_size(READ_BUFFER_BYTES)
+        .max_message_size(MAX_WORKER_MESSAGE_BYTES)
         .on_upgrade(move |socket| worker_session(socket, state, host))
 }
+
+/// What each connection reads at once. The library's default, 128 KiB, is filled and held by
+/// every connection for as long as it lasts, while most messages are under a kilobyte; a
+/// larger one still gets the room it needs, until it is read.
+const READ_BUFFER_BYTES: usize = 8 * 1024;
 
 /// The channels that only tell have nothing to hear: a message larger than this ends one.
 const MAX_LISTENER_MESSAGE_BYTES: usize = 4 * 1024;
 
 fn listen_only(ws: WebSocketUpgrade) -> WebSocketUpgrade {
-    ws.max_message_size(MAX_LISTENER_MESSAGE_BYTES)
+    ws.read_buffer_size(READ_BUFFER_BYTES)
+        .max_message_size(MAX_LISTENER_MESSAGE_BYTES)
 }
 
 /// The public network's live events, open to anyone (the home page shows them).

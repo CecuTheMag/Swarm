@@ -1,31 +1,11 @@
-import { sha256OfBytes } from '#lib/bytes.ts';
 import { ttOutput } from '#lib/tt.ts';
 import type { TtUnitOutput } from '#lib/protocol/TtUnitOutput.ts';
 import type { TtUnitParams } from '#lib/protocol/TtUnitParams.ts';
+import { keptBlobs } from './blobs.ts';
 import type { CpuPool } from './pool.ts';
 
-// Schools by hash: a device downloads each once, however many searches it runs.
-const schools = new Map<string, Promise<Uint8Array>>();
-
 /** The school a unit names, downloaded once and checked against its hash. */
-function school(sha256: string): Promise<Uint8Array> {
-	let bytes = schools.get(sha256);
-	if (!bytes) {
-		bytes = (async () => {
-			const res = await fetch(`/api/blobs/${sha256}.json`);
-			if (!res.ok) throw new Error(`could not download the school: ${res.status}`);
-			const data = new Uint8Array(await res.arrayBuffer());
-			if ((await sha256OfBytes(data)) !== sha256) {
-				throw new Error('school hash mismatch; refusing to run');
-			}
-			return data;
-		})();
-		schools.set(sha256, bytes);
-		// A failed download may succeed later.
-		bytes.catch(() => schools.delete(sha256));
-	}
-	return bytes;
-}
+const school = keptBlobs('school');
 
 /**
  * Runs one timetable search on one of the pool's threads (spec 0013). A search cannot

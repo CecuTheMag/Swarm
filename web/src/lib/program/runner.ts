@@ -3,6 +3,7 @@
 // thread with a time limit.
 
 import { sha256OfBytes } from '#lib/bytes.ts';
+import { keepLatest } from '#lib/cpu/blobs.ts';
 import type { ProgramResult, ProgramTask } from './program.worker.ts';
 
 /** A unit that takes longer is stopped and goes back to the queue for another device. */
@@ -20,7 +21,6 @@ export const fetchModule: FetchModule = async (sha256) => {
 const stopped = () => new DOMException('stopped', 'AbortError');
 
 export class ProgramRunner {
-	private modules = new Map<string, Promise<WebAssembly.Module>>();
 	/** Threads that finished their last unit cleanly, kept for the next ones. */
 	private idle: Worker[] = [];
 
@@ -32,16 +32,7 @@ export class ProgramRunner {
 	) {}
 
 	/** The compiled module with this hash; refuses bytes that hash differently. */
-	module(sha256: string): Promise<WebAssembly.Module> {
-		let module = this.modules.get(sha256);
-		if (!module) {
-			module = this.load(sha256);
-			this.modules.set(sha256, module);
-			// A failed download may succeed later.
-			module.catch(() => this.modules.delete(sha256));
-		}
-		return module;
-	}
+	readonly module = keepLatest((sha256) => this.load(sha256));
 
 	private async load(sha256: string): Promise<WebAssembly.Module> {
 		const bytes = await this.fetch(sha256);

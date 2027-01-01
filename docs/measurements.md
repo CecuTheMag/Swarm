@@ -1586,3 +1586,25 @@ GitHub's runners.
 | Live check from GitHub | 1 of 4 runs passed (2026-12-29) | 34 checks, 0 failed (one run) |
 
 The old and the new speed tests are the same service; the new one also used several streams.
+
+## The coordinator's memory per device (2027-01-01)
+
+During the twelve-hour test with 1,000 simulated devices the coordinator held 600–990 MB and
+was climbing. Every WebSocket had the library's default read buffer, 128 KiB, filled whole
+and kept for as long as the connection lasted, while most messages are under a kilobyte. A
+connection now reads 8 KiB at once; a larger message still gets the room it needs
+(`large_messages_arrive_whole`, 3 MB).
+
+Four coordinators side by side on King, release builds, a database each, apart from the test's:
+600 devices that stay and 30 that leave every 30 s and come back as new ones; a job every 20 s
+in turn (π, a render, a sweep, a timetable), the same 18 jobs for each. Resident and swapped
+memory:
+
+| | minute 1 | minute 2 | minute 4 | end (5:50) |
+|---|---|---|---|---|
+| before, glibc's default pools | 182 MB | 234 MB | 262 MB | 280 MB |
+| before, two pools (as in production) | 151 MB | 147 MB | 188 MB | 149 MB |
+| 8 KiB, glibc's default pools | 54 MB | 83 MB | 105 MB | 124 MB |
+| **8 KiB, two pools** | 53 MB | 63 MB | 67 MB | **68 MB** |
+
+Six minutes show the size, not whether anything grows over hours.

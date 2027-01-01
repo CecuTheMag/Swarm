@@ -22,6 +22,10 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ### Fixed
 
+- Each connected device holds far less of the coordinator's memory: what a connection reads at
+  once is 8 KiB instead of 128.
+- A browser tab that computes for days no longer keeps every sequence database, school and
+  program it ever downloaded, only the latest four of each.
 - A browser whose graphics memory runs out lets go of its models and tries again, and if the
   model still does not fit leaves the job to other devices; before, it failed every later unit
   at once, and the job with them.

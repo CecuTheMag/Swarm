@@ -1,30 +1,10 @@
-import { sha256OfBytes } from '#lib/bytes.ts';
 import type { SwUnitOutput } from '#lib/protocol/SwUnitOutput.ts';
 import type { SwUnitParams } from '#lib/protocol/SwUnitParams.ts';
+import { keptBlobs } from './blobs.ts';
 import type { CpuPool } from './pool.ts';
 
-// Databases by hash: a device downloads each once, however many units it computes.
-const databases = new Map<string, Promise<Uint8Array>>();
-
 /** The database a unit names, downloaded once and checked against its hash. */
-export function database(sha256: string): Promise<Uint8Array> {
-	let bytes = databases.get(sha256);
-	if (!bytes) {
-		bytes = (async () => {
-			const res = await fetch(`/api/blobs/${sha256}.json`);
-			if (!res.ok) throw new Error(`could not download the database: ${res.status}`);
-			const data = new Uint8Array(await res.arrayBuffer());
-			if ((await sha256OfBytes(data)) !== sha256) {
-				throw new Error('database hash mismatch; refusing to run');
-			}
-			return data;
-		})();
-		databases.set(sha256, bytes);
-		// A failed download may succeed later.
-		bytes.catch(() => databases.delete(sha256));
-	}
-	return bytes;
-}
+export const database = keptBlobs('database');
 
 /**
  * Runs one alignment unit on one of the pool's threads (spec 0024): a device runs

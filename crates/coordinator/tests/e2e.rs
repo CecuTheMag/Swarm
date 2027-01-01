@@ -232,6 +232,33 @@ async fn protocol_violations_are_rejected(db: PgPool) {
     ));
 }
 
+/// Far larger than what a connection reads at once, and two at a time: each arrives whole.
+#[sqlx::test(migrator = "coordinator::MIGRATOR")]
+async fn large_messages_arrive_whole(db: PgPool) {
+    let addr = serve(db, unverified()).await;
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/worker"))
+        .await
+        .unwrap();
+    let padded = |message: &str| Message::text(format!("{}{message}", " ".repeat(3 << 20)));
+    let greeting = json!({"type":"hello","protocol_version":PROTOCOL_VERSION,"client_version":"test",
+        "device":{"backend":"native","vendor":"x","architecture":"x"}});
+    ws.feed(padded(&greeting.to_string())).await.unwrap();
+    ws.feed(padded("not JSON")).await.unwrap();
+    ws.flush().await.unwrap();
+    assert!(matches!(
+        next(&mut ws).await,
+        CoordinatorMessage::Welcome { .. }
+    ));
+    assert!(matches!(
+        next(&mut ws).await,
+        CoordinatorMessage::Control { .. }
+    ));
+    assert!(matches!(
+        next(&mut ws).await,
+        CoordinatorMessage::Error { .. }
+    ));
+}
+
 #[sqlx::test(migrator = "coordinator::MIGRATOR")]
 async fn idle_connections_are_closed(db: PgPool) {
     let config = Config {
