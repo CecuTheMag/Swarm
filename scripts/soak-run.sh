@@ -50,7 +50,7 @@ until docker exec "$NAME" pg_isready -q -h 127.0.0.1 -U swarm; do sleep 1; done
 # Two devices check each other: said here, since a development .env in a folder above may ask
 # for one, and then nothing is checked.
 DATABASE_URL="postgres://swarm:$password@127.0.0.1:$DB/swarm_soak" COORDINATOR_ADDR="127.0.0.1:$API" \
-  SWARM_REDUNDANCY=2 SWARM_OPEN_PUBLIC=0 SWARM_SUBMIT_TOKEN="$SOAK_TOKEN" SWARM_RUNTIMES="$RUNTIMES" \
+  MALLOC_ARENA_MAX=2 SWARM_REDUNDANCY=2 SWARM_OPEN_PUBLIC=0 SWARM_SUBMIT_TOKEN="$SOAK_TOKEN" SWARM_RUNTIMES="$RUNTIMES" \
   SWARM_BOOTSTRAP_ADMIN="$SOAK_ADMIN" SWARM_ADMIN_SECOND_STEP=off SWARM_TEST_MODELS=1 SWARM_MODELS_DIR="$MODELS" \
   RUST_LOG=info,sqlx=warn \
   "$BIN/coordinator" >"$OUT/coordinator.log" 2>&1 &
