@@ -23,6 +23,10 @@ a unit already out on another device, when:
 
 The first results decide the unit as always; the slow copy, when it comes, is late.
 
+Every idle device asks this every two seconds, so one look must stay cheap whatever the database
+knows about its tables (January 2027): the job's median is worked out once per job, and only units
+late enough by it are looked at further. A test counts the pages read.
+
 **A late result where nothing is compared.** Templates without a quorum (code written by
 a model, chat requests) have no right answer to compare with: a late result there is
 recorded as `superseded` and changes nobody's standing. Before, it was compared with the

@@ -26,6 +26,9 @@ the worker protocol (`PROTOCOL_VERSION`).
   after four minutes at most and says what is wrong; before, it kept the work for ten and
   noticed nothing. Work that is called off no longer waits for the load, nor does an agent that
   is closed.
+- A new network with many slow devices no longer waits for its database: looking for late units
+  to hand out a second time worked out each job's usual time again for every one of them
+  ([0029](docs/specs/0029-stragglers.md)).
 - Each connected device holds far less of the coordinator's memory: what a connection reads at
   once is 8 KiB instead of 128.
 - A browser tab that computes for days no longer keeps every sequence database, school and

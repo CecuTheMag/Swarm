@@ -1715,5 +1715,31 @@ minutes the coordinator waited more than two seconds for one of its 20 database 
 times, up to 20 s, and the query that looks for late units to hand out a second time was logged as
 slow, 1.0–1.7 s, 434 times. The public jobs of that time took 19 s in the median, those after it 2 s
 (the same five templates; 15 jobs against 87). After minute 30 there were 349 such waits, all in one
-minute, 20:47, and no slow query. Nothing failed through it. The cause is not established; a database
-that was empty minutes before, on a processor shared with everything else, is where to look first.
+minute, 20:47, and no slow query. Nothing failed through it.
+
+**The cause, and the fix.** A device that finds nothing to do asks for a second copy of a late unit,
+every two seconds. For each unit out for over ten seconds that query worked out the job's usual time
+again, from 64 finished units. PostgreSQL avoids the repetition by itself once it has statistics on
+the tables, which a new database does not have; and it takes many late units at once, so slow devices.
+The steps are now in a fixed order: the usual time once per job, then only the units that are due.
+
+One look, with 300 units late but none due (`many_late_units_are_looked_through_cheaply`):
+
+| | New database | With statistics |
+|---|---|---|
+| before | 13,825 pages, 28 ms | 52 pages, 0.4 ms |
+| **after** | **971 pages, 1.0 ms** | 71 pages, 0.7 ms |
+
+Then trials on the home server, each with a new database, 1,000 new devices and a job every 30 s. The
+simulated devices really compute, on the same processor as the coordinator, unless said otherwise:
+
+| Two minutes | Waits over 2 s for a connection | The query's time in all |
+|---|---|---|
+| before, devices on another computer | 0 | 6 s |
+| before | 1,782 | 6 s |
+| before, devices slowed (the lowest processor priority) | **10,923** | 117 s |
+| **after**, devices slowed the same way | **0** | 11 s |
+
+One trial each. The second row shows that the test itself had a part in it: the devices took about 6 of
+the server's 8 threads, which real ones do not. The endurance test now prints the number of such
+waits. The long run has not been repeated with the fix.

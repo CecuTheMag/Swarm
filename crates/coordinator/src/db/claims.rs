@@ -253,36 +253,50 @@ const PENDING_UNIT: &str = concat!(
 
 /// A unit out on a device far slower than its job's pace, in a job with nothing pending
 /// (spec 0029). `$6`: the least time out, in seconds.
+///
+/// Every idle device asks this every few seconds, so the steps are materialized: a job's pace
+/// is worked out once, not for each of its late units, and only units that are due are looked
+/// at further. Left to itself, PostgreSQL does so only once it has statistics, which a new
+/// database does not have.
 const STRAGGLING_UNIT: &str = concat!(
     "WITH out AS MATERIALIZED (
              SELECT l.unit_id, min(l.issued_at) AS since FROM leases l
              WHERE l.completed_at IS NULL AND l.released_at IS NULL AND NOT l.honeypot
              GROUP BY l.unit_id
              HAVING min(l.issued_at) < now() - make_interval(secs => $6)
+         ), late AS MATERIALIZED (
+             SELECT u.id, u.job_id, out.since FROM out JOIN units u ON u.id = out.unit_id
+             WHERE u.network_id = $3 AND u.status = 'leased'
+         ), tail AS MATERIALIZED (
+             -- The job's pace: the median of some of its timed units.
+             SELECT j.id, pace.median_ms
+             FROM (SELECT DISTINCT job_id FROM late) of_late
+             JOIN jobs j ON j.id = of_late.job_id
+             CROSS JOIN LATERAL (
+                 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY t.elapsed_ms) AS median_ms,
+                        count(*) AS timed
+                 FROM (SELECT l.elapsed_ms FROM units tu JOIN leases l ON l.unit_id = tu.id
+                       WHERE tu.job_id = j.id AND l.elapsed_ms IS NOT NULL AND NOT l.honeypot
+                       ORDER BY tu.seq LIMIT 64) t
+             ) pace
+             WHERE j.status = 'running' AND pace.timed >= 3
+               -- Its tail: nothing of it is waiting for a device.
+               AND NOT EXISTS (SELECT 1 FROM units p WHERE p.job_id = j.id AND p.status = 'pending')
+         ), due AS MATERIALIZED (
+             SELECT late.id, late.since FROM late JOIN tail ON tail.id = late.job_id
+             WHERE late.since < now() - make_interval(secs => 3 * tail.median_ms / 1000.0)
          )
-         SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM out
-         JOIN units u ON u.id = out.unit_id
+         SELECT u.id, u.job_id, u.params, u.target, j.quorum FROM due
+         JOIN units u ON u.id = due.id
          JOIN jobs j ON j.id = u.job_id
-         -- The job's pace: the median of some of its timed units.
-         CROSS JOIN LATERAL (
-             SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY t.elapsed_ms) AS median_ms,
-                    count(*) AS timed
-             FROM (SELECT l.elapsed_ms FROM units tu JOIN leases l ON l.unit_id = tu.id
-                   WHERE tu.job_id = j.id AND l.elapsed_ms IS NOT NULL AND NOT l.honeypot
-                   ORDER BY tu.seq LIMIT 64) t
-         ) pace
-         WHERE u.network_id = $3 AND u.status = 'leased' AND j.status = 'running'
-           AND pace.timed >= 3
-           AND out.since < now() - make_interval(secs => 3 * pace.median_ms / 1000.0)
-           -- The job's tail: nothing of it is waiting for a device.
-           AND NOT EXISTS (SELECT 1 FROM units p WHERE p.job_id = j.id AND p.status = 'pending')
+         WHERE u.status = 'leased' AND j.status = 'running'
            -- No backup out yet: no more copies than the unit needs.
            AND (SELECT count(*) FROM leases l
                 WHERE l.unit_id = u.id AND NOT l.honeypot AND l.released_at IS NULL
                   AND (l.completed_at IS NULL OR l.verdict IS NULL)) <= u.target",
     device_fits!(),
     "
-         ORDER BY out.since
+         ORDER BY due.since
          LIMIT 1
          FOR UPDATE OF u SKIP LOCKED"
 );
@@ -494,4 +508,72 @@ pub(super) async fn unit_copies(
     .bind(unit_id)
     .fetch_one(&mut **tx)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Devices with nothing to do ask every two seconds, each looking through all late units:
+    /// what one look reads must not be the job's pace again for every one of them.
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn many_late_units_are_looked_through_cheaply(db: PgPool) {
+        let params = json!({ "units": 400, "samples_per_unit": 10, "seed": 1 });
+        let t = templates::get(protocol::templates::pi::ID).unwrap();
+        let units = t.template.split(&params).unwrap();
+        let job = create_job(&db, NewJob::new(PUBLIC_NETWORK, t, &params, units, 1))
+            .await
+            .unwrap();
+        // 100 units done in 30 s each; 300 out for a minute, which is not yet three times that.
+        for statement in [
+            "INSERT INTO workers (id, backend, vendor, architecture, client_version)
+             SELECT gen_random_uuid(), 'native', 'test', 'test', 'test' FROM generate_series(1, 300)",
+            "UPDATE jobs SET status = 'running', units_done = 100",
+            "UPDATE units SET status = CASE WHEN seq < 100 THEN 'done' ELSE 'leased' END",
+            "INSERT INTO leases (id, unit_id, worker_id, issued_at, expires_at, completed_at, elapsed_ms, verdict)
+             SELECT gen_random_uuid(), u.id, (SELECT id FROM workers LIMIT 1), now() - interval '2 minutes',
+                    now(), now() - interval '1 minute', 30000, 'agreed'
+             FROM units u WHERE u.seq < 100",
+            "INSERT INTO leases (id, unit_id, worker_id, issued_at, expires_at)
+             SELECT gen_random_uuid(), u.id, w.id, now() - interval '1 minute', now() + interval '1 minute'
+             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM units WHERE seq >= 100) u
+             JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM workers) w
+               ON w.n = u.n",
+        ] {
+            sqlx::query(statement).execute(&db).await.unwrap();
+        }
+        // A new database, whose tables nobody has analyzed yet, and a settled one.
+        for settled in [false, true] {
+            if settled {
+                sqlx::query("ANALYZE").execute(&db).await.unwrap();
+            }
+            let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {STRAGGLING_UNIT}"
+            )))
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .bind(PUBLIC_NETWORK)
+            .bind(true)
+            .bind(protocol::templates::code::SLOTS)
+            .bind(10.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            let top = &plan[0]["Plan"];
+            assert_eq!(
+                top["Actual Rows"].as_f64(),
+                Some(0.0),
+                "none is late enough"
+            );
+            let read = top["Shared Hit Blocks"].as_u64().unwrap()
+                + top["Shared Read Blocks"].as_u64().unwrap();
+            println!(
+                "settled {settled}: {read} pages, {} ms",
+                plan[0]["Execution Time"]
+            );
+            assert!(read < 2_000, "{read} pages read (settled: {settled})");
+        }
+        assert_eq!(job.units_total, 400);
+    }
 }

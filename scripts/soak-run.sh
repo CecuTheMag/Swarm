@@ -109,6 +109,8 @@ verdict=0
 python3 scripts/soak.py --url "http://127.0.0.1:$API" --db swarm_soak --postgres "$NAME" \
   --coordinator-pid "$coordinator" --jobs "$JOBS" --hours "$HOURS" --every "${EVERY:-120}" \
   --cheaters 8 --devices "${DEVICES:-local}" --out "$OUT/out" || verdict=$?
+# Many of these: the coordinator or its database went short of processor time, or a query is slow.
+echo "INFO  waits over 2 s for a database connection: $(grep -c acquired_after_secs "$OUT/coordinator.log" || true)"
 if [ -n "$SCHOOL" ]; then
   # Stopped early: the school's work would go on for the hours that were left.
   [ "$verdict" != 130 ] || kill "$school"
