@@ -1676,4 +1676,44 @@ ended.
 
 **What disturbed it.** From 13:04 to 13:08 a side test without a processor limit overloaded King; one code
 job took 167 s and nothing failed. The coordinator ran with glibc's default pools, not the two it has in
-production, and without the smaller read buffer above.
+production, and without the smaller read buffer above. The memory
+check was repeated with both that evening (next section).
+
+## The coordinator's memory with every kind of work (2027-01-01, evening)
+
+The run above failed its memory check with the old read buffer and glibc's default pools. This one
+repeats the work with both as they are now: 8 KiB, and two pools as in production. It ran on the home
+server (Xeon E5-1620, 8 threads, 32 GB) beside the live site, 3 h 24 min, 18:59 to 22:24 local time:
+1,000 simulated devices of which 100 come and go, 8 cheaters, the private network with its sixteen
+kinds of work, the server's own agent (processor, half power), and from 19:16 the ThinkPad with Qwen4
+on its processor and two browser windows. Resident and swapped memory:
+
+| | 10 min | 27 min | 30 min | 1 h | 1 h 10 | 2 h | 3 h | end |
+|---|---|---|---|---|---|---|---|---|
+| Coordinator | 391 MB | **425 MB**, its most | 337 MB | 385 MB | 394 MB | 395 MB | 395 MB | **395 MB** |
+| Server's agent | 403 MB | 411 MB | 411 MB | 413 MB | 414 MB | 416 MB | 417 MB | 417 MB |
+| Units decided | 482 | 1,370 | 1,612 | 4,102 | 4,986 | 9,038 | 13,983 | 16,012 |
+
+From minute 67 to the end, 2 h 16 min, the coordinator's readings stay within 0.2 MB, while the units
+decided more than tripled. After the first hour it grew **2.4 %** (limit 10 %), the agent 0.8 %. It is
+a different computer with fewer real devices than in the run above, so the two sizes, 395 MB and
+1,050 MB, are not a like-for-like comparison, and 3.4 hours are not twelve.
+
+| Criterion | Result |
+|---|---|
+| Public jobs done, known answers right | **Pass**: 102 of 102 |
+| The school's work right | **Fail**: 525 of 527. Both in minute 15, both from setting up the test: a sound file had not been copied to the server, and a chat was asked before the only computer with the model had joined |
+| Cheaters banned, nobody else | **Pass**: all 8 |
+| No overdue lease, no unit waiting 30 min | **Pass** |
+| Job time, last hour against the second (p95) | **Pass**: 47.6 s against 59.0 s |
+| Database bytes per unit | **Pass**: 36.8 KB against 37.2 KB |
+
+Processor 73 °C at most, graphics card 72 °C.
+
+**What it also showed: a slow first half hour.** The criteria leave the first hour out. In its first 30
+minutes the coordinator waited more than two seconds for one of its 20 database connections 50,827
+times, up to 20 s, and the query that looks for late units to hand out a second time was logged as
+slow, 1.0–1.7 s, 434 times. The public jobs of that time took 19 s in the median, those after it 2 s
+(the same five templates; 15 jobs against 87). After minute 30 there were 349 such waits, all in one
+minute, 20:47, and no slow query. Nothing failed through it. The cause is not established; a database
+that was empty minutes before, on a processor shared with everything else, is where to look first.
