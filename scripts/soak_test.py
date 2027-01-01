@@ -84,8 +84,8 @@ class Readings(unittest.TestCase):
         before = soak.agent_memory_kib("local")
         with tempfile.TemporaryDirectory() as d:
             program = os.path.join(d, "swarm-agent")
-            shutil.copy(shutil.which("sleep"), program)
-            agents = [subprocess.Popen([program, "60"]) for _ in range(2)]
+            shutil.copy(shutil.which("sh"), program)  # where sleep is one program of many, it needs its name
+            agents = [subprocess.Popen([program, "-c", "read end"], stdin=subprocess.PIPE) for _ in range(2)]
             try:
                 time.sleep(0.3)
                 held = sum(soak.memory_kib(a.pid) for a in agents)
@@ -94,7 +94,7 @@ class Readings(unittest.TestCase):
             finally:
                 for a in agents:
                     a.kill()
-                    a.wait()
+                    a.communicate()
 
     def test_a_device_that_does_not_answer_costs_only_its_own_reading(self):
         def read(host):
