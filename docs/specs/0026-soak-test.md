@@ -66,6 +66,15 @@ the same criteria.
 7. The database grows in proportion to the work: bytes per decided unit in the last hour
    within 25 % of the second hour's.
 
+**Every kind of work (January 2027).** With `SCHOOL`, the run has a second, private network, as
+a school would: real agents that hold the large model, and browser windows on graphics cards.
+`scripts/soak-school.py` keeps four lanes of work going there: computing (π, a picture, training,
+alignment, a timetable with an edit), the large model (a chat answer, code, many texts, a team), the
+browsers' models (speech with a correction, short texts) and the rest (a program, Python tests,
+pictures, an agent's tool call, the console's pages). What can be known is checked: π, the
+program's outputs, the tests solved, a sum, the capital of France. The pictures come from
+simulated devices that sketch (spec 0028). Its criterion: every piece of work done and right.
+
 **Tools.** `scripts/soak-jobs.py DIR` writes the jobs, with the known answers (π's exact
 count from `kernels`' `pi-expect`, the Python tests' solved count); `scripts/soak-browsers.mjs`
 keeps headless Chromium tabs computing; `scripts/soak.py` drives and samples the run, and
