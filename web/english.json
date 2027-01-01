@@ -1173,7 +1173,7 @@
 		"Спри": "Stop",
 		"Включи се": "Join",
 		"Екранът остава включен": "The screen stays on",
-		"Графичният процесор на това устройство не изчислява езиковия модел вярно, затова то не получава въпроси към модела. Другите задачи продължават.": "This device's graphics processor does not compute the language model correctly, so it gets no questions for the model. Other jobs continue.",
+		"Графичният процесор на това устройство не се справя с езиковия модел, затова то не получава въпроси към модела. Другите задачи продължават.": "This device's graphics processor cannot run the language model, so it gets no questions for the model. Other jobs continue.",
 		"Обновете браузъра или отворете страницата в Chrome, Edge или Safari.": "Update your browser, or open the page in Chrome, Edge or Safari.",
 		"Мощност": "Power",
 		"Мрежата позволява до {0} %: устройството ползва {1} %.": "The network allows up to {0}%: the device uses {1}%.",

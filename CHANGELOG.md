@@ -22,6 +22,11 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ### Fixed
 
+- A browser whose graphics memory runs out lets go of its models and tries again, and if the
+  model still does not fit leaves the job to other devices; before, it failed every later unit
+  at once, and the job with them.
+- The agent of a network with its own certificate authority can fetch the model's program
+  from GitHub.
 - An invitation link ends when the member who made it is removed, loses the right to give
   that role, or deletes their account.
 - A job on the public network can no longer have its owner take a single device's result

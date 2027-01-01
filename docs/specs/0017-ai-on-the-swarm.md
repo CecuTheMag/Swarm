@@ -146,8 +146,10 @@ before it is trusted.
   model computes wrongly there. The device then sends `failed` with `unfit`: the unit goes
   back to the queue without being charged a try, the coordinator records the job in the
   worker's `unfit_jobs` and gives that connection none of its units again, and the worker
-  page says so. Other templates keep running on it. SmolLM2's check is „List the first five
-  planets of the solar system, one per line.“: 20 tokens, every margin at least 0.8.
+  page says so. Other templates keep running on it. So does a device whose graphics memory
+  ran out, after it let go of its models and tried once more (`ai/room.ts`). SmolLM2's check
+  is „List the first five planets of the solar system, one per line.“: 20 tokens, every margin
+  at least 0.8.
 - **Runtime settings for every GPU.** ONNX Runtime gets a GPU device made by the runner,
   without the `subgroups` feature, and graph optimisation `basic`. On the Adreno 642L the
   subgroup kernels hang the GPU, and the fused kernels of the higher levels (layer norm

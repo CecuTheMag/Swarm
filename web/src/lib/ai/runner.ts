@@ -7,6 +7,7 @@ import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url
 import ortMjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import { MODELS_PATH, verifiedFetch } from './files.ts';
 import { assertCheck, UnfitError } from './check.ts';
+import { withRoom } from './room.ts';
 import type { AiCatalog } from '#lib/protocol/AiCatalog.ts';
 import type { AiModel } from '#lib/protocol/AiModel.ts';
 import type { AiUnitOutput } from '#lib/protocol/AiUnitOutput.ts';
@@ -54,6 +55,7 @@ export function createAiRunner(
 	const models = new Map<string, Promise<Loaded>>();
 	const listeners = new Map<string, Promise<Listening>>();
 	let gpu: Promise<GPUDevice> | undefined;
+	let held: GPUDevice | undefined;
 
 	// The runtime's own GPU device, without the `subgroups` feature: on the Adreno 642L its
 	// subgroup kernels hang the GPU (docs/measurements.md). Every device runs the same
@@ -74,10 +76,12 @@ export function createAiRunner(
 			});
 			// A lost device takes the models on it along; the next unit loads them again.
 			void device.lost.then(() => {
-				gpu = undefined;
+				if (held !== device) return;
+				gpu = held = undefined;
 				models.clear();
 				listeners.clear();
 			});
+			held = device;
 			return device;
 		})().catch((e) => {
 			gpu = undefined;
@@ -134,6 +138,23 @@ export function createAiRunner(
 		return loaded;
 	}
 
+	/** Gives the GPU back everything the models took, the broken buffers included. */
+	async function letGo() {
+		const loaded = [...models.values(), ...listeners.values()];
+		const device = held;
+		gpu = held = undefined;
+		models.clear();
+		listeners.clear();
+		for (const l of await Promise.allSettled(loaded)) {
+			if (l.status === 'fulfilled') await l.value.model.dispose().catch(() => {});
+		}
+		device?.destroy();
+	}
+
+	// On the CPU several units compute at once, so nothing may be let go under them.
+	const roomy = <T>(attempt: () => Promise<T>, signal: AbortSignal) =>
+		device === 'webgpu' ? withRoom(attempt, letGo, signal) : attempt();
+
 	const load = (model: AiModel) =>
 		once(models, model.id, async () => {
 			const t = await runtime();
@@ -171,9 +192,11 @@ export function createAiRunner(
 			if (!model) throw new Error(`model ${p.model} is not in the catalog`);
 			signal.throwIfAborted();
 			const t = await runtime();
-			const loaded = await load(model);
-			signal.throwIfAborted();
-			const answer = await generate(t, model, loaded, p, signal);
+			const answer = await roomy(async () => {
+				const loaded = await load(model);
+				signal.throwIfAborted();
+				return generate(t, model, loaded, p, signal);
+			}, signal);
 			signal.throwIfAborted();
 			return answer;
 		},
@@ -182,9 +205,11 @@ export function createAiRunner(
 			if (!model) throw new Error(`model ${p.model} is not in the catalog`);
 			signal.throwIfAborted();
 			const t = await runtime();
-			const loaded = await listen(model);
-			signal.throwIfAborted();
-			const heard = await hear(t, loaded, p.language, sound, p.terms, signal);
+			const heard = await roomy(async () => {
+				const loaded = await listen(model);
+				signal.throwIfAborted();
+				return hear(t, loaded, p.language, sound, p.terms, signal);
+			}, signal);
 			signal.throwIfAborted();
 			return heard;
 		}
