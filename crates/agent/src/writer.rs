@@ -25,6 +25,21 @@ pub const CONTEXT_PER_SLOT: i64 = 8192;
 /// fill the context.
 const FAILURES_MAX: usize = 3000;
 
+/// The memory llama-server may keep earlier prompts in, in MiB, so that an agent's next
+/// request does not read its whole conversation again: a sixteenth of the computer's.
+/// llama-server's own limit is 8 GiB whatever the computer has, on top of the model; on a
+/// laptop of 38 GiB that left nothing for the browser beside it (docs/measurements.md).
+fn prompt_cache_mib(total_bytes: u64) -> u64 {
+    (total_bytes / 16 / (1 << 20)).clamp(512, 8192)
+}
+
+fn total_memory() -> u64 {
+    sysinfo::System::new().map_or(0, |mut system| {
+        system.refresh_memory();
+        system.total_memory()
+    })
+}
+
 pub struct Writer {
     pub model: Verified,
     catalog: Catalog,
@@ -293,6 +308,7 @@ impl Writer {
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["-np", &slots.to_string()])
             .args(["-c", &(slots * self.context()).to_string()])
+            .args(["--cache-ram", &prompt_cache_mib(total_memory()).to_string()])
             .args([
                 "-ngl",
                 if self.cpu_only.load(Ordering::SeqCst) {
@@ -814,6 +830,17 @@ mod tests {
         assert!(loading.await.unwrap().is_err());
         assert!(leaving.elapsed() < Duration::from_secs(5));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn earlier_prompts_take_a_sixteenth_of_the_memory() {
+        let gib = 1 << 30;
+        assert_eq!(prompt_cache_mib(16 * gib), 1024);
+        assert_eq!(prompt_cache_mib(4 * gib), 512);
+        assert_eq!(prompt_cache_mib(512 * gib), 8192);
+        // Unknown.
+        assert_eq!(prompt_cache_mib(0), 512);
+        assert!(total_memory() > 0);
     }
 
     #[test]
