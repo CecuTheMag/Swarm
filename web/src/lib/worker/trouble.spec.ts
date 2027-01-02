@@ -14,7 +14,6 @@ describe('why a device does not help', () => {
 		expect(sayTrouble(constant('BLOCKED'))).toContain('блокирано');
 		expect(sayTrouble(constant('REMOVED'))).toContain('премахнато');
 		expect(sayTrouble(constant('UNKNOWN_NETWORK'))).toContain('Няма такава мрежа');
-		expect(sayTrouble('GPU device lost: unknown')).toContain('Графичният процесор');
 	});
 
 	it('is never the raw message', () => {

@@ -22,6 +22,11 @@ const MAX_RECONNECT_DELAY_MS = 15_000;
 const REPLY_TIMEOUT_MS = 20_000;
 // A pausing device waits this long for the answers it is owed before it disconnects.
 const SETTLE_TIMEOUT_MS = 3_000;
+// A lost GPU (the driver restarted, the computer's memory ran out) is tried again after
+// each of these; lost once more, the device computes on its CPU until the next start, as
+// the agent does (spec 0034). Half an hour without a loss starts the count over.
+const GPU_RETRY_MS = [10_000, 60_000, 300_000];
+const GPU_CALM_MS = 30 * 60_000;
 
 export type SessionStatus =
 	| 'stopped'
@@ -30,6 +35,7 @@ export type SessionStatus =
 	| 'computing'
 	| 'waiting'
 	| 'reconnecting'
+	| 'recovering'
 	| 'paused'
 	| 'held'
 	| 'unsupported';
@@ -131,6 +137,14 @@ export class WorkerSession {
 	maxPower = $state(100);
 
 	private compute: ComputeClient | null = null;
+	/** Settles once `compute` can take units. */
+	private ready: Promise<void> | null = null;
+	/** Set from the loss of the GPU until the device computes again. */
+	private recovery: ReturnType<typeof setTimeout> | undefined;
+	private gpuLosses = 0;
+	private lastGpuLoss = 0;
+	/** The GPU was lost too often: on the CPU until the next start. */
+	private gpuOff = false;
 	private ws: WebSocket | null = null;
 	private running = false;
 	/** Leases assigned whose result has not been sent yet (heartbeats keep them alive). */
@@ -203,27 +217,108 @@ export class WorkerSession {
 		this.running = true;
 		this.error = null;
 		this.status = 'starting';
-		this.compute ??= new ComputeClient(
-			(reason) => this.fail(`GPU device lost: ${reason}`),
-			(state) => (this.loading = state)
-		);
+		this.gpuLosses = 0;
+		if (this.gpuOff) this.discardCompute();
+		this.gpuOff = false;
 		try {
-			this.device ??= announced(await this.compute.init(this.backend), navigator);
+			await this.prepare(this.backend);
 			if (!this.keyLoaded) {
 				this.key = await deviceKey();
 				this.keyLoaded = true;
 			}
 		} catch (e) {
+			if (this.recovery !== undefined) return;
 			this.running = false;
 			this.status = 'unsupported';
 			this.error = sayTrouble(e instanceof Error ? e.message : String(e));
 			return;
 		}
-		if (this.running) this.connect();
+		if (this.running && this.recovery === undefined) this.connect();
+	}
+
+	/** Starts the compute engine, unless it runs already. */
+	private prepare(backend?: Backend): Promise<void> {
+		if (this.ready) return this.ready;
+		const compute = new ComputeClient(
+			(reason) => {
+				if (this.compute === compute) this.gpuLost(reason);
+			},
+			(state) => (this.loading = state)
+		);
+		this.compute = compute;
+		const ready = compute.init(backend).then(
+			(info) => {
+				if (this.compute === compute) this.device = announced(info, navigator);
+			},
+			(e) => {
+				if (this.compute === compute) this.discardCompute();
+				throw e;
+			}
+		);
+		this.ready = ready;
+		return ready;
+	}
+
+	private discardCompute() {
+		const compute = this.compute;
+		this.compute = this.ready = null;
+		this.loading = null;
+		compute?.terminate();
+	}
+
+	/** The GPU is gone, and every kernel and model on it: gives the units back, tries again. */
+	private gpuLost(reason: string) {
+		console.warn('the GPU was lost:', reason);
+		this.discardCompute();
+		if (!this.running) return;
+		const now = Date.now();
+		if (now - this.lastGpuLoss > GPU_CALM_MS) this.gpuLosses = 0;
+		this.lastGpuLoss = now;
+		const ws = this.ws;
+		this.teardown();
+		this.ws = null;
+		if (ws) {
+			ws.onmessage = ws.onclose = null;
+			ws.close();
+		}
+		this.interruptRest();
+		this.recoverLater();
+	}
+
+	private recoverLater() {
+		this.status = 'recovering';
+		clearTimeout(this.recovery);
+		const delay = GPU_RETRY_MS[this.gpuLosses++];
+		this.gpuOff = delay === undefined;
+		this.recovery = setTimeout(() => void this.recover(), delay ?? 0);
+	}
+
+	private async recover() {
+		const turn = this.recovery;
+		try {
+			await this.prepare(this.gpuOff ? 'wasm' : this.backend);
+		} catch (e) {
+			if (this.recovery !== turn) return;
+			if (this.gpuOff) this.fail(e instanceof Error ? e.message : String(e));
+			else this.recoverLater();
+			return;
+		}
+		// Stopped, or lost again, meanwhile.
+		if (this.recovery !== turn) return;
+		if (!this.gpuOff && this.device?.backend !== 'webgpu') {
+			// The browser has no GPU to give yet.
+			this.discardCompute();
+			this.recoverLater();
+			return;
+		}
+		this.recovery = undefined;
+		this.connect();
 	}
 
 	stop() {
 		this.running = false;
+		clearTimeout(this.recovery);
+		this.recovery = undefined;
 		this.interruptRest();
 		this.compute?.abort();
 		this.teardown();
@@ -234,8 +329,7 @@ export class WorkerSession {
 
 	destroy() {
 		this.stop();
-		this.compute?.terminate();
-		this.compute = null;
+		this.discardCompute();
 	}
 
 	/** Pauses for `reason`, or resumes with null. */
@@ -253,6 +347,8 @@ export class WorkerSession {
 			clearTimeout(this.settleTimer);
 			this.requestWork();
 			this.computeNext();
+		} else if (this.recovery !== undefined) {
+			this.status = 'recovering';
 		} else {
 			this.reconnectDelay = 1000;
 			this.connect();

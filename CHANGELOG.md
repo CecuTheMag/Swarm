@@ -22,6 +22,12 @@ the worker protocol (`PROTOCOL_VERSION`).
 
 ### Fixed
 
+- A browser that loses the graphics processor (its driver restarted, or the computer ran out of
+  memory) gives its work back and starts again by itself, after ten seconds, a minute and five
+  minutes, and then computes on the processor; before, it stopped until somebody reloaded the
+  page ([0034](docs/specs/0034-self-healing.md)).
+- The model of an agent keeps earlier prompts in at most a sixteenth of the computer's memory;
+  before, in up to 8 GiB whatever the computer had.
 - A computer whose graphics driver hangs while it loads a model gives the work to another computer
   after four minutes at most and says what is wrong; before, it kept the work for ten and
   noticed nothing. Work that is called off no longer waits for the load, nor does an agent that

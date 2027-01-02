@@ -37,6 +37,13 @@ Four layers, each working without the next.
    starts no other while it is there, every unit for the model goes to another device at
    once, and the symptom asks the person to restart the computer: no rule applies.
 
+   The browser does the same with a GPU that is lost (its driver restarted, the computer's
+   memory ran out): the page closes its connection, so its units go to other devices at
+   once, and starts its compute engine anew after 10 seconds, then a minute, then five.
+   Lost once more, it computes on the CPU until the next start; half an hour without a loss
+   starts the count over. Nobody has to reload the page (`web/e2e/gpu-loss.e2e.ts` ends
+   Chromium's GPU process).
+
    A device that says it cannot compute a job (`unfit`, spec 0017) gets none of its units
    on that connection. So once the model or Python is healed the agent connects again, and
    the job it gave up comes back to it.

@@ -8,18 +8,38 @@ import type { WorkerMessage } from '#lib/protocol/WorkerMessage.ts';
 
 const runs: { lease: string; resolve: () => void }[] = [];
 
+/** The engines made so far: what each was asked to run on, and how to take its GPU away. */
+const engines: { backend?: string; lose: () => void; terminated: boolean }[] = [];
+/** Whether the browser has a GPU to give. */
+let gpu = false;
+
 vi.mock('./compute-client.ts', () => ({
 	ComputeClient: class {
-		init = async () => ({ backend: 'wasm', vendor: 'cpu', architecture: 'test' });
+		private engine: (typeof engines)[number];
+		private rejects: ((e: Error) => void)[] = [];
+		constructor(onDeviceLost: (reason: string) => void) {
+			this.engine = { lose: () => onDeviceLost('test'), terminated: false };
+			engines.push(this.engine);
+		}
+		init = async (backend?: string) => {
+			this.engine.backend = backend;
+			return gpu && backend !== 'wasm'
+				? { backend: 'webgpu', vendor: 'amd', architecture: 'test' }
+				: { backend: 'wasm', vendor: 'cpu', architecture: 'test' };
+		};
 		run = (_template: unknown, params: { lease: string }) =>
-			new Promise((resolve) => {
+			new Promise((resolve, reject) => {
+				this.rejects.push(reject);
 				runs.push({
 					lease: params.lease,
 					resolve: () => resolve({ output: { inside: 1 }, elapsed_ms: 100 })
 				});
 			});
 		abort() {}
-		terminate() {}
+		terminate() {
+			this.engine.terminated = true;
+			for (const reject of this.rejects) reject(new Error('compute worker terminated'));
+		}
 	}
 }));
 
@@ -75,6 +95,8 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.stubGlobal('WebSocket', FakeSocket);
 	runs.length = 0;
+	engines.length = 0;
+	gpu = false;
 	FakeSocket.all = [];
 });
 
@@ -248,6 +270,85 @@ describe('WorkerSession', () => {
 		const before = FakeSocket.all.length;
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(FakeSocket.all.length).toBe(before + 1);
+		session.destroy();
+	});
+
+	it('a lost GPU gives its units back and computes again by itself', async () => {
+		gpu = true;
+		const session = new WorkerSession('ws://test/ws/worker');
+		await session.start();
+		const first = FakeSocket.all[0];
+		welcome(first);
+		first.receive(assign('a'));
+		await vi.waitFor(() => expect(runs.length).toBe(1));
+
+		engines[0].lose();
+		expect(session.status).toBe('recovering');
+		expect(first.readyState).toBe(3);
+		expect(engines[0].terminated).toBe(true);
+		// A pause that ends meanwhile does not connect a device that cannot compute.
+		session.setPause('hidden');
+		session.setPause(null);
+		expect(session.status).toBe('recovering');
+		await vi.advanceTimersByTimeAsync(9_999);
+		expect(FakeSocket.all.length).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(FakeSocket.all.length).toBe(2);
+		const second = FakeSocket.all[1];
+		welcome(second);
+		second.receive(assign('b'));
+		await vi.waitFor(() => expect(runs.map((r) => r.lease)).toEqual(['a', 'b']));
+		runs[1].resolve();
+		await vi.waitFor(() => expect(second.sent.some((m) => m.type === 'result')).toBe(true));
+		// Nothing is said about the unit that went back with the first connection.
+		expect(second.sent.some((m) => m.type === 'failed')).toBe(false);
+		session.destroy();
+	});
+
+	it('a GPU lost again and again leaves the device on its CPU until the next start', async () => {
+		gpu = true;
+		const session = new WorkerSession('ws://test/ws/worker');
+		await session.start();
+		engines[0].lose();
+		// The browser has none to give at the first try; it is lost again after the second.
+		gpu = false;
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(session.status).toBe('recovering');
+		gpu = true;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(session.device?.backend).toBe('webgpu');
+		expect(session.status).toBe('connecting');
+		engines.at(-1)!.lose();
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(session.device?.backend).toBe('webgpu');
+		engines.at(-1)!.lose();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(engines.at(-1)!.backend).toBe('wasm');
+		expect(session.device?.backend).toBe('wasm');
+		expect(session.status).toBe('connecting');
+
+		session.stop();
+		await session.start();
+		expect(session.device?.backend).toBe('webgpu');
+		// Half an hour of calm starts the count over.
+		engines.at(-1)!.lose();
+		await vi.advanceTimersByTimeAsync(10_000 + 31 * 60_000);
+		engines.at(-1)!.lose();
+		const before = engines.length;
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(engines.length).toBe(before + 1);
+		session.destroy();
+	});
+
+	it('stopping while the GPU is away stays stopped', async () => {
+		gpu = true;
+		const session = new WorkerSession('ws://test/ws/worker');
+		await session.start();
+		engines[0].lose();
+		session.stop();
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(session.status).toBe('stopped');
+		expect(engines.length).toBe(1);
 		session.destroy();
 	});
 
